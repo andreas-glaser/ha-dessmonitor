@@ -8,6 +8,7 @@ tested without a running instance.
 
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -295,18 +296,22 @@ def build_p17_setter(command: str, *, escape_crc: bool = True) -> bytes:
 
 def build_pi30_poll(command: str) -> bytes:
     """Encode only the PI30 inquiries implemented by the read-only driver."""
-    if command not in {
-        "QPI",
-        "QID",
-        "QVFW",
-        "QPIRI",
-        "QPIGS",
-        "QPIGS2",
-        "QMOD",
-        # Enumerates the utility charging limits this inverter accepts, which
-        # is what makes that setting writable at all.
-        "QMUCHGCR",
-    }:
+    if (
+        command
+        not in {
+            "QPI",
+            "QID",
+            "QVFW",
+            "QPIRI",
+            "QPIGS",
+            "QPIGS2",
+            "QMOD",
+            # Enumerates the utility charging limits this inverter accepts, which
+            # is what makes that setting writable at all.
+            "QMUCHGCR",
+        }
+        and re.fullmatch(r"QED[0-9]{8}", command) is None
+    ):
         raise ProtocolError("unsupported PI30 read-only command")
     content = command.encode("ascii")
     return content + _encode_crc(content) + b"\r"

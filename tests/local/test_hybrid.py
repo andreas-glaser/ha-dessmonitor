@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from binascii import crc_hqx
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
@@ -18,6 +19,7 @@ from custom_components.dessmonitor.const import (
     CONF_LOCAL_TCP_PORT,
     CONF_LOCAL_UDP_PORT,
 )
+from custom_components.dessmonitor.local import hybrid
 from custom_components.dessmonitor.local.hybrid import (
     DessMonitorHybridCoordinator,
     merge_cloud_and_local,
@@ -762,3 +764,59 @@ async def test_no_cloud_titles_are_recorded_without_a_live_overlay(
         assert coordinator.cloud_readings_under_overlay("CLOUD-SERIAL") == []
     finally:
         await coordinator.async_shutdown()
+
+
+async def test_qed_uses_existing_daily_entity_and_holds_only_for_its_day(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    today = datetime(2026, 12, 5, 10)
+    monkeypatch.setattr(hybrid.dt_util, "now", lambda: today)
+    coordinator = DessMonitorHybridCoordinator(
+        hass,
+        MagicMock(),
+        300,
+        {CONF_LOCAL_COLLECTOR_IP: "192.168.1.50", CONF_LOCAL_LISTEN_IP: "127.0.0.1"},
+        "qed-test",
+    )
+    coordinator._qed_store = MagicMock()
+    cloud = _cloud_payload()
+    local = _local_payload()
+    device = cloud["CLOUD-SERIAL"]
+    device["device"]["devcode"] = 2449
+    cloud_reading = {"title": "Today generation", "val": 23594, "unit": "Wh"}
+    device["data"].append(cloud_reading)
+    local_reading = {
+        "title": "Energy Today",
+        "val": 2.041,
+        "unit": "kWh",
+        "qed_day": "2026-12-05",
+    }
+    local["LOCAL-SERIAL"]["data"].append(local_reading)
+
+    def merged_daily(local_data):
+        merged = coordinator._merge(cloud, local_data, local_available=bool(local_data))
+        data = merged["CLOUD-SERIAL"]["data"]
+        assert not any(point["title"] == "Energy Today" for point in data)
+        return next(point for point in data if point["title"] == "Today generation")
+
+    assert merged_daily(local) == {**local_reading, "title": "Today generation"}
+    coordinator._qed_store.async_delay_save.assert_called_once()
+    cloud_reading["val"] = 106
+    assert merged_daily({})["val"] == 2.041
+    cloud_reading["val"] = 23594
+    assert merged_daily({})["val"] == 2.041
+    assert cloud_reading["val"] == 23594
+    local_reading["val"] = 0.1
+    assert merged_daily(local)["val"] == 2.041
+
+    today = datetime(2026, 12, 6, 0)
+    assert merged_daily({})["val"] is None
+    device["data"].append({"title": "Timestamp", "val": "2026-12-05T12:00:00+00:00"})
+    assert merged_daily({})["val"] is None
+    local_reading.update(qed_day="2026-12-06", val=0.0)
+    assert merged_daily(local)["val"] == 0.0
+
+    today = datetime(2026, 12, 6, 13)
+    device["data"][-1]["val"] = "2026-12-06T12:00:00+00:00"
+    cloud_reading["val"] = 25
+    assert merged_daily({})["val"] == 0.025

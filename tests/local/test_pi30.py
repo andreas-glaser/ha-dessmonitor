@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from binascii import crc_hqx
+from datetime import datetime
 
 import pytest
 
@@ -14,6 +15,7 @@ from custom_components.dessmonitor.local.drivers import (
     discover_supported_devices,
 )
 from custom_components.dessmonitor.local.pi30 import (
+    PV_ENERGY_TODAY,
     discover_pi30,
     parse_pi30_response,
     query_pi30,
@@ -70,10 +72,23 @@ async def test_discovery_and_polling_identify_pi30_on_known_routes(route) -> Non
     assert values["PV Charge Power"] == 180
     assert values["Output Active Power"] == 987
     assert values["Operating mode"] == "Battery"
-    assert set(commands) <= {"QPI", "QID", "QVFW", "QPIRI", "QPIGS", "QPIGS2", "QMOD"}
+    assert {
+        command[:3] if command.startswith("QED") else command for command in commands
+    } <= {"QPI", "QID", "QVFW", "QPIRI", "QPIGS", "QPIGS2", "QMOD", "QED"}
 
 
-@pytest.mark.parametrize("command", ["POP02", "PBDV10.5", "QPI\rPOP02", "", "QUNKNOWN"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "POP02",
+        "PBDV10.5",
+        "QPI\rPOP02",
+        "",
+        "QUNKNOWN",
+        "QED2026125",
+        "QED20261205\rPOP02",
+    ],
+)
 async def test_queries_cannot_send_writes_or_unimplemented_commands(command) -> None:
     async def send(*_args):
         pytest.fail("invalid command reached the transport")
@@ -252,7 +267,9 @@ async def test_unsupported_optional_mode_does_not_disable_status_polling() -> No
         values = await Pi30Driver().poll(send, device, cycle=cycle)
         assert values["Battery Voltage"] == 12.8
         assert "Operating mode" not in values
-    assert commands == ["QPIGS", "QPIGS2", "QMOD", "QPIGS"]
+    assert [
+        command[:3] if command.startswith("QED") else command for command in commands
+    ] == ["QPIGS", "QPIGS2", "QMOD", "QED", "QPIGS"]
 
 
 async def test_dual_pv_power_is_local_and_sums_in_watts() -> None:
@@ -261,7 +278,7 @@ async def test_dual_pv_power_is_local_and_sums_in_watts() -> None:
     async def send(payload, _code, _route):
         command = payload[:-3].decode()
         replies = {"QPIGS": STATUS, "QPIGS2": "06.6 283.1 00320 ", "QMOD": "B"}
-        return wire(b"(" + replies[command].encode())
+        return wire(b"(" + replies.get(command, "NAK").encode())
 
     values = await Pi30Driver().poll(send, _device(), cycle=1)
     assert values["PV1 Charger Power"] == 180
@@ -279,7 +296,7 @@ async def test_pv2_timeout_clears_stale_local_power_for_cloud_fallback() -> None
         if command == "QPIGS2" and unavailable:
             raise TimeoutError
         replies = {"QPIGS": STATUS, "QPIGS2": "06.6 283.1 00320 ", "QMOD": "B"}
-        return wire(b"(" + replies[command].encode())
+        return wire(b"(" + replies.get(command, "NAK").encode())
 
     device = _device()
     driver = Pi30Driver()
@@ -432,3 +449,45 @@ def test_extended_flags_are_still_validated_in_a_longer_reply() -> None:
     fields[20] = "1111"
     with pytest.raises(ProtocolError, match="extended status flags"):
         parse_pi30_response("QPIGS", wire(b"(" + " ".join(fields).encode()))
+
+
+@pytest.mark.parametrize("data", [b"2041", b"0000204.1", b"000020410"])
+def test_daily_pv_energy_rejects_malformed_readings(data: bytes) -> None:
+    with pytest.raises(ProtocolError, match="daily PV energy"):
+        parse_pi30_response("QED20261205", wire(b"(" + data))
+
+
+async def test_daily_pv_energy_rollover_and_timeout_backoff(monkeypatch) -> None:
+    """A missing reading must not stop fast telemetry or publish yesterday."""
+    from custom_components.dessmonitor.local import drivers
+
+    current = datetime(2026, 12, 4, 23, 59, 55)
+    clock = 0.0
+    commands = []
+    monkeypatch.setattr(drivers.dt_util, "now", lambda: current)
+    monkeypatch.setattr(drivers, "monotonic", lambda: clock)
+
+    async def send(payload, _code, _route):
+        command = payload[:-3].decode()
+        commands.append(command)
+        if command == "QED20261204":
+            return bytes.fromhex("28303030323336323353440d")
+        if command == "QED20261205":
+            if clock < 361:
+                raise TimeoutError
+            return bytes.fromhex("28303030303230343159370d")
+        return wire(b"(" + (STATUS if command == "QPIGS" else "NAK").encode())
+
+    device = _device()
+    driver = Pi30Driver()
+    device.values.update(await driver.poll(send, device, cycle=0))
+    assert device.values[PV_ENERGY_TODAY] == 23.623
+    current = datetime(2026, 12, 5, 0, 0)
+    for clock in (5, 60, 65):
+        device.values.update(await driver.poll(send, device, cycle=1))
+        assert PV_ENERGY_TODAY not in device.values
+        assert device.values["PV Voltage"] == 103.8
+    assert commands.count("QED20261205") == 1
+    clock = 361
+    device.values.update(await driver.poll(send, device, cycle=2))
+    assert device.values[PV_ENERGY_TODAY] == 2.041

@@ -17,11 +17,15 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date
+from time import monotonic
 from typing import Any, Protocol
+
+from homeassistant.util import dt as dt_util
 
 from .diagnostics import ProbeDiagnostics, failure_reason
 from .discovery import DiscoveryError, discover_p17, query_p17
-from .pi30 import discover_pi30, query_pi30
+from .pi30 import PV_ENERGY_TODAY, discover_pi30, query_pi30
 from .profile import CommandNotSupported
 from .protocol import P17_DEFAULT_DEVCODE, ProtocolError
 from .smg import (
@@ -59,6 +63,8 @@ class LocalDevice:
     disabled_queries: set[str] = field(default_factory=set)
     optional_query_failures: dict[str, int] = field(default_factory=dict)
     address_verified: bool = True
+    pv_energy_day: date | None = None
+    next_pv_energy_poll: float = 0.0
 
 
 class LocalDriver(Protocol):
@@ -392,8 +398,42 @@ class Pi30Driver:
             except CommandNotSupported:
                 device.disabled_queries.add("QMOD")
             except (TimeoutError, ProtocolError):
-                return values
+                pass
+        # Probe the extended PI30 variant that implements the Axpert MAX
+        # inquiries. Keep the optional energy read off the fast poll cadence.
+        if "PV Charge Power" in values:
+            values.update(await self._poll_pv_energy(send, device))
+        else:
+            device.values.pop(PV_ENERGY_TODAY, None)
         return values
+
+    async def _poll_pv_energy(
+        self, send: SendCommand, device: LocalDevice
+    ) -> dict[str, Any]:
+        today = dt_util.now().date()
+        if device.pv_energy_day != today:
+            device.values.pop(PV_ENERGY_TODAY, None)
+        if "QED" in device.disabled_queries or monotonic() < device.next_pv_energy_poll:
+            return {}
+        try:
+            values = await query_pi30(
+                send,
+                device.transport_device_code,
+                device.collector_address,
+                device.device_address,
+                f"QED{today:%Y%m%d}",
+            )
+        except CommandNotSupported:
+            device.disabled_queries.add("QED")
+        except (TimeoutError, ProtocolError):
+            device.next_pv_energy_poll = monotonic() + 300
+        else:
+            device.next_pv_energy_poll = monotonic() + 60
+            if dt_util.now().date() == today:
+                device.pv_energy_day = today
+                return values
+        device.values.pop(PV_ENERGY_TODAY, None)
+        return {}
 
 
 DRIVERS: tuple[LocalDriver, ...] = (

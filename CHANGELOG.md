@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- On compatible extended PI30 inverters, **Energy Today** prefers the
+  inverter's dated local QED reading. In hybrid mode the last confirmed value
+  is kept for that day if local polling stops. Once QED has been verified,
+  undated cloud values cannot reset or inflate the daily statistics.
+
 ### Changed
 - **A setting the inverter reports locally is published from its own
   read-back** rather than from the cloud snapshot, where local control is on
