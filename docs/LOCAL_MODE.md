@@ -25,6 +25,17 @@ device falls back to cloud. If both transports fail briefly, the last cloud
 snapshot remains available with Data Source `Cached Cloud`; cached readings do
 not provide an offline way to change inverter settings.
 
+A cloud control exists because the platform says it does, and it says so
+through one endpoint. When that endpoint is unavailable - a maintenance window,
+an authentication error - the controls are published from the last field list
+the platform gave for that device, so a hybrid entry with local control on can
+still write a setting over the local link while the cloud is down. Only the
+template is restored: the ids, the kinds and the option lists. No value comes
+with it, so a control the cloud has not answered for and that neither the
+telemetry nor the local link carries reads unknown until one of them does. A
+diagnostics download says which list a device's controls came from, under
+`control_reads.field_list_restored`.
+
 One API entry can configure up to 16 local collectors. Standalone local mode
 uses one collector per entry. All routes share one TCP listener safely and are
 routed by their exact configured source address.

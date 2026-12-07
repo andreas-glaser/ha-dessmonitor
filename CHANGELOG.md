@@ -8,6 +8,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A cloud outage no longer takes every control entity with it** (#99, thanks
+  to @DennisAppelman for the diagnostics download and the timeline, and to
+  @albertdb and @DmitryKudashev for confirming it). A cloud control exists
+  because the platform says it does, and it says so through one endpoint. When
+  `queryDeviceCtrlField` answered `ERR_SIGN` through the DessMonitor
+  maintenance window of 4-5 December, a hybrid entry came up on its cached
+  snapshot with five-second local telemetry and local control enabled, and
+  published no selects at all - which is the one hour in which being able to
+  start charging from the grid mattered. Its owner changed the setting on the
+  inverter's own panel while the battery went from 41% to 19%.
+
+  The controls are now published from the last field list the platform gave
+  for that device, which is kept beside the cached snapshot it belongs to. A
+  hybrid entry with local control on can therefore still write the setting
+  over the local link, and the locally reported read-back from #93 reaches the
+  priority sensors, both of which needed that list to exist. Only the template
+  is restored - the ids, the kinds, the option vocabularies - and no value
+  comes with it, so a control nothing has answered for reads unknown as it
+  always has. A live list replaces the restored one the moment the platform
+  gives one, and a device the platform has never answered for is still asked a
+  bounded number of times and no more (#62). A diagnostics download says which
+  list a device's controls came from, under `control_reads.field_list_restored`.
+
 - **A control written over the local link no longer snaps back to its previous
   option a few seconds later** in hybrid mode with local control enabled
   (#96, thanks to @DastardlyBaker for the log and the diagnostics download,
