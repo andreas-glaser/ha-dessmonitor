@@ -7,6 +7,161 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0-rc.2] - 2026-12-07
+
+Second candidate for 3.2.0, carrying everything in rc.1 plus the fixes below.
+See the [HACS prerelease installation steps](https://github.com/andreas-glaser/ha-dessmonitor/blob/v3.2.0-rc.2/docs/RELEASE_CANDIDATES.md#install-the-rc-manually-in-hacs).
+
+**No entity moves.** `tools/entity_inventory.py` builds every sensor the
+integration would publish for each device report in the committed evidence.
+Against v3.2.0-rc.1 the 915 lines are byte for byte identical. Against v3.1.0
+the only difference is the 32 lines rc.1 already added, all of them under the
+two new devcodes' own evidence files, and nothing is removed or changed - so
+no existing installation gains, loses or renames an entity, and no unit,
+device class, state class, entity category or control enabled state changes.
+
+**Testing focus.** rc.1's own focus still applies and is repeated in its
+section below: the locally read priority read-back is the one change in 3.2.0
+that cannot be verified without hardware.
+
+New in this candidate, in rough order of how many installations it reaches:
+
+- The dropped lifetime-counter sample (#103) touches any installation whose
+  vendor drops a frame on a counter that never resets, and it is the only
+  change here that alters a published value. It holds the last positive
+  figure over an exact zero, for at most three samples, and only on the keys
+  named in `LIFETIME_CUMULATIVE_KEYS`. A daily, monthly or annual counter is
+  untouched. If an energy sensor stalls at a figure it should have left, that
+  is this, and it wants a report.
+- The restored control field list (#99) only acts when
+  `queryDeviceCtrlField` refuses, so most installations will never see it.
+  What to watch for is a control offering options the platform no longer
+  offers; a diagnostics download says which list was used under
+  `control_reads.field_list_restored`.
+- The local write no longer being undone (#96) needs a hybrid entry with
+  **Settings control over the local link** on, which is off by default.
+- The collector-disconnect diagnosis (#98) and the local support label (#100)
+  change only what is logged and what a download says.
+
+### Added
+- **The local probe can ask whether an inverter answers one more command.**
+  `tools/cli/dessmonitor_cli.py local-probe --try-command QPIGS2` sends one
+  extra read-only inquiry after the normal probe and reports the reply's bytes
+  as hex and printable ASCII, with whatever the existing parser makes of it.
+  Repeatable up to twelve times, and `--try-protocol` frames them when
+  discovery found nothing - which is when it is worth the most.
+
+  This is a maintainer tool, not part of the integration, and it closes the
+  gap both #100 and #102 stalled on: a reading a local entry is missing comes
+  from a command nobody here can confirm, on hardware no maintainer has, and
+  there was no way to ask a reporter to find out. The bytes come first on
+  purpose - the layout of an unconfirmed command is not something to guess at,
+  and a hex reply beside the figure the vendor app shows for the same moment
+  is what a decoder gets written from.
+
+  Inquiries only. A command that does not read as one, or whose name begins
+  with a setter from the protocol tables, is refused before anything is sent:
+  a reporter runs this against their own live inverter, over a link that
+  carries one transaction at a time. The builder the integration itself polls
+  through keeps its closed list, and a test now holds it there.
+
+### Fixed
+- **A local-only entry's support report no longer calls a fully working
+  inverter "unsupported"** (#100, thanks to @Neohova, whose report is what
+  made this visible). The number a local entry carries is the collector's
+  tunnel code, not a cloud devcode: 258 on the PI30 collectors, 2452 on the
+  PI18 ones. A devcode profile for a tunnel code will never exist and would
+  do nothing if it did, because the protocol driver names every reading
+  itself and publishes only the ones it named. So the verdict was always
+  "unsupported", and whether a local owner ever saw that word depended on
+  whether their tunnel code happened to collide with a cloud devcode that has
+  a profile - 2452 does, 258 does not - which is to say on nothing about
+  their hardware at all.
+
+  A local report now says `local_transport` and carries one sentence saying
+  what the number is and where a missing reading actually belongs. Cloud and
+  hybrid reports are judged exactly as before: hybrid's devcode is a real
+  devcode, and its profile decides what the cloud half publishes. The device
+  support form says the same thing where someone is about to fill it in.
+
+- **A collector that is being taken away by something else on the network now
+  says so**, instead of repeating one line that names nothing to look for
+  (#98, thanks to @TBRoach for the log, which is what made the pattern
+  visible). A collector accepts a redirect from any host and only one local
+  client can own it at a time, so a session dropped a fraction of a second
+  after it opens has one usual cause: another integration or add-on reading
+  the same collector, a second instance of this one, or a LAN watchdog. In #76
+  that read exactly like a firmware timeout and was the reporter's own
+  watchdog. The log in #98 carried this condition 578 times in six minutes,
+  twice over, and said none of it.
+
+  A run of immediate disconnects is now counted, the cause is named once, and
+  the repeats go to debug until the collector holds a session again. A
+  diagnostics download carries the count under
+  `local.transports[].session.immediate_disconnects_in_a_row`, so a file taken
+  after the log has scrolled away still shows it. One disconnect after a
+  working session reads as it always did.
+
+- **A dropped sample on a lifetime energy counter no longer reads as a meter
+  reset** (#103, thanks to @ebolysoft-sl for spotting it in their own
+  history). A reading that only counts upwards and never starts over has no
+  legitimate route back to zero, and this account's Accumulated PV Power read
+  0 for one 04:49 sample before returning to 3932 kWh. Home Assistant reads
+  that pair as a reset followed by 3932 kWh of generation at five in the
+  morning, and the energy dashboard keeps the spike.
+
+  The last positive figure the vendor sent is now held over a zero on the
+  counters that never start over, for at most three samples in a row - a
+  quarter of an hour at the default interval - so a counter that really is at
+  zero, because the hardware was replaced or the inverter's totals were
+  cleared, still publishes that. A daily, monthly or annual counter is not
+  touched at all: midnight is a genuine reset there, and holding it would be
+  the defect. Which counters are which is written out rather than inferred
+  from their names, and a new one that says neither fails the test suite.
+  Nothing is synthesised: the figure published is one the vendor sent.
+
+- **A cloud outage no longer takes every control entity with it** (#99, thanks
+  to @DennisAppelman for the diagnostics download and the timeline, and to
+  @albertdb and @DmitryKudashev for confirming it). A cloud control exists
+  because the platform says it does, and it says so through one endpoint. When
+  `queryDeviceCtrlField` answered `ERR_SIGN` through the DessMonitor
+  maintenance window of 4-5 December, a hybrid entry came up on its cached
+  snapshot with five-second local telemetry and local control enabled, and
+  published no selects at all - which is the one hour in which being able to
+  start charging from the grid mattered. Its owner changed the setting on the
+  inverter's own panel while the battery went from 41% to 19%.
+
+  The controls are now published from the last field list the platform gave
+  for that device, which is kept beside the cached snapshot it belongs to. A
+  hybrid entry with local control on can therefore still write the setting
+  over the local link, and the locally reported read-back from #93 reaches the
+  priority sensors, both of which needed that list to exist. Only the template
+  is restored - the ids, the kinds, the option vocabularies - and no value
+  comes with it, so a control nothing has answered for reads unknown as it
+  always has. A live list replaces the restored one the moment the platform
+  gives one, and a device the platform has never answered for is still asked a
+  bounded number of times and no more (#62). A diagnostics download says which
+  list a device's controls came from, under `control_reads.field_list_restored`.
+
+- **A control written over the local link no longer snaps back to its previous
+  option a few seconds later** in hybrid mode with local control enabled
+  (#96, thanks to @DastardlyBaker for the log and the diagnostics download,
+  and to @albertdb for confirming it on 3.1.0). The write itself was never
+  lost - the inverter had the new setting and acknowledged it, and the
+  download recorded it as verified - but the local and cloud transports keep
+  their own value caches, keyed differently on purpose, and only the local
+  one was written. The control entities read the cloud's, so the next local
+  telemetry push put the pre-write value back on screen: five seconds at the
+  default poll interval, not the next cloud refresh. An owner watching the
+  entity could only conclude the write had failed, and an automation reading
+  it sent the command again every minute.
+
+  A verified local write is now recorded against the cloud control as well,
+  in the cloud's own vocabulary. A write the local link refuses still falls
+  back to the cloud exactly as before, and is recorded there by the cloud
+  seam. Nothing changes for an entry without local control, which is the
+  default.
+
 ## [3.2.0-rc.1] - 2026-11-27
 
 First candidate for 3.2.0. See the [HACS prerelease installation steps](https://github.com/andreas-glaser/ha-dessmonitor/blob/v3.2.0-rc.1/docs/RELEASE_CANDIDATES.md#install-the-rc-manually-in-hacs).

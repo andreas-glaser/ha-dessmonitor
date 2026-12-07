@@ -20,6 +20,23 @@ vendor's own names rather than being mapped onto the PV or AC charging keys -
 the reporter's unit was off-grid when the download was taken, which says
 nothing about the field.
 
+One observation since suggests they may be PV-only. On 2026-11-14 the
+reporter's generator ran on the AC input from 20:26 to 20:36: work state
+Grid-Tie, Grid Voltage 225-232 V, PGrid -1408 to -1802 W and Batt Current
+-17/-18 A, so the battery was charging from the generator - and Charger
+Current and Charger Power stayed at 0.0 A and 0 W throughout (#103). PV-only
+names would then be the correct ones.
+
+That is one window on one unit, and renaming these moves an entity on every
+installation running this devcode, so it is not done on this much. What would
+settle it is the same window seen twice: a second AC-charging period on this
+unit, or any AC-charging period on another 697, with the figures beside each
+other. A firmware that simply does not fill these two fields while charging
+from AC looks identical from outside.
+
+``Batt Current`` is signed on this devcode, negative while charging. It
+reaches its sensor as the vendor sends it and no transformation touches it.
+
 Left as it is on purpose:
 
 - ``work state`` reads ``OffGrid`` and reaches the Operating Mode sensor

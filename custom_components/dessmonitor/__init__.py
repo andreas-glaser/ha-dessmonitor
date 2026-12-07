@@ -76,7 +76,7 @@ from .device_support import (
     map_sensor_title,
     needs_parameter_fetch,
 )
-from .sensor_titles import sensor_display_name
+from .sensor_titles import lifetime_key_for, reading_float, sensor_display_name
 from .support_report import PARTIAL as SUPPORT_PARTIAL
 from .support_report import SUPPORTED as SUPPORT_SUPPORTED
 from .support_report import UNSUPPORTED as SUPPORT_UNSUPPORTED
@@ -173,6 +173,12 @@ CONTROL_VALUE_REFRESH_MAX_INTERVAL_SECONDS = 86400
 # it, but reading the field back before the inverter has acted on it would
 # bounce the entity to the old value and back for no reason.
 CONTROL_VALUE_WRITE_GRACE_SECONDS = 300
+
+# How many consecutive zero samples a lifetime counter's last positive figure
+# is held over. Three is a quarter of an hour at the default interval: long
+# enough to cover the vendor dropping a frame, short enough that a counter
+# which is genuinely at zero gets there on its own.
+MAX_HELD_ZERO_LIFETIME_SAMPLES = 3
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -518,6 +524,9 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         self._support_issues: set[int] = set()
         self._allow_cached_fallback = allow_cached_fallback
         self._cached_cloud_data: dict[str, Any] = {}
+        # Per device and lifetime counter, the last positive figure the vendor
+        # sent and how many zero samples have been held over it since.
+        self._lifetime_high: dict[tuple[str, str], tuple[Any, int]] = {}
         # Per device, every value a reading has been seen to answer with a
         # word rather than a number, since this entry was loaded. Bounded in
         # support_report; see record_observed_values (#63, item 2).
@@ -525,6 +534,13 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         self._cloud_snapshot_store: Store[dict[str, Any]] | None = (
             Store(hass, 1, f"{DOMAIN}_{entry_id}_cloud_snapshot") if entry_id else None
         )
+        # The last control field list the cloud gave for each device, kept
+        # beside the cached snapshot it belongs to, and the devices currently
+        # being served from it rather than from a live list. See
+        # _restore_control_fields for why a cloud outage used to take every
+        # control entity on the account with it (#99).
+        self._stored_ctrl_fields: dict[str, dict[str, Any]] = {}
+        self._ctrl_fields_restored: set[str] = set()
         super().__init__(
             hass,
             _LOGGER,
@@ -553,6 +569,13 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         data = stored.get("data")
         if isinstance(data, dict):
             self._cached_cloud_data = data
+        fields = stored.get("control_fields")
+        if isinstance(fields, dict):
+            self._stored_ctrl_fields = {
+                sn: controls
+                for sn, controls in fields.items()
+                if isinstance(controls, dict)
+            }
 
     def _async_update_support_issues(self, data: dict[str, Any]) -> None:
         """Raise one Repairs card per devcode whose readings are not all mapped.
@@ -627,12 +650,81 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
     async def _async_store_cloud_snapshot(self, data: dict[str, Any]) -> None:
         """Persist a successful API refresh without making telemetry fail."""
         self._cached_cloud_data = data
+        await self._async_save_cloud_store()
+
+    async def _async_save_cloud_store(self) -> None:
+        """Persist the cached snapshot and the control field lists together.
+
+        Both answer the same question - what this account looked like the last
+        time the cloud could be reached - and both are read back before the
+        first refresh, so they are written as one record. Neither is allowed
+        to make telemetry fail.
+        """
         if self._cloud_snapshot_store is None:
             return
         try:
-            await self._cloud_snapshot_store.async_save({"data": data})
+            await self._cloud_snapshot_store.async_save(
+                {
+                    "data": self._cached_cloud_data,
+                    "control_fields": self._stored_ctrl_fields,
+                }
+            )
         except Exception as err:  # pylint: disable=broad-except
             _LOGGER.warning("Unable to save cached DessMonitor snapshot: %s", err)
+
+    def _hold_dropped_lifetime_totals(self, data: dict[str, Any]) -> None:
+        """Keep one dropped sample on a lifetime counter out of the statistics.
+
+        A reading that only counts upwards and never starts over has no
+        legitimate route back to zero. The account in #103 had Accumulated PV
+        Power read 0 for a single 04:49 sample and then return to 3932 kWh,
+        and Home Assistant reads that pair as a meter reset followed by
+        3932 kWh of new generation: one night's gap in the vendor's record
+        becomes a spike on the energy dashboard that no later correct reading
+        undoes.
+
+        Only an exact zero that follows a positive figure is held, only on the
+        keys that never reset, and only for
+        ``MAX_HELD_ZERO_LIFETIME_SAMPLES`` samples in a row - so a counter
+        that really is at zero, because the hardware was replaced or the
+        inverter's own totals were cleared, publishes that within a quarter of
+        an hour. A daily, monthly or annual counter is not touched at all:
+        midnight is a genuine reset there, and holding it would be the defect.
+        The value published is the one the vendor last sent, in its own
+        spelling; nothing is synthesised.
+
+        This runs before the snapshot is cached, so a later cached-cloud
+        fallback does not serve the zero back.
+        """
+        for serial, payload in data.items():
+            if not isinstance(payload, dict):
+                continue
+            devcode = payload.get("device", {}).get("devcode")
+            for point in payload.get("data", []):
+                if not isinstance(point, dict):
+                    continue
+                key = lifetime_key_for(devcode, point.get("title"))
+                if key is None:
+                    continue
+                mark = (serial, key)
+                value = reading_float(point.get("val"))
+                if value is None:
+                    continue
+                held = self._lifetime_high.get(mark)
+                if value > 0:
+                    self._lifetime_high[mark] = (point["val"], 0)
+                    continue
+                if held is None or held[1] >= MAX_HELD_ZERO_LIFETIME_SAMPLES:
+                    continue
+                _LOGGER.debug(
+                    "%s on %s read 0 where it last read %s; holding the last "
+                    "figure rather than reporting a meter reset",
+                    point.get("title"),
+                    serial,
+                    held[0],
+                )
+                point["val"] = held[0]
+                self._lifetime_high[mark] = (held[0], held[1] + 1)
 
     def _record_observed_values(self, data: dict[str, Any]) -> None:
         """Collect the state words each device has sent, for the download.
@@ -697,11 +789,19 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         grid-tie collector has no control template and the platform refuses the
         request every time (#62), which otherwise costs a failing request and a
         warning on every refresh for as long as the entry stays loaded.
+
+        The bound is lifted for a device being served from a restored list,
+        because that device is known to have controls and the restored list is
+        only standing in until a live one arrives. A device the platform has
+        never answered for still gets the bounded attempts and nothing else.
         """
         if self._ctrl_field_attempts.get(sn) == self.cloud_revision:
             return False
         failures = self._ctrl_field_failures.get(sn, 0)
-        if failures >= MAX_CONTROL_FIELD_RETRIES:
+        if (
+            failures >= MAX_CONTROL_FIELD_RETRIES
+            and sn not in self._ctrl_fields_restored
+        ):
             return False
 
         self._ctrl_field_attempts[sn] = self.cloud_revision
@@ -711,7 +811,12 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             )
         except Exception as err:  # pylint: disable=broad-except
             self._ctrl_field_failures[sn] = failures + 1
-            if failures + 1 >= MAX_CONTROL_FIELD_RETRIES:
+            if sn in self._ctrl_fields_restored:
+                # Already said once, when the restored list was adopted.
+                _LOGGER.debug(
+                    "Control fields for device %s are still unavailable: %s", sn, err
+                )
+            elif failures + 1 >= MAX_CONTROL_FIELD_RETRIES:
                 _LOGGER.warning(
                     "Giving up on control fields for device %s after %d attempts; "
                     "it publishes no controls until the entry is reloaded: %s",
@@ -728,13 +833,50 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                     sn,
                     err,
                 )
-            return False
+            return self._restore_control_fields(sn)
 
         self._ctrl_field_failures.pop(sn, None)
+        self._ctrl_fields_restored.discard(sn)
+        if self._stored_ctrl_fields.get(sn) != controls:
+            self._stored_ctrl_fields[sn] = controls
+            self.hass.async_create_task(self._async_save_cloud_store())
         self.ctrl_field_cache[sn] = controls
         # A fresh field list may offer options the old one did not, so what
         # matched nothing under the previous list says nothing under this one.
         self.ctrl_unmatched_values.pop(sn, None)
+        return True
+
+    def _restore_control_fields(self, sn: str) -> bool:
+        """Serve a device's controls from the last field list the cloud gave.
+
+        The field list is the platform's template for a device - the ids, the
+        kinds, the option vocabularies - and it changes about as often as the
+        firmware. It is also the only thing that says a control exists at all,
+        so a vendor-side outage used to take every control entity on the
+        account with it. The account in #99 came up on its cached snapshot
+        with local telemetry running and local control enabled, and published
+        no selects whatsoever, because ``queryDeviceCtrlField`` answered
+        ERR_SIGN - which is exactly the hour in which being able to set the
+        charger priority mattered, and the owner ended up changing it on the
+        inverter's own panel.
+
+        Only the template is restored. No value comes with it: those come from
+        telemetry, from the control reads, or from the local link, and a
+        control with no value reads unknown as it always has. A live list
+        replaces this one the moment the platform answers with one.
+        """
+        restored = self._stored_ctrl_fields.get(sn)
+        if not restored or sn in self.ctrl_field_cache:
+            return False
+        self.ctrl_field_cache[sn] = restored
+        self._ctrl_fields_restored.add(sn)
+        _LOGGER.warning(
+            "The platform will not say which controls device %s has, so its "
+            "%d controls are being published from the last list it gave; a "
+            "live list replaces it as soon as one arrives",
+            sn,
+            len(restored),
+        )
         return True
 
     async def async_get_controls_with_values(
@@ -757,9 +899,11 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         async with self._ctrl_locks[sn]:
             # Presence, not truth: a device the API answers with an empty field
             # list carries no controls, and re-asking every revision for the
-            # life of the entry buys nothing.
-            if sn not in self.ctrl_field_cache:
-                if not await self._async_cache_control_fields(pn, devcode, devaddr, sn):
+            # life of the entry buys nothing. A restored list is the exception,
+            # because it is standing in for one the platform has yet to give.
+            if sn not in self.ctrl_field_cache or sn in self._ctrl_fields_restored:
+                await self._async_cache_control_fields(pn, devcode, devaddr, sn)
+                if sn not in self.ctrl_field_cache:
                     return {}, self.ctrl_value_cache.get(sn, {})
 
             controls = self.ctrl_field_cache[sn]
@@ -1108,6 +1252,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             collectors = await self._fetch_collectors()
             data = await self._gather_all_device_data(collectors)
             await self._merge_summary_data(data, bool(collectors))
+            self._hold_dropped_lifetime_totals(data)
 
             _LOGGER.info(
                 "Data update completed successfully: %d devices total (%d retained)",
@@ -1617,6 +1762,7 @@ async def async_get_device_diagnostics(
         api_profile=resolve_api_profile(dict(entry.data)),
         integration_version=VERSION,
         source="device_diagnostics",
+        local_transport=getattr(coordinator, "is_local", False) is True,
     )
 
     diagnostics["summary"] = _build_diagnostics_summary(
@@ -1942,6 +2088,7 @@ def _control_read_state(
         for field in control_fields.values()
         if isinstance(field, dict) and field.get("value") == _UNREAD
     )
+    restored = getattr(coordinator, "_ctrl_fields_restored", None)
     return {
         "fields": len(control_fields),
         "without_a_value": unread,
@@ -1950,6 +2097,13 @@ def _control_read_state(
         "still_trying": budget is None or retries < budget,
         "last_round_went_unanswered": bool(
             unanswered.get(serial, False) if isinstance(unanswered, dict) else False
+        ),
+        # Whether these controls came from the platform on this run or from
+        # the list it last gave. A restored list is the right template and
+        # carries no values, so "every control reads unknown" means something
+        # different under each (#99).
+        "field_list_restored": bool(
+            serial in restored if isinstance(restored, set) else False
         ),
     }
 
@@ -2003,6 +2157,7 @@ async def _build_device_support_report(
         summary_not_merged=_summary_not_merged(coordinator, serial),
         api_profile=resolve_api_profile(dict(entry.data)),
         integration_version=VERSION,
+        local_transport=getattr(coordinator, "is_local", False) is True,
     )
     report["control_reads"] = _control_read_state(coordinator, serial, control_fields)
     # The same local-control evidence the device download carries. Only the

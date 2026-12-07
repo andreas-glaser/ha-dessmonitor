@@ -10,6 +10,7 @@ imports so maintainer tooling can reuse it.
 from __future__ import annotations
 
 import re
+from math import isfinite
 from typing import Any, cast
 
 from .const import SENSOR_TYPES
@@ -100,3 +101,109 @@ def cumulative_sensor_key(*candidates: str | None) -> str | None:
         return None
     config = cast(dict[str, Any], SENSOR_TYPES[key])
     return key if config.get("state_class") == "total_increasing" else None
+
+
+# Of the readings that only ever count upwards, the ones that start over on a
+# calendar boundary. Midnight on a daily counter is a genuine meter reset and
+# anything that treats it as a dropped sample is itself the defect.
+RESETTING_CUMULATIVE_KEYS = frozenset(
+    {
+        "Battery Energy Today (Charge)",
+        "Battery Energy Today (Discharge)",
+        "Daily Battery Charge Ah",
+        "Daily Battery Discharge Ah",
+        "Daily Load Energy",
+        "Daily Mains Charge Ah",
+        "Daily Mains Load Energy",
+        "Daily Running Time",
+        "Energy Month",
+        "Energy Today",
+        "Energy Year",
+        "energyToday",
+    }
+)
+
+# And the ones that never do. A zero from one of these is a gap in the
+# vendor's record, not a measurement: see the hold in ``__init__.py`` (#103).
+LIFETIME_CUMULATIVE_KEYS = frozenset(
+    {
+        "Accumulated Battery Charge Ah",
+        "Accumulated Battery Discharge Ah",
+        "Accumulated Load Power",
+        "Accumulated Mains Charge Ah",
+        "Accumulated Mains Load Energy",
+        "Accumulated PV Sell Power",
+        "Accumulated Self_Use Power",
+        "Accumulated Sell Power",
+        "Energy Total",
+        "Operating Time",
+        "PV Cumulative Power Generation",
+        "accumulated buy power",
+        "accumulated charger power",
+        "accumulated discharger power",
+        "energyTotal",
+    }
+)
+
+
+def lifetime_cumulative_key(*candidates: str | None) -> str | None:
+    """Return the canonical key of a counter that has no legitimate way back.
+
+    ``cumulative_sensor_key`` answers for every ``total_increasing`` reading,
+    and half of those start over by design. Only a lifetime counter can be
+    said to have dropped a sample rather than reset, so the two sets are kept
+    apart explicitly rather than guessed from the name: a reading named for
+    neither a period nor a lifetime would otherwise be classified by whichever
+    word happened to be in it. ``tests/test_sensor_titles.py`` fails on a
+    ``total_increasing`` key that is in neither set.
+    """
+    key = cumulative_sensor_key(*candidates)
+    return key if key in LIFETIME_CUMULATIVE_KEYS else None
+
+
+def mapped_reading_title(raw_devcode: Any, title: Any) -> str | None:
+    """Return a reading's title as its devcode profile spells it.
+
+    ``None`` for anything that is not a usable title. A devcode that will not
+    parse as an integer is treated as absent rather than refused: the arbitration
+    seams below want the canonical key or nothing, and a payload with no devcode
+    still carries titles that resolve on their own.
+
+    The profile import is deferred because ``device_support`` reaches back into
+    this module, which is also why it stays free of Home Assistant imports.
+    """
+    if not isinstance(title, str) or not title.strip():
+        return None
+    from .device_support import map_sensor_title
+
+    try:
+        devcode = int(raw_devcode)
+    except (TypeError, ValueError):
+        return title
+    return map_sensor_title(devcode, title) if devcode else title
+
+
+def cumulative_key_for(raw_devcode: Any, title: Any) -> str | None:
+    """Return the canonical key of a reading that only ever counts upwards."""
+    mapped = mapped_reading_title(raw_devcode, title)
+    return None if mapped is None else cumulative_sensor_key(mapped, title)
+
+
+def lifetime_key_for(raw_devcode: Any, title: Any) -> str | None:
+    """Return the canonical key of a counter that never starts over."""
+    mapped = mapped_reading_title(raw_devcode, title)
+    return None if mapped is None else lifetime_cumulative_key(mapped, title)
+
+
+def reading_float(value: Any) -> float | None:
+    """Return a finite float for a reading, or None when it is not numeric.
+
+    A reading arrives as the vendor's own text and a seam that arbitrates
+    between two of them needs a number or nothing: "unknown", an empty string
+    and an infinity are all "nothing" here, and none of them is an error.
+    """
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isfinite(parsed) else None

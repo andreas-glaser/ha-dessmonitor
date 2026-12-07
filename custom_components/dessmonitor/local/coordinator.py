@@ -395,7 +395,12 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         except asyncio.CancelledError:
             raise
         except ConnectionError as err:
-            _LOGGER.warning("Restarting the local collector session: %s", err)
+            # The server has already reported why the session ended, and a
+            # collector that is being taken away ends one every fraction of a
+            # second: #98 carried 578 of each line in six minutes. Saying this
+            # one at debug costs nothing - the restart is the only outcome a
+            # ConnectionError has here.
+            _LOGGER.debug("Restarting the local collector session: %s", err)
             await self._server.disconnect()
         except Exception as err:  # pylint: disable=broad-except
             _LOGGER.error("Local inverter session failed: %s", err)
