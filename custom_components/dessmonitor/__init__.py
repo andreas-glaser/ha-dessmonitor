@@ -1763,6 +1763,7 @@ async def async_get_device_diagnostics(
         api_profile=resolve_api_profile(dict(entry.data)),
         integration_version=VERSION,
         source="device_diagnostics",
+        local_transport=getattr(coordinator, "is_local", False) is True,
     )
 
     diagnostics["summary"] = _build_diagnostics_summary(
@@ -2178,6 +2179,7 @@ async def _build_device_support_report(
         summary_not_merged=_summary_not_merged(coordinator, serial),
         api_profile=resolve_api_profile(dict(entry.data)),
         integration_version=VERSION,
+        local_transport=getattr(coordinator, "is_local", False) is True,
     )
     report["control_reads"] = _control_read_state(coordinator, serial, control_fields)
     # The same local-control evidence the device download carries. Only the

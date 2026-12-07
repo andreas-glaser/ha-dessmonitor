@@ -47,6 +47,21 @@ SUPPORTED = "supported"
 PARTIAL = "partial"
 UNSUPPORTED = "unsupported"
 
+# A local-only entry's readings do not come from a devcode at all. See
+# classify_support: the number in the report is the collector's tunnel code,
+# a devcode profile for it will never exist, and calling that "unsupported"
+# is what sent the reporter in #100 to the devcode-support form.
+LOCAL_TRANSPORT = "local_transport"
+
+_LOCAL_TRANSPORT_NOTE = (
+    "This entry reads the inverter over the local network, so the number "
+    "above is the collector's tunnel code and not a cloud devcode. A devcode "
+    "profile has nothing to do with what a local entry publishes: the "
+    "protocol driver names each reading itself. A reading the vendor app "
+    "shows and this does not is a gap in the driver's command set for that "
+    "protocol, which is a different report from devcode support."
+)
+
 # Readings the integration publishes as an entity attribute rather than as a
 # sensor of their own, so they are not dropped and must not be counted as such.
 _ATTRIBUTE_READINGS = {"timestamp"}
@@ -302,6 +317,7 @@ def build_support_report(
     control_fields: dict[str, Any] | None = None,
     parameters: dict[str, Any] | None = None,
     local: dict[str, Any] | None = None,
+    local_transport: bool = False,
     summary_not_merged: list[dict[str, Any]] | None = None,
     api_profile: str | None = None,
     integration_version: str | None = None,
@@ -328,13 +344,22 @@ def build_support_report(
         "collector_identity": short_identity(collector_product_number),
         "device_address": device_address,
         "support": {
-            "status": classify_support(devcode, coverage["unresolved_with_unit"]),
+            "status": classify_support(
+                devcode,
+                coverage["unresolved_with_unit"],
+                local_transport=local_transport,
+            ),
             "profile": profile["name"],
             "known_inverters": profile["known_inverters"],
             **coverage,
         },
         "readings": reading_rows,
     }
+
+    if local_transport:
+        # Said in the file, not only in the status word, because the file is
+        # what a reporter reads and attaches.
+        report["support"]["note"] = _LOCAL_TRANSPORT_NOTE
 
     if cloud_readings:
         # What the cloud sent for a device a local overlay is publishing. The
@@ -484,13 +509,29 @@ def device_support_status(
 def classify_support(
     devcode: Any,
     unresolved_with_unit: list[dict[str, str]],
+    *,
+    local_transport: bool = False,
 ) -> str:
     """Classify a devcode as supported, partial or unsupported.
 
     ``partial`` is the shape that stayed invisible for eight months on devcode
     6514: a profile exists, so nothing warns, while readings the collector
     labels with a unit reach no entity at all (#35, then #56).
+
+    ``local_transport`` says the readings came from a protocol driver rather
+    than from the cloud, and then none of the three applies. The number such a
+    report carries is the collector's tunnel code - 258 on the PI30 collectors,
+    767 on the GreenPoint in #102 - and a devcode profile for it will never
+    exist, because the driver resolves every title itself and publishes only
+    the ones it resolved. So the answer was always "unsupported", and whether a
+    local owner saw that word depended on whether their tunnel code happened to
+    collide with a cloud devcode that has a profile: 2452 does and 258 does
+    not, which is why one local reporter's download said supported and the
+    next one's said unsupported on identical, fully working hardware. The
+    second of those two opened #100.
     """
+    if local_transport:
+        return LOCAL_TRANSPORT
     if not _has_profile(devcode):
         return UNSUPPORTED
     if unresolved_with_unit:
