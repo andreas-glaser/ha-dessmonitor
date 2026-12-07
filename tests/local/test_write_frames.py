@@ -123,3 +123,55 @@ def test_an_acknowledgement_with_a_wrong_crc_is_rejected() -> None:
     """A corrupted reply is never read as a successful write."""
     with pytest.raises(ProtocolError, match="CRC"):
         parse_p17_response(b"(ACK\x00\x00\r")
+
+
+def test_the_integration_still_polls_only_its_own_closed_list() -> None:
+    """``build_pi30_probe`` must not become a way round this.
+
+    The integration polls a fixed set of inquiries and an arbitrary command
+    must not reach an inverter through it. The maintainer probe tool frames
+    any inquiry, deliberately and under its own name, so what keeps that from
+    being a hole is this: the builder the integration itself calls keeps its
+    list.
+    """
+    from custom_components.dessmonitor.local.protocol import (
+        ProtocolError,
+        build_pi30_poll,
+        build_pi30_probe,
+    )
+
+    allowed = (
+        "QPI",
+        "QID",
+        "QVFW",
+        "QPIRI",
+        "QPIGS",
+        "QPIGS2",
+        "QMOD",
+        "QMUCHGCR",
+    )
+    for command in allowed:
+        assert build_pi30_poll(command) == build_pi30_probe(command)
+
+    for command in ("QED20261204", "QET", "POP02", "QPIGS3", "F60"):
+        with pytest.raises(ProtocolError, match="unsupported PI30 read-only command"):
+            build_pi30_poll(command)
+
+
+def test_the_probe_builder_is_not_called_by_the_integration() -> None:
+    """It exists for tools/cli, and the import graph should say so."""
+    from pathlib import Path
+
+    import custom_components.dessmonitor as package
+
+    root = Path(package.__file__).parent
+    callers = [
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*.py")
+        if path.name != "protocol.py" and "build_pi30_probe" in path.read_text()
+    ]
+    assert not callers, (
+        f"build_pi30_probe is called from {callers}. It frames any inquiry and "
+        "exists for the maintainer probe tool; the integration polls through "
+        "build_pi30_poll and its closed list."
+    )
