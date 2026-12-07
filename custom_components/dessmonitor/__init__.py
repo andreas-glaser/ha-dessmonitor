@@ -12,7 +12,6 @@ from datetime import timedelta
 
 # Bound directly: this package has a time.py platform module, and importing
 # it rebinds the name `time` in this module's namespace.
-from math import isfinite
 from time import monotonic
 from typing import Any
 
@@ -77,7 +76,7 @@ from .device_support import (
     map_sensor_title,
     needs_parameter_fetch,
 )
-from .sensor_titles import lifetime_cumulative_key, sensor_display_name
+from .sensor_titles import lifetime_key_for, reading_float, sensor_display_name
 from .support_report import PARTIAL as SUPPORT_PARTIAL
 from .support_report import SUPPORTED as SUPPORT_SUPPORTED
 from .support_report import UNSUPPORTED as SUPPORT_UNSUPPORTED
@@ -704,11 +703,11 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             for point in payload.get("data", []):
                 if not isinstance(point, dict):
                     continue
-                key = _lifetime_key(devcode, point.get("title"))
+                key = lifetime_key_for(devcode, point.get("title"))
                 if key is None:
                     continue
                 mark = (serial, key)
-                value = _as_reading_float(point.get("val"))
+                value = reading_float(point.get("val"))
                 if value is None:
                     continue
                 held = self._lifetime_high.get(mark)
@@ -2107,27 +2106,6 @@ def _control_read_state(
             serial in restored if isinstance(restored, set) else False
         ),
     }
-
-
-def _lifetime_key(raw_devcode: Any, title: Any) -> str | None:
-    """Return the canonical key of a lifetime counter this reading feeds."""
-    if not isinstance(title, str) or not title.strip():
-        return None
-    try:
-        devcode = int(raw_devcode)
-    except (TypeError, ValueError):
-        devcode = 0
-    mapped = map_sensor_title(devcode, title) if devcode else title
-    return lifetime_cumulative_key(mapped, title)
-
-
-def _as_reading_float(value: Any) -> float | None:
-    """Return a finite float for a reading, or None when it is not numeric."""
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError):
-        return None
-    return parsed if isfinite(parsed) else None
 
 
 def _int_for(mapping: Any, key: str) -> int:

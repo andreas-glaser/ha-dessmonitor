@@ -6,7 +6,6 @@ import asyncio
 import copy
 import logging
 from collections.abc import Container, Iterator
-from math import isfinite
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -23,7 +22,7 @@ from ..device_support import (
     map_sensor_title,
 )
 from ..device_support.device_registry import map_control_field
-from ..sensor_titles import cumulative_sensor_key
+from ..sensor_titles import cumulative_key_for, reading_float
 from .coordinator import DessMonitorLocalCoordinator
 from .protocol import ProtocolError
 from .settings import (
@@ -224,10 +223,10 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         for serial, payload in merged.items():
             devcode = payload.get("device", {}).get("devcode")
             for point in payload.get("data", []):
-                key = _cumulative_key(devcode, point.get("title"))
+                key = cumulative_key_for(devcode, point.get("title"))
                 if key is None:
                     continue
-                value = _as_float(point.get("val"))
+                value = reading_float(point.get("val"))
                 if value is None:
                     continue
                 mark = (serial, key)
@@ -626,27 +625,6 @@ def _configured_collector_ips(local_config: dict[str, Any]) -> tuple[str, ...]:
     if not result:
         raise ValueError("hybrid mode requires at least one collector IP")
     return result
-
-
-def _cumulative_key(raw_device_code: Any, title: Any) -> str | None:
-    """Return the canonical key of a reading that only ever counts upwards."""
-    if not isinstance(title, str) or not title.strip():
-        return None
-    try:
-        device_code = int(raw_device_code)
-    except (TypeError, ValueError):
-        device_code = 0
-    mapped = map_sensor_title(device_code, title) if device_code else title
-    return cumulative_sensor_key(mapped, title)
-
-
-def _as_float(value: Any) -> float | None:
-    """Return a finite float for a reading, or None when it is not numeric."""
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError):
-        return None
-    return parsed if isfinite(parsed) else None
 
 
 def merge_cloud_and_local(

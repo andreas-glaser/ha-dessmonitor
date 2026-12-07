@@ -558,15 +558,11 @@ class CollectorServer:
         """
         if lifetime > _IMMEDIATE_DISCONNECT_SECONDS:
             self._immediate_disconnects = 0
-            _LOGGER.warning(
-                "The local collector closed its connection after %.0f seconds; "
-                "waiting for it to call back",
-                lifetime,
-            )
-            return
+        else:
+            self._immediate_disconnects += 1
+        run = self._immediate_disconnects
 
-        self._immediate_disconnects += 1
-        if self._immediate_disconnects == _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS:
+        if run == _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS:
             _LOGGER.warning(
                 "The local collector has dropped its connection immediately "
                 "%d times in a row. A collector accepts a redirect from any "
@@ -575,13 +571,13 @@ class CollectorServer:
                 "another Home Assistant integration or add-on reading the same "
                 "collector, a second instance of this one, or a LAN watchdog. "
                 "This will not be reported again until it holds a session",
-                self._immediate_disconnects,
+                run,
             )
-        elif self._immediate_disconnects > _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS:
+        elif run > _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS:
             _LOGGER.debug(
                 "The local collector dropped its connection immediately again "
                 "(%d in a row)",
-                self._immediate_disconnects,
+                run,
             )
         else:
             _LOGGER.warning(

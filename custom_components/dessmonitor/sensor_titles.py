@@ -10,6 +10,7 @@ imports so maintainer tooling can reuse it.
 from __future__ import annotations
 
 import re
+from math import isfinite
 from typing import Any, cast
 
 from .const import SENSOR_TYPES
@@ -158,3 +159,51 @@ def lifetime_cumulative_key(*candidates: str | None) -> str | None:
     """
     key = cumulative_sensor_key(*candidates)
     return key if key in LIFETIME_CUMULATIVE_KEYS else None
+
+
+def mapped_reading_title(raw_devcode: Any, title: Any) -> str | None:
+    """Return a reading's title as its devcode profile spells it.
+
+    ``None`` for anything that is not a usable title. A devcode that will not
+    parse as an integer is treated as absent rather than refused: the arbitration
+    seams below want the canonical key or nothing, and a payload with no devcode
+    still carries titles that resolve on their own.
+
+    The profile import is deferred because ``device_support`` reaches back into
+    this module, which is also why it stays free of Home Assistant imports.
+    """
+    if not isinstance(title, str) or not title.strip():
+        return None
+    from .device_support import map_sensor_title
+
+    try:
+        devcode = int(raw_devcode)
+    except (TypeError, ValueError):
+        return title
+    return map_sensor_title(devcode, title) if devcode else title
+
+
+def cumulative_key_for(raw_devcode: Any, title: Any) -> str | None:
+    """Return the canonical key of a reading that only ever counts upwards."""
+    mapped = mapped_reading_title(raw_devcode, title)
+    return None if mapped is None else cumulative_sensor_key(mapped, title)
+
+
+def lifetime_key_for(raw_devcode: Any, title: Any) -> str | None:
+    """Return the canonical key of a counter that never starts over."""
+    mapped = mapped_reading_title(raw_devcode, title)
+    return None if mapped is None else lifetime_cumulative_key(mapped, title)
+
+
+def reading_float(value: Any) -> float | None:
+    """Return a finite float for a reading, or None when it is not numeric.
+
+    A reading arrives as the vendor's own text and a seam that arbitrates
+    between two of them needs a number or nothing: "unknown", an empty string
+    and an infinity are all "nothing" here, and none of them is an error.
+    """
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isfinite(parsed) else None
