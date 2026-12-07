@@ -28,6 +28,14 @@ from .protocol import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# A session the collector drops within this many seconds of connecting had no
+# time to be a network fault. The reporter in #98 saw them at 0.65 second
+# intervals and #76 at about 300 ms, both with another local client in play.
+_IMMEDIATE_DISCONNECT_SECONDS = 2.0
+
+# How many in a row before the cause is named. One is ordinary; a run is not.
+_IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS = 3
+
 CollectorReadyCallback = Callable[
     ["CollectorIdentity"], Coroutine[object, object, None]
 ]
@@ -227,6 +235,11 @@ class CollectorServer:
         self._replace_lock = asyncio.Lock()
         self._transaction_id = 0
         self._stopping = False
+        # Consecutive sessions the collector dropped within
+        # _IMMEDIATE_DISCONNECT_SECONDS of connecting. See the warning in
+        # _serve_connection: a run of them is a different diagnosis from one,
+        # and reporting it once beats reporting it 578 times (#98).
+        self._immediate_disconnects = 0
 
     @property
     def connected(self) -> bool:
@@ -251,6 +264,10 @@ class CollectorServer:
             "request_timeout_seconds": self.request_timeout,
             "abandoned_reply_grace_seconds": self.abandoned_reply_grace,
             "heartbeat_interval_seconds": self.heartbeat_interval,
+            # How many sessions in a row the collector dropped on sight. Any
+            # number here means something else on the network is claiming it,
+            # and the log line that says so may have scrolled away (#76, #98).
+            "immediate_disconnects_in_a_row": self._immediate_disconnects,
         }
         if connection is None:
             return facts
@@ -507,11 +524,7 @@ class CollectorServer:
                     err,
                 )
             elif isinstance(err, asyncio.IncompleteReadError):
-                _LOGGER.warning(
-                    "The local collector closed its connection after %.0f seconds; "
-                    "waiting for it to call back",
-                    lifetime,
-                )
+                self._report_collector_hangup(lifetime)
             else:
                 _LOGGER.warning(
                     "Local collector connection closed after %.0f seconds: %s",
@@ -526,6 +539,56 @@ class CollectorServer:
             await asyncio.gather(heartbeat_task, watchdog_task, return_exceptions=True)
             self._connection_tasks.difference_update(tracked)
             await self._close_connection(connection, notify=not self._stopping)
+
+    def _report_collector_hangup(self, lifetime: float) -> None:
+        """Report the collector dropping the session, and say what a run of it means.
+
+        One of these is ordinary: a collector reconnects, and the message says
+        so. A run of them within a fraction of a second of connecting is not,
+        and it has one known cause - a collector takes ``set>server=`` from any
+        host on the network, so a second local client steals the session as
+        soon as this integration uses it, and only one client can own a
+        collector at a time. In #76 that read exactly like a 300 ms firmware
+        timeout and was the reporter's own LAN watchdog; the local-only entry
+        in #98 logged this line 578 times in six minutes, every one of them
+        identical and none of them naming the thing to look for.
+
+        So the run is counted, the diagnosis is said once when it starts, and
+        the rest go to debug until the collector holds a session again.
+        """
+        if lifetime > _IMMEDIATE_DISCONNECT_SECONDS:
+            self._immediate_disconnects = 0
+            _LOGGER.warning(
+                "The local collector closed its connection after %.0f seconds; "
+                "waiting for it to call back",
+                lifetime,
+            )
+            return
+
+        self._immediate_disconnects += 1
+        if self._immediate_disconnects == _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS:
+            _LOGGER.warning(
+                "The local collector has dropped its connection immediately "
+                "%d times in a row. A collector accepts a redirect from any "
+                "host and only one local client can own it at a time, so the "
+                "usual cause is something else on the network claiming it: "
+                "another Home Assistant integration or add-on reading the same "
+                "collector, a second instance of this one, or a LAN watchdog. "
+                "This will not be reported again until it holds a session",
+                self._immediate_disconnects,
+            )
+        elif self._immediate_disconnects > _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS:
+            _LOGGER.debug(
+                "The local collector dropped its connection immediately again "
+                "(%d in a row)",
+                self._immediate_disconnects,
+            )
+        else:
+            _LOGGER.warning(
+                "The local collector closed its connection after %.0f seconds; "
+                "waiting for it to call back",
+                lifetime,
+            )
 
     async def _read_loop(self, connection: CollectorConnection) -> None:
         """Read bounded frames and dispatch validated responses."""
