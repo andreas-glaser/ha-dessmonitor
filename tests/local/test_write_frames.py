@@ -31,7 +31,17 @@ def _crc(content: bytes, *, escape: bool = True) -> bytes:
 
 @pytest.mark.parametrize(
     "command",
-    ["POP02", "PCP01", "PBT02", "PCVV58.0", "PBFT54.0", "PSDV42.0", "PGR01", "F50", "MUCHGC030"],
+    [
+        "POP02",
+        "PCP01",
+        "PBT02",
+        "PCVV58.0",
+        "PBFT54.0",
+        "PSDV42.0",
+        "PGR01",
+        "F50",
+        "MUCHGC030",
+    ],
 )
 def test_a_pi30_setter_is_the_command_its_crc_and_a_terminator(command) -> None:
     """PI30 sends the command text exactly as the vendor documents it."""
@@ -41,7 +51,14 @@ def test_a_pi30_setter_is_the_command_its_crc_and_a_terminator(command) -> None:
 
 @pytest.mark.parametrize(
     ("command", "length"),
-    [("POP0", 7), ("PCP0,1", 9), ("PSDV450", 10), ("MCHGV552,540", 15), ("BUCD440,480", 14), ("MCHGC0,030", 13)],
+    [
+        ("POP0", 7),
+        ("PCP0,1", 9),
+        ("PSDV450", 10),
+        ("MCHGV552,540", 15),
+        ("BUCD440,480", 14),
+        ("MCHGC0,030", 13),
+    ],
 )
 def test_a_pi18_setter_declares_its_own_length(command, length) -> None:
     """The caret form counts its length field the way the read form does.
@@ -50,9 +67,10 @@ def test_a_pi18_setter_declares_its_own_length(command, length) -> None:
     length field itself plus the command text.
     """
     content = f"^S{length:03d}{command}".encode("ascii")
-    assert build_p17_setter(command, escape_crc=False) == content + _crc(
-        content, escape=False
-    ) + b"\r"
+    assert (
+        build_p17_setter(command, escape_crc=False)
+        == content + _crc(content, escape=False) + b"\r"
+    )
     assert build_p17_setter(command) == content + _crc(content) + b"\r"
 
 
@@ -114,12 +132,76 @@ def test_a_pi30_acknowledgement_is_recognised() -> None:
 def test_a_pi18_acknowledgement_is_recognised() -> None:
     """PI18 answers a setter with ``^1`` or ``^0`` and no payload."""
     for marker, response_type in ((b"^1", "A"), (b"^0", "N")):
-        assert parse_p17_response(
-            marker + _crc(marker, escape=False) + b"\r", escape_crc=False
-        ).response_type == response_type
+        assert (
+            parse_p17_response(
+                marker + _crc(marker, escape=False) + b"\r", escape_crc=False
+            ).response_type
+            == response_type
+        )
 
 
 def test_an_acknowledgement_with_a_wrong_crc_is_rejected() -> None:
     """A corrupted reply is never read as a successful write."""
     with pytest.raises(ProtocolError, match="CRC"):
         parse_p17_response(b"(ACK\x00\x00\r")
+
+
+def test_the_integration_still_polls_only_its_own_closed_list() -> None:
+    """``build_pi30_probe`` must not become a way round this.
+
+    The integration polls a fixed set of inquiries and an arbitrary command
+    must not reach an inverter through it. The maintainer probe tool frames
+    any inquiry, deliberately and under its own name, so what keeps that from
+    being a hole is this: the builder the integration itself calls keeps its
+    list.
+    """
+    from custom_components.dessmonitor.local.protocol import (
+        ProtocolError,
+        build_pi30_poll,
+        build_pi30_probe,
+    )
+
+    allowed = (
+        "QPI",
+        "QID",
+        "QVFW",
+        "QPIRI",
+        "QPIGS",
+        "QPIGS2",
+        "QMOD",
+        "QMUCHGCR",
+        "QED20261204",
+    )
+    for command in allowed:
+        assert build_pi30_poll(command) == build_pi30_probe(command)
+
+    for command in (
+        "QED",
+        "QED2026120",
+        "QED202612040",
+        "QET",
+        "POP02",
+        "QPIGS3",
+        "F60",
+    ):
+        with pytest.raises(ProtocolError, match="unsupported PI30 read-only command"):
+            build_pi30_poll(command)
+
+
+def test_the_probe_builder_is_not_called_by_the_integration() -> None:
+    """It exists for tools/cli, and the import graph should say so."""
+    from pathlib import Path
+
+    import custom_components.dessmonitor as package
+
+    root = Path(package.__file__).parent
+    callers = [
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*.py")
+        if path.name != "protocol.py" and "build_pi30_probe" in path.read_text()
+    ]
+    assert not callers, (
+        f"build_pi30_probe is called from {callers}. It frames any inquiry and "
+        "exists for the maintainer probe tool; the integration polls through "
+        "build_pi30_poll and its closed list."
+    )

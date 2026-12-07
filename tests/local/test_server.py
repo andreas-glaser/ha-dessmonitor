@@ -606,3 +606,54 @@ async def test_a_collector_that_never_answers_late_still_fails_fast() -> None:
         writer.close()
         await writer.wait_closed()
         await server.stop()
+
+
+def test_one_collector_hangup_is_reported_plainly(caplog) -> None:
+    """A collector that held a session and then went away is ordinary."""
+    import logging
+
+    from custom_components.dessmonitor.local.server import CollectorServer
+
+    server = CollectorServer.__new__(CollectorServer)
+    server._immediate_disconnects = 0
+    with caplog.at_level(logging.DEBUG, logger="custom_components.dessmonitor.local.server"):
+        server._report_collector_hangup(430.0)
+
+    assert "waiting for it to call back" in caplog.text
+    assert "claiming it" not in caplog.text
+    assert server._immediate_disconnects == 0
+
+
+def test_a_run_of_immediate_hangups_names_its_one_known_cause(caplog) -> None:
+    """578 identical lines in six minutes named nothing to look for (#98).
+
+    A collector takes a redirect from any host and only one local client can
+    own it at a time, so a session dropped on sight, over and over, has one
+    usual cause and it is not this integration. The diagnosis is said once,
+    and the repeats go to debug.
+    """
+    import logging
+
+    from custom_components.dessmonitor.local.server import (
+        _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS,
+        CollectorServer,
+    )
+
+    server = CollectorServer.__new__(CollectorServer)
+    server._immediate_disconnects = 0
+    logger = "custom_components.dessmonitor.local.server"
+    with caplog.at_level(logging.DEBUG, logger=logger):
+        for _ in range(_IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS + 20):
+            server._report_collector_hangup(0.1)
+
+    assert caplog.text.count("claiming it") == 1
+    warnings = [
+        record for record in caplog.records if record.levelno >= logging.WARNING
+    ]
+    assert len(warnings) == _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS
+    assert server._immediate_disconnects == _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS + 20
+
+    # And a session that holds puts the count back, so the next run is named.
+    with caplog.at_level(logging.DEBUG, logger=logger):
+        server._report_collector_hangup(430.0)
+    assert server._immediate_disconnects == 0

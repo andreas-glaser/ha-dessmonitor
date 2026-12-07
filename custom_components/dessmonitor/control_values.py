@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 TRANSPORT_CLOUD = "cloud"
 TRANSPORT_LOCAL = "local"
@@ -23,6 +23,50 @@ class ControlWriteResult:
     value: str
     transport: str
     verified: bool
+
+
+@runtime_checkable
+class ControlCoordinator(Protocol):
+    """What the control platforms need of whichever coordinator they are given.
+
+    ``select``, ``number``, ``button``, ``time`` and ``text`` are forwarded
+    for a local entry as well as a cloud one, so they are set up against two
+    classes that share no base: ``DessMonitorDataUpdateCoordinator`` and
+    ``DessMonitorLocalCoordinator``. Everything below is reached on the
+    coordinator by name, from entity code that cannot tell which one it has,
+    and a name present on one and absent on the other is an ``AttributeError``
+    on the first coordinator update - in local-only mode only, where the test
+    suite is thinnest and no maintainer runs a collector.
+
+    So the surface is written down here and
+    ``tests/test_control_coordinator_contract.py`` holds both classes to it.
+    Anything a platform reaches for through ``getattr`` with a default is
+    deliberately *not* here: that is how an attribute only one transport has
+    is consumed safely, and ``cloud_control_snapshot`` below is the example.
+
+    The platforms still annotate their coordinator as the cloud class and cast
+    to it, so mypy does not police the call sites; the test does.
+    """
+
+    data: dict[str, Any] | None
+    cloud_revision: int
+    ctrl_value_cache: dict[str, dict[str, Any]]
+
+    def async_add_listener(self, update_callback: Any, context: Any = None) -> Any:
+        """Register a callback for entity discovery to retry on."""
+
+    def record_control_write(self, sn: str, field_id: str, value: str) -> None:
+        """Cache a setting Home Assistant has just written."""
+
+    async def async_get_controls_with_values(
+        self, pn: str, devcode: int, devaddr: int, sn: str
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """Return a device's control definitions and their current values."""
+
+    async def async_set_control_value(
+        self, sn: str, param_id: str, value: str, *, control_name: str = ""
+    ) -> ControlWriteResult:
+        """Write one control and report which transport carried it."""
 
 
 _MISSING = {

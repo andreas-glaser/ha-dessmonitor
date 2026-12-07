@@ -25,6 +25,17 @@ device falls back to cloud. If both transports fail briefly, the last cloud
 snapshot remains available with Data Source `Cached Cloud`; cached readings do
 not provide an offline way to change inverter settings.
 
+A cloud control exists because the platform says it does, and it says so
+through one endpoint. When that endpoint is unavailable - a maintenance window,
+an authentication error - the controls are published from the last field list
+the platform gave for that device, so a hybrid entry with local control on can
+still write a setting over the local link while the cloud is down. Only the
+template is restored: the ids, the kinds and the option lists. No value comes
+with it, so a control the cloud has not answered for and that neither the
+telemetry nor the local link carries reads unknown until one of them does. A
+diagnostics download says which list a device's controls came from, under
+`control_reads.field_list_restored`.
+
 One API entry can configure up to 16 local collectors. Standalone local mode
 uses one collector per entry. All routes share one TCP listener safely and are
 routed by their exact configured source address.
@@ -278,13 +289,14 @@ Compatible extended PI30 inverters can report **Energy Today** via
 Wh and the sensor publishes kWh. In hybrid mode the existing sensor keeps its
 identity. Once a local reading has confirmed the day, the hybrid coordinator
 retains that day's last confirmed value across interruptions. A detailed cloud
-reading may advance it if it has an explicit timestamp for the same day. The
-undated cloud summary is not used as fallback once QED has been verified.
-At midnight the sensor waits for a dated reading for the new day. The inquiry
+reading may advance it if it has an explicit timestamp for the same day. After
+midnight, a successful cloud update can supply the existing counter before the
+first new local reading. An old cached cloud counter is withheld. The inquiry
 runs once per minute when supported. A timeout or invalid reply backs off to
 five minutes, and an explicit NAK ends attempts for the current device session.
 Verified on an Axpert MAX 7200 (cloud devcode 2449, Eybond tunnel code 258).
-Keep the inverter's clock aligned with the local date.
+If the inverter and Home Assistant use different time zones, the query can
+select the wrong calendar day around midnight.
 
 PI30 reads its 17 or 21-field `QPIGS` status, and on a dual-MPPT inverter it
 also reads `QPIGS2` for the second string's current, voltage and charging
