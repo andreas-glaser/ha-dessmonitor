@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A local-only entry's support report no longer calls a fully working
+  inverter "unsupported"** (#100, thanks to @Neohova, whose report is what
+  made this visible). The number a local entry carries is the collector's
+  tunnel code, not a cloud devcode: 258 on the PI30 collectors, 2452 on the
+  PI18 ones. A devcode profile for a tunnel code will never exist and would
+  do nothing if it did, because the protocol driver names every reading
+  itself and publishes only the ones it named. So the verdict was always
+  "unsupported", and whether a local owner ever saw that word depended on
+  whether their tunnel code happened to collide with a cloud devcode that has
+  a profile - 2452 does, 258 does not - which is to say on nothing about
+  their hardware at all.
+
+  A local report now says `local_transport` and carries one sentence saying
+  what the number is and where a missing reading actually belongs. Cloud and
+  hybrid reports are judged exactly as before: hybrid's devcode is a real
+  devcode, and its profile decides what the cloud half publishes. The device
+  support form says the same thing where someone is about to fill it in.
+
 - **A collector that is being taken away by something else on the network now
   says so**, instead of repeating one line that names nothing to look for
   (#98, thanks to @TBRoach for the log, which is what made the pattern
