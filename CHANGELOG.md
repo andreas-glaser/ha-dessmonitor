@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A dropped sample on a lifetime energy counter no longer reads as a meter
+  reset** (#103, thanks to @ebolysoft-sl for spotting it in their own
+  history). A reading that only counts upwards and never starts over has no
+  legitimate route back to zero, and this account's Accumulated PV Power read
+  0 for one 04:49 sample before returning to 3932 kWh. Home Assistant reads
+  that pair as a reset followed by 3932 kWh of generation at five in the
+  morning, and the energy dashboard keeps the spike.
+
+  The last positive figure the vendor sent is now held over a zero on the
+  counters that never start over, for at most three samples in a row - a
+  quarter of an hour at the default interval - so a counter that really is at
+  zero, because the hardware was replaced or the inverter's totals were
+  cleared, still publishes that. A daily, monthly or annual counter is not
+  touched at all: midnight is a genuine reset there, and holding it would be
+  the defect. Which counters are which is written out rather than inferred
+  from their names, and a new one that says neither fails the test suite.
+  Nothing is synthesised: the figure published is one the vendor sent.
+
 - **A cloud outage no longer takes every control entity with it** (#99, thanks
   to @DennisAppelman for the diagnostics download and the timeline, and to
   @albertdb and @DmitryKudashev for confirming it). A cloud control exists

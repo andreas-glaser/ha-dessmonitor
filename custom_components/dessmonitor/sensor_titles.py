@@ -100,3 +100,61 @@ def cumulative_sensor_key(*candidates: str | None) -> str | None:
         return None
     config = cast(dict[str, Any], SENSOR_TYPES[key])
     return key if config.get("state_class") == "total_increasing" else None
+
+
+# Of the readings that only ever count upwards, the ones that start over on a
+# calendar boundary. Midnight on a daily counter is a genuine meter reset and
+# anything that treats it as a dropped sample is itself the defect.
+RESETTING_CUMULATIVE_KEYS = frozenset(
+    {
+        "Battery Energy Today (Charge)",
+        "Battery Energy Today (Discharge)",
+        "Daily Battery Charge Ah",
+        "Daily Battery Discharge Ah",
+        "Daily Load Energy",
+        "Daily Mains Charge Ah",
+        "Daily Mains Load Energy",
+        "Daily Running Time",
+        "Energy Month",
+        "Energy Today",
+        "Energy Year",
+        "energyToday",
+    }
+)
+
+# And the ones that never do. A zero from one of these is a gap in the
+# vendor's record, not a measurement: see the hold in ``__init__.py`` (#103).
+LIFETIME_CUMULATIVE_KEYS = frozenset(
+    {
+        "Accumulated Battery Charge Ah",
+        "Accumulated Battery Discharge Ah",
+        "Accumulated Load Power",
+        "Accumulated Mains Charge Ah",
+        "Accumulated Mains Load Energy",
+        "Accumulated PV Sell Power",
+        "Accumulated Self_Use Power",
+        "Accumulated Sell Power",
+        "Energy Total",
+        "Operating Time",
+        "PV Cumulative Power Generation",
+        "accumulated buy power",
+        "accumulated charger power",
+        "accumulated discharger power",
+        "energyTotal",
+    }
+)
+
+
+def lifetime_cumulative_key(*candidates: str | None) -> str | None:
+    """Return the canonical key of a counter that has no legitimate way back.
+
+    ``cumulative_sensor_key`` answers for every ``total_increasing`` reading,
+    and half of those start over by design. Only a lifetime counter can be
+    said to have dropped a sample rather than reset, so the two sets are kept
+    apart explicitly rather than guessed from the name: a reading named for
+    neither a period nor a lifetime would otherwise be classified by whichever
+    word happened to be in it. ``tests/test_sensor_titles.py`` fails on a
+    ``total_increasing`` key that is in neither set.
+    """
+    key = cumulative_sensor_key(*candidates)
+    return key if key in LIFETIME_CUMULATIVE_KEYS else None

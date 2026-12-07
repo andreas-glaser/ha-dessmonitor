@@ -12,6 +12,7 @@ from datetime import timedelta
 
 # Bound directly: this package has a time.py platform module, and importing
 # it rebinds the name `time` in this module's namespace.
+from math import isfinite
 from time import monotonic
 from typing import Any
 
@@ -76,7 +77,7 @@ from .device_support import (
     map_sensor_title,
     needs_parameter_fetch,
 )
-from .sensor_titles import sensor_display_name
+from .sensor_titles import lifetime_cumulative_key, sensor_display_name
 from .support_report import PARTIAL as SUPPORT_PARTIAL
 from .support_report import SUPPORTED as SUPPORT_SUPPORTED
 from .support_report import UNSUPPORTED as SUPPORT_UNSUPPORTED
@@ -173,6 +174,12 @@ CONTROL_VALUE_REFRESH_MAX_INTERVAL_SECONDS = 86400
 # it, but reading the field back before the inverter has acted on it would
 # bounce the entity to the old value and back for no reason.
 CONTROL_VALUE_WRITE_GRACE_SECONDS = 300
+
+# How many consecutive zero samples a lifetime counter's last positive figure
+# is held over. Three is a quarter of an hour at the default interval: long
+# enough to cover the vendor dropping a frame, short enough that a counter
+# which is genuinely at zero gets there on its own.
+MAX_HELD_ZERO_LIFETIME_SAMPLES = 3
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -518,6 +525,9 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         self._support_issues: set[int] = set()
         self._allow_cached_fallback = allow_cached_fallback
         self._cached_cloud_data: dict[str, Any] = {}
+        # Per device and lifetime counter, the last positive figure the vendor
+        # sent and how many zero samples have been held over it since.
+        self._lifetime_high: dict[tuple[str, str], tuple[Any, int]] = {}
         # Per device, every value a reading has been seen to answer with a
         # word rather than a number, since this entry was loaded. Bounded in
         # support_report; see record_observed_values (#63, item 2).
@@ -662,6 +672,60 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             )
         except Exception as err:  # pylint: disable=broad-except
             _LOGGER.warning("Unable to save cached DessMonitor snapshot: %s", err)
+
+    def _hold_dropped_lifetime_totals(self, data: dict[str, Any]) -> None:
+        """Keep one dropped sample on a lifetime counter out of the statistics.
+
+        A reading that only counts upwards and never starts over has no
+        legitimate route back to zero. The account in #103 had Accumulated PV
+        Power read 0 for a single 04:49 sample and then return to 3932 kWh,
+        and Home Assistant reads that pair as a meter reset followed by
+        3932 kWh of new generation: one night's gap in the vendor's record
+        becomes a spike on the energy dashboard that no later correct reading
+        undoes.
+
+        Only an exact zero that follows a positive figure is held, only on the
+        keys that never reset, and only for
+        ``MAX_HELD_ZERO_LIFETIME_SAMPLES`` samples in a row - so a counter
+        that really is at zero, because the hardware was replaced or the
+        inverter's own totals were cleared, publishes that within a quarter of
+        an hour. A daily, monthly or annual counter is not touched at all:
+        midnight is a genuine reset there, and holding it would be the defect.
+        The value published is the one the vendor last sent, in its own
+        spelling; nothing is synthesised.
+
+        This runs before the snapshot is cached, so a later cached-cloud
+        fallback does not serve the zero back.
+        """
+        for serial, payload in data.items():
+            if not isinstance(payload, dict):
+                continue
+            devcode = payload.get("device", {}).get("devcode")
+            for point in payload.get("data", []):
+                if not isinstance(point, dict):
+                    continue
+                key = _lifetime_key(devcode, point.get("title"))
+                if key is None:
+                    continue
+                mark = (serial, key)
+                value = _as_reading_float(point.get("val"))
+                if value is None:
+                    continue
+                held = self._lifetime_high.get(mark)
+                if value > 0:
+                    self._lifetime_high[mark] = (point["val"], 0)
+                    continue
+                if held is None or held[1] >= MAX_HELD_ZERO_LIFETIME_SAMPLES:
+                    continue
+                _LOGGER.debug(
+                    "%s on %s read 0 where it last read %s; holding the last "
+                    "figure rather than reporting a meter reset",
+                    point.get("title"),
+                    serial,
+                    held[0],
+                )
+                point["val"] = held[0]
+                self._lifetime_high[mark] = (held[0], held[1] + 1)
 
     def _record_observed_values(self, data: dict[str, Any]) -> None:
         """Collect the state words each device has sent, for the download.
@@ -1189,6 +1253,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             collectors = await self._fetch_collectors()
             data = await self._gather_all_device_data(collectors)
             await self._merge_summary_data(data, bool(collectors))
+            self._hold_dropped_lifetime_totals(data)
 
             _LOGGER.info(
                 "Data update completed successfully: %d devices total (%d retained)",
@@ -2041,6 +2106,27 @@ def _control_read_state(
             serial in restored if isinstance(restored, set) else False
         ),
     }
+
+
+def _lifetime_key(raw_devcode: Any, title: Any) -> str | None:
+    """Return the canonical key of a lifetime counter this reading feeds."""
+    if not isinstance(title, str) or not title.strip():
+        return None
+    try:
+        devcode = int(raw_devcode)
+    except (TypeError, ValueError):
+        devcode = 0
+    mapped = map_sensor_title(devcode, title) if devcode else title
+    return lifetime_cumulative_key(mapped, title)
+
+
+def _as_reading_float(value: Any) -> float | None:
+    """Return a finite float for a reading, or None when it is not numeric."""
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isfinite(parsed) else None
 
 
 def _int_for(mapping: Any, key: str) -> int:
