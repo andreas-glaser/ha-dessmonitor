@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The local probe can ask whether an inverter answers one more command.**
+  `tools/cli/dessmonitor_cli.py local-probe --try-command QPIGS2` sends one
+  extra read-only inquiry after the normal probe and reports the reply's bytes
+  as hex and printable ASCII, with whatever the existing parser makes of it.
+  Repeatable up to twelve times, and `--try-protocol` frames them when
+  discovery found nothing - which is when it is worth the most.
+
+  This is a maintainer tool, not part of the integration, and it closes the
+  gap both #100 and #102 stalled on: a reading a local entry is missing comes
+  from a command nobody here can confirm, on hardware no maintainer has, and
+  there was no way to ask a reporter to find out. The bytes come first on
+  purpose - the layout of an unconfirmed command is not something to guess at,
+  and a hex reply beside the figure the vendor app shows for the same moment
+  is what a decoder gets written from.
+
+  Inquiries only. A command that does not read as one, or whose name begins
+  with a setter from the protocol tables, is refused before anything is sent:
+  a reporter runs this against their own live inverter, over a link that
+  carries one transaction at a time. The builder the integration itself polls
+  through keeps its closed list, and a test now holds it there.
+
 ### Fixed
 - **A local-only entry's support report no longer calls a fully working
   inverter "unsupported"** (#100, thanks to @Neohova, whose report is what

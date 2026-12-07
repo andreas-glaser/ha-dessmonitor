@@ -236,6 +236,29 @@ def build_p17_poll(command: str, *, escape_crc: bool = True) -> bytes:
     return content + _encode_crc(content, escape_crc=escape_crc) + b"\r"
 
 
+def build_pi30_probe(command: str) -> bytes:
+    """Frame any PI30 inquiry, for the maintainer probe tool only.
+
+    ``build_pi30_poll`` keeps a closed list because the integration polls a
+    fixed set and an arbitrary command must not reach an inverter through it.
+    That list is also why a question like "does your inverter answer QED, or
+    QPIGS2, or the Axpert MAX totals?" could not be asked of a reporter at
+    all, and both #100 and #102 stalled on exactly that: the readings a
+    reporter is missing come from a command nobody here can confirm, on
+    hardware no maintainer has.
+
+    So the framing is available separately, under a name that says what it is
+    for. ``tools/cli/dessmonitor_cli.py local-probe --try-command`` is the one
+    caller; nothing in the integration calls this, and
+    ``tests/local/test_write_frames.py`` holds ``build_pi30_poll`` to its list
+    so this cannot become a way round it. An inquiry is read-only - a PI30
+    setter is a different frame built by ``build_pi30_setter`` from its own
+    closed list - and the tool refuses a command it cannot see is an inquiry.
+    """
+    encoded = _ascii_command(command)
+    return encoded + _encode_crc(encoded) + b"\r"
+
+
 # Setter command names each ASCII protocol may send. A local write exists to
 # move one declared setting, so the frame builders accept only the commands the
 # setting tables in ``pi30_settings.py`` and ``p17_settings.py`` declare, and
