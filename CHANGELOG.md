@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A collector that is being taken away by something else on the network now
+  says so**, instead of repeating one line that names nothing to look for
+  (#98, thanks to @TBRoach for the log, which is what made the pattern
+  visible). A collector accepts a redirect from any host and only one local
+  client can own it at a time, so a session dropped a fraction of a second
+  after it opens has one usual cause: another integration or add-on reading
+  the same collector, a second instance of this one, or a LAN watchdog. In #76
+  that read exactly like a firmware timeout and was the reporter's own
+  watchdog. The log in #98 carried this condition 578 times in six minutes,
+  twice over, and said none of it.
+
+  A run of immediate disconnects is now counted, the cause is named once, and
+  the repeats go to debug until the collector holds a session again. A
+  diagnostics download carries the count under
+  `local.transports[].session.immediate_disconnects_in_a_row`, so a file taken
+  after the log has scrolled away still shows it. One disconnect after a
+  working session reads as it always did.
+
 - **A dropped sample on a lifetime energy counter no longer reads as a meter
   reset** (#103, thanks to @ebolysoft-sl for spotting it in their own
   history). A reading that only counts upwards and never starts over has no
