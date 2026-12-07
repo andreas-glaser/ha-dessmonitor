@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A control written over the local link no longer snaps back to its previous
+  option a few seconds later** in hybrid mode with local control enabled
+  (#96, thanks to @DastardlyBaker for the log and the diagnostics download,
+  and to @albertdb for confirming it on 3.1.0). The write itself was never
+  lost - the inverter had the new setting and acknowledged it, and the
+  download recorded it as verified - but the local and cloud transports keep
+  their own value caches, keyed differently on purpose, and only the local
+  one was written. The control entities read the cloud's, so the next local
+  telemetry push put the pre-write value back on screen: five seconds at the
+  default poll interval, not the next cloud refresh. An owner watching the
+  entity could only conclude the write had failed, and an automation reading
+  it sent the command again every minute.
+
+  A verified local write is now recorded against the cloud control as well,
+  in the cloud's own vocabulary. A write the local link refuses still falls
+  back to the cloud exactly as before, and is recorded there by the cloud
+  seam. Nothing changes for an entry without local control, which is the
+  default.
+
 ### Changed
 - **A setting the inverter reports locally is published from its own
   read-back** rather than from the cloud snapshot, where local control is on

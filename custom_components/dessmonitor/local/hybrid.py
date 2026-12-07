@@ -260,7 +260,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         if route is not None:
             local, local_serial, key, local_value = route
             try:
-                return await local.async_set_control_value(
+                result = await local.async_set_control_value(
                     local_serial, key, local_value, control_name=control_name or key
                 )
             except (
@@ -277,6 +277,17 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                     sn,
                     err,
                 )
+            else:
+                # The inverter has confirmed the new setting, but the cloud
+                # still holds whatever it stored before the write and will
+                # answer the next refresh with it. Recording the write against
+                # the cloud control too - in the cloud's own vocabulary, which
+                # is what ``value`` is - is what keeps the entity on the option
+                # the owner chose instead of the one the inverter has just
+                # left (#96). The local value is recorded separately, by the
+                # local coordinator, under the local command's own name.
+                self.record_control_write(sn, param_id, value)
+                return result
         return await super().async_set_control_value(
             sn, param_id, value, control_name=control_name
         )
