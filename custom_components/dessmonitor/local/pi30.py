@@ -50,6 +50,9 @@ _MODES = {
 }
 
 
+PV_ENERGY_TODAY = "Energy Today"
+
+
 def _number(value: str, maximum: float) -> float:
     if re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,3})?", value) is None:
         raise ProtocolError("PI30 numeric field has an invalid format")
@@ -112,6 +115,10 @@ def parse_pi30_response(command: str, frame: bytes) -> dict[str, Any]:
             "PV2 Voltage": _number(fields[1], 1500),
             "PV2 Charger Power": _number(fields[2], 150_000),
         }
+    if re.fullmatch(r"QED[0-9]{8}", command):
+        if re.fullmatch(r"[0-9]{8}", data) is None:
+            raise ProtocolError("invalid PI30 daily PV energy")
+        return {PV_ENERGY_TODAY: int(data) / 1000}
     if command == "QMOD":
         if data not in _MODES:
             raise ProtocolError("unsupported PI30 operating mode")

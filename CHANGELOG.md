@@ -8,6 +8,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The day's PV energy is read locally on the extended PI30 inverters that
+  answer `QED`** (#101, by @gander88, verified on an Axpert MAX 7200 through
+  an Eybond collector). `QEDyyyymmdd` returns eight digits of watt-hours and
+  the sensor publishes kWh, so a daily counter that used to be as fresh as
+  the last cloud refresh now follows the inverter within the minute. The
+  inquiry is asked only of an inverter whose status reply carries PV charge
+  power, at most once a minute, backing off to five on a timeout and stopping
+  for the session on a refusal: the link to the inverter carries one
+  transaction at a time.
+
+  In hybrid mode this replaces the value of the daily counter the entry
+  already publishes and never adds an entity, so the sensor keeps its
+  identity, its unit and its history. Between midnight and the first local
+  reading of the new day, a *successful* cloud refresh still supplies the
+  counter; a retained previous-day snapshot is withheld rather than published
+  as today's figure, which on a counter Home Assistant reads as only ever
+  increasing would be yesterday's total arriving as this morning's
+  generation. Once a day has been confirmed locally, that day's highest
+  confirmed figure is held through a collector outage instead of going
+  unknown. A local-only entry gains the sensor, as it has no cloud counter to
+  overlay. Nothing changes on an inverter that does not answer the inquiry,
+  which is every PI30 unit on the 17-field status layout.
+
+  The query carries Home Assistant's own date: an inverter in another time
+  zone is asked for the wrong day around midnight. Said where the next person
+  reads it, in [docs/LOCAL_MODE.md](docs/LOCAL_MODE.md); unmeasured, because
+  the hardware this was confirmed on is in Home Assistant's zone.
+
 - **The local probe can ask whether an inverter answers one more command.**
   `tools/cli/dessmonitor_cli.py local-probe --try-command QPIGS2` sends one
   extra read-only inquiry after the normal probe and reports the reply's bytes

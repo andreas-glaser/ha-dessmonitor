@@ -39,6 +39,7 @@ from .announcer import CollectorAnnouncer
 from .diagnostics import ProbeDiagnostics
 from .discovery import inverter_addresses
 from .drivers import LocalDevice, LocalDriver, discover_supported_devices
+from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
 from .server import CollectorIdentity, CollectorServer
 from .settings import SettingNotWritable
@@ -645,6 +646,11 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     "title": title,
                     "val": value,
                     "unit": sensor_unit(title),
+                    **(
+                        {"qed_day": device.pv_energy_day.isoformat()}
+                        if title == PV_ENERGY_TODAY and device.pv_energy_day
+                        else {}
+                    ),
                 }
                 for title, value in sorted(device.values.items())
                 if resolve_sensor_key(title) is not None

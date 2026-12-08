@@ -31,7 +31,17 @@ def _crc(content: bytes, *, escape: bool = True) -> bytes:
 
 @pytest.mark.parametrize(
     "command",
-    ["POP02", "PCP01", "PBT02", "PCVV58.0", "PBFT54.0", "PSDV42.0", "PGR01", "F50", "MUCHGC030"],
+    [
+        "POP02",
+        "PCP01",
+        "PBT02",
+        "PCVV58.0",
+        "PBFT54.0",
+        "PSDV42.0",
+        "PGR01",
+        "F50",
+        "MUCHGC030",
+    ],
 )
 def test_a_pi30_setter_is_the_command_its_crc_and_a_terminator(command) -> None:
     """PI30 sends the command text exactly as the vendor documents it."""
@@ -41,7 +51,14 @@ def test_a_pi30_setter_is_the_command_its_crc_and_a_terminator(command) -> None:
 
 @pytest.mark.parametrize(
     ("command", "length"),
-    [("POP0", 7), ("PCP0,1", 9), ("PSDV450", 10), ("MCHGV552,540", 15), ("BUCD440,480", 14), ("MCHGC0,030", 13)],
+    [
+        ("POP0", 7),
+        ("PCP0,1", 9),
+        ("PSDV450", 10),
+        ("MCHGV552,540", 15),
+        ("BUCD440,480", 14),
+        ("MCHGC0,030", 13),
+    ],
 )
 def test_a_pi18_setter_declares_its_own_length(command, length) -> None:
     """The caret form counts its length field the way the read form does.
@@ -50,9 +67,10 @@ def test_a_pi18_setter_declares_its_own_length(command, length) -> None:
     length field itself plus the command text.
     """
     content = f"^S{length:03d}{command}".encode("ascii")
-    assert build_p17_setter(command, escape_crc=False) == content + _crc(
-        content, escape=False
-    ) + b"\r"
+    assert (
+        build_p17_setter(command, escape_crc=False)
+        == content + _crc(content, escape=False) + b"\r"
+    )
     assert build_p17_setter(command) == content + _crc(content) + b"\r"
 
 
@@ -114,9 +132,12 @@ def test_a_pi30_acknowledgement_is_recognised() -> None:
 def test_a_pi18_acknowledgement_is_recognised() -> None:
     """PI18 answers a setter with ``^1`` or ``^0`` and no payload."""
     for marker, response_type in ((b"^1", "A"), (b"^0", "N")):
-        assert parse_p17_response(
-            marker + _crc(marker, escape=False) + b"\r", escape_crc=False
-        ).response_type == response_type
+        assert (
+            parse_p17_response(
+                marker + _crc(marker, escape=False) + b"\r", escape_crc=False
+            ).response_type
+            == response_type
+        )
 
 
 def test_an_acknowledgement_with_a_wrong_crc_is_rejected() -> None:
@@ -149,11 +170,20 @@ def test_the_integration_still_polls_only_its_own_closed_list() -> None:
         "QPIGS2",
         "QMOD",
         "QMUCHGCR",
+        "QED20261204",
     )
     for command in allowed:
         assert build_pi30_poll(command) == build_pi30_probe(command)
 
-    for command in ("QED20261204", "QET", "POP02", "QPIGS3", "F60"):
+    for command in (
+        "QED",
+        "QED2026120",
+        "QED202612040",
+        "QET",
+        "POP02",
+        "QPIGS3",
+        "F60",
+    ):
         with pytest.raises(ProtocolError, match="unsupported PI30 read-only command"):
             build_pi30_poll(command)
 
