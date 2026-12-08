@@ -126,6 +126,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seam. Nothing changes for an entry without local control, which is the
   default.
 
+- **A token the platform has stopped accepting is now replaced instead of
+  being used until its expiry** (#103, thanks to @ebolysoft-sl for staying
+  with it through four days of it, and to @albertdb, whose workaround is the
+  diagnosis). A token was only ever renewed when the expiry the platform
+  issued it with had passed. The platform can invalidate one long before
+  then, and through the DessMonitor maintenance window of 4-7 December 2026 it
+  did: every signed request answered `ERR_NO_AUTH` or `ERR_SIGN` while the
+  same account worked in the vendor app and on the portal. Nothing asked for a
+  new token, the stored one survived reloads and restarts because its recorded
+  expiry was still in the future, and three accounts served a cached snapshot
+  for days. One of them got the cloud back by editing the expiry out of Home
+  Assistant's storage by hand.
+
+  A rejection that names the token now discards it and logs in again, once,
+  and the refused request is re-sent with the new one. A signature is checked
+  before the action behind it is dispatched, so the rejected request was never
+  carried out and nothing is repeated by re-sending it. Bounded on both sides:
+  one retry per request, never for the login itself, and at most one login a
+  minute across the entry, so a platform that is refusing logins as well is
+  not asked once per request in flight. Any other error is reported exactly as
+  before. A request is also no longer signed with no token at all, which is
+  the state a refused login used to leave an entry in until it was reloaded.
+
+- **Reconfiguring a hybrid entry no longer turns local control back off**
+  (#99, thanks to @albertdb for noticing the form). The local section of the
+  options flow showed "Read settings only" however the entry was set, and the
+  field carries a default, so a submission sent what the form showed: opening
+  that section to change a collector address and saving it disabled local
+  writes. The same form on a local-only entry showed the stored choice
+  correctly, which is why it looked like a hybrid-only fault in the controls
+  themselves. The form now shows what the entry has, during setup as well, so
+  a validation error no longer loses the choice either. Nothing changes for an
+  entry whose options are not re-saved.
+
 ### Changed
 - **A setting the inverter reports locally is published from its own
   read-back** rather than from the cloud snapshot, where local control is on
