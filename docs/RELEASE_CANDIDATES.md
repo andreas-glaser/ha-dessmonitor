@@ -101,11 +101,15 @@ releases and names `ha-dessmonitor.zip` as the installable asset.
 2. Open **Settings > Devices & services > Entities**, include disabled
    entities, and enable the DessMonitor **Pre-release** switch entity.
 3. Turn on that switch.
-4. Open **HACS**, find **DessMonitor**, and select **Update information** from
-   its three-dot menu.
+4. Open **HACS**, find **DessMonitor** in the list, and select **Update
+   information** from the three-dot menu on *that* row. This is the menu in
+   HACS, not the one on the integration entry under Settings > Devices &
+   services, which offers reconfiguration instead and has cost a tester an
+   afternoon (#98).
 5. Select **Redownload** from the same menu. Use **Download** for a first
    installation.
-6. Expand **Need a different version?**, select `vX.Y.Z-rc.N`, and download it.
+6. Expand **Need a different version?** - some HACS versions label this
+   **Show beta versions** - select `vX.Y.Z-rc.N`, and download it.
 7. Restart Home Assistant and test the release notes.
 
 The tester may turn the Pre-release switch off after installation to stop
