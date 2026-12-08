@@ -81,6 +81,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Nothing changes for an entry without local control, which is the default,
   and no entity moves.
 
+- **A collector something else keeps claiming is no longer asked again once a
+  second** (#98, thanks to @TBRoach, whose second log is what showed the
+  cost). A collector being taken away reconnects within a second, discovery
+  spends its first frame on a link that is already gone, and the session ends
+  again: that log carried 154 of those cycles in four minutes, each one a
+  redirect, a connection, a probe and a teardown. Its reporter read it as the
+  integration flooding his collector, and he was right about the traffic even
+  though the cause was on his network.
+
+  While sessions keep ending without a single reading, the next one is now
+  opened on a delay that doubles with the run and stops at a minute. The
+  first three stay immediate, because one dropped session is ordinary and
+  recovering inside a second is worth more than politeness, and one local
+  reading clears the run outright. What is counted is sessions that read
+  nothing rather than sessions that ended quickly: a session held open while
+  we wait outlives the old window without ever having been used, which would
+  have cleared the count and started the flap again at full speed. This
+  changes nothing about the cause - only one local client can own a collector
+  at a time - and nothing for a collector that holds its session.
+
 - **A local-control pairing a diagnostics download could see is now reported**
   rather than left to be read out of the file by hand. The pairing report
   named a candidate for a setpoint whose figure agreed, but treated every

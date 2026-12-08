@@ -570,7 +570,9 @@ class CollectorServer:
                 "usual cause is something else on the network claiming it: "
                 "another Home Assistant integration or add-on reading the same "
                 "collector, a second instance of this one, or a LAN watchdog. "
-                "This will not be reported again until it holds a session",
+                "While sessions keep ending without a reading, the next one "
+                "is opened on a growing delay, up to a minute. This will not "
+                "be reported again until the collector holds a session",
                 run,
             )
         elif run > _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS:
