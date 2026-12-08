@@ -458,3 +458,36 @@ def test_the_pairing_report_names_both_option_vocabularies() -> None:
     assert report["max_charging_current"]["options"] == {"010": "10 A", "060": "60 A"}
     # A setpoint has no option list to report.
     assert "options" not in report["battery_bulk_voltage"]
+
+
+def test_the_pairing_report_names_a_list_quantity_at_the_same_figure() -> None:
+    """A quantity offered as a list is paired on its figure, so report it.
+
+    ``local_option_for`` has always translated these on the figure - the
+    charging current the inverter reports as "060" is the platform's "60.0" -
+    but the report treated every option-kind setting as a selection whose
+    codes prove nothing. Devcode 2428's Max AC Charging Current therefore came
+    back with an empty candidate list beside a cloud control holding its exact
+    value, and the pairing had to be found by reading the file (#99).
+    """
+    snapshot = _snapshot({"max_ac_charging_current": "060"})
+    controls = {
+        "Max. AC Charging Current": {"id": "bat_ac_charging_current", "type": "options"},
+        "Output Voltage": {"id": "grd_output_voltage", "type": "value"},
+    }
+    values = {"bat_ac_charging_current": "60.0", "grd_output_voltage": "230.0"}
+
+    report = {
+        item["setting"]: item
+        for item in pairing_candidates(
+            snapshot.settings, snapshot.values, controls, values
+        )
+    }
+
+    entry = report["max_ac_charging_current"]
+    assert entry["unit"] == "A"
+    assert entry["reported"] == "060"
+    candidates = {item["control"]: item for item in entry["candidates"]}
+    assert candidates["Max. AC Charging Current"]["name_matches"] is False
+    # Still nothing for the selections, whose codes agreeing means nothing.
+    assert report["output_source_priority"]["candidates"] == []

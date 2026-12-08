@@ -58,6 +58,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through keeps its closed list, and a test now holds it there.
 
 ### Fixed
+- **Devcode 2428's controls now take the local link when local control is on**
+  (#99, thanks to @albertdb for the diagnostics download that settled it and
+  for working out that the cloud was the thing failing). A cloud control and
+  the inverter's own command are the same register under two names, and on
+  this devcode all five of the pairs are spelled differently - "Output source
+  priority rating" against the command's "Output Source Priority", "Max. AC
+  Charging Current" against "Max AC Charging Current", a full stop apart. So
+  nothing paired, and every write took the cloud path: the path a local link
+  exists to survive. This owner had eleven settings reading back off the
+  inverter and could not write one while the platform was refusing requests.
+
+  Output source priority, output frequency, maximum AC charging current and
+  the bulk and float charging voltages are now declared against the commands
+  that write them, each from the figure the two sides carried at the same
+  moment in the committed download. The charger priority is deliberately not
+  declared: this platform's control template does not publish one, so there
+  is nothing to pair `PCP` with, and a declaration would name a field id that
+  does not exist. Where the platform offers a charging current the inverter's
+  own list does not - 15 A, 25 A and everything above 80 A here - no local
+  value is produced and that write takes the cloud path it always took.
+  Nothing changes for an entry without local control, which is the default,
+  and no entity moves.
+
+- **A local-control pairing a diagnostics download could see is now reported**
+  rather than left to be read out of the file by hand. The pairing report
+  named a candidate for a setpoint whose figure agreed, but treated every
+  option-kind setting as a selection whose codes prove nothing - so a
+  quantity offered as a list, which the translation has always paired on its
+  figure, came back with an empty candidate list beside a cloud control
+  holding its exact value. Devcode 2428's charging current was one of three
+  that had to be found by reading the download (#99).
+  `tools/evidence_from_diagnostics.py` also keeps a device download's own
+  `local_control` section now, so the inverter's side of a pairing survives
+  into committed evidence instead of being dropped; it says plainly that no
+  checksum covers that section.
+
 - **A local-only entry's support report no longer calls a fully working
   inverter "unsupported"** (#100, thanks to @Neohova, whose report is what
   made this visible). The number a local entry carries is the collector's
