@@ -20,6 +20,7 @@ from custom_components.dessmonitor.const import (
     CONF_CONNECTION_TYPE,
     CONF_LOCAL_COLLECTOR_IP,
     CONF_LOCAL_COLLECTOR_IPS,
+    CONF_LOCAL_CONTROL,
     CONF_LOCAL_DEVICE_ADDRESS,
     CONF_LOCAL_DEVICE_CODE,
     CONF_LOCAL_EXPECTED_PN,
@@ -42,6 +43,7 @@ from custom_components.dessmonitor.const import (
     DEFAULT_LOCAL_UDP_PORT,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
+    LOCAL_CONTROL_ENABLED,
     LOCAL_MODE_DISABLED,
     LOCAL_MODE_PREFER_LOCAL,
 )
@@ -560,6 +562,53 @@ async def test_cloud_options_enable_preferred_local(hass: HomeAssistant) -> None
     ]
     assert created["data"][CONF_LOCAL_DEVICE_CODE] == DEFAULT_LOCAL_DEVICE_CODE
     assert created["data"][CONF_LOCAL_DEVICE_ADDRESS] == 247
+
+
+@pytest.mark.usefixtures("mock_setup_entry")
+async def test_reconfiguring_a_hybrid_entry_keeps_local_control_on(
+    hass: HomeAssistant,
+) -> None:
+    """The local section is where local control lives, so it must show it.
+
+    The field carries a default, and a submission sends whatever the form
+    showed. Showing the stock "read settings only" turned local control off
+    for anyone who opened the section to change a collector address, which is
+    how the reporter in #99 lost it on a hybrid entry while it stuck on a
+    local-only one.
+    """
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={**BASE_INPUT, CONF_UPDATE_INTERVAL: DEFAULT_UPDATE_INTERVAL},
+        options={
+            CONF_LOCAL_MODE: LOCAL_MODE_PREFER_LOCAL,
+            CONF_LOCAL_LISTEN_IP: "192.168.10.2",
+            CONF_LOCAL_COLLECTOR_IPS: ["192.168.10.50"],
+            CONF_LOCAL_CONTROL: LOCAL_CONTROL_ENABLED,
+        },
+        unique_id="user@example.com",
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    local_form = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_UPDATE_INTERVAL: "300",
+            CONF_LOCAL_MODE: LOCAL_MODE_PREFER_LOCAL,
+        },
+    )
+    assert _form_default(local_form, CONF_LOCAL_CONTROL) == LOCAL_CONTROL_ENABLED
+
+    created = await hass.config_entries.options.async_configure(
+        local_form["flow_id"],
+        {
+            CONF_LOCAL_LISTEN_IP: "192.168.10.2",
+            CONF_LOCAL_COLLECTOR_IPS: "192.168.10.50",
+            CONF_LOCAL_CONTROL: _form_default(local_form, CONF_LOCAL_CONTROL),
+            CONF_LOCAL_REDIRECT_CONFIRMED: True,
+        },
+    )
+    assert created["data"][CONF_LOCAL_CONTROL] == LOCAL_CONTROL_ENABLED
 
 
 @pytest.mark.usefixtures("mock_setup_entry")
