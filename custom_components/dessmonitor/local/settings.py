@@ -411,6 +411,25 @@ def normalized_name(name: str) -> str:
     return " ".join(str(name).split()).casefold()
 
 
+def _pairs_on_its_figure(setting: LocalSetting) -> bool:
+    """Say whether this setting's own value is evidence of a pairing.
+
+    A setpoint is a figure in both vocabularies, so a cloud control sitting at
+    the same figure is a candidate. A selection is not: its codes are 0, 1 and
+    2 on every one of these settings, so a code that agrees means nothing.
+
+    A quantity offered as a list is the third case and it reads like the
+    second. ``local_option_for`` already pairs those on their figure, because
+    the figure is what the option is - the charging current the inverter
+    reports as "060" is the platform's "60.0". The report did not, so devcode
+    2428's Max AC Charging Current came back with an empty candidate list
+    beside a cloud control holding its exact value, and three of that
+    devcode's five pairings had to be found by reading the file by hand (#99).
+    What decides it is the unit, the same test the translation uses.
+    """
+    return setting.kind == KIND_VALUE or bool(setting.unit)
+
+
 def pairing_candidates(
     settings: tuple[LocalSetting, ...],
     values: Mapping[str, str],
@@ -462,10 +481,7 @@ def pairing_candidates(
             if (
                 normalized_name(name) == normalized_name(setting.name)
                 or (
-                    # Only a setpoint is paired by its figure. Selection codes
-                    # are 0, 1 and 2 on every one of these settings, so a
-                    # code that agrees is not evidence of anything.
-                    setting.kind == KIND_VALUE
+                    _pairs_on_its_figure(setting)
                     and local_value is not None
                     and _same_number(
                         str(cloud_values.get(config.get("id"), "")), local_value

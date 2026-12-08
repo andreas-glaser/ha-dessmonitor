@@ -1,4 +1,10 @@
-"""Eybond Data Collector (devcode 2428)"""
+"""Eybond Data Collector (devcode 2428).
+
+PI30-family hybrid inverter. The evidence for the local-control pairings below
+is ``docs/evidence/devcodes/analysis_2428.json``, the reporter's own
+diagnostics download on 3.2.0-rc.2 with local control enabled and the cloud
+answering (#99).
+"""
 
 from __future__ import annotations
 
@@ -40,6 +46,73 @@ VALUE_TRANSFORMATIONS: dict = {}
 
 PARAMETER_SENSOR_NAMES: set[str] = set()
 
+# Which local setting each cloud control writes, where the two names are not
+# spelled alike. The hybrid coordinator pairs the rest itself: this devcode's
+# "Battery Type" and "AC Input Range" normalise to the inverter's own names
+# and need no entry.
+#
+# Every pair below is taken from the committed download, where the cloud
+# control and the inverter's own rating reply carry the same value at the same
+# moment:
+#
+#   bse_output_source_priority  "Utility first"  POP  output_source_priority 0
+#   grd_output_frequency        50.0             F    output_frequency       50
+#   bat_ac_charging_current     60.0             MUCHGC max_ac_charging_current 060
+#   bat_charging_bulk_voltage   13.80            PCVV battery_bulk_voltage   13.8
+#   bat_charging_float_voltage  13.50            PBFT battery_float_voltage  13.5
+#
+# Without these, every write on this devcode took the cloud path, which is the
+# path a local link exists to survive: the reporter in #99 had eleven settings
+# reading back off the inverter and could not write one while the platform was
+# refusing requests.
+#
+# Four of the five names differ only in punctuation or word order, and the
+# pairing report still named no candidate for three of them, because a
+# selection or a quantity offered as a list is not paired by its figure there.
+# The figures are what this declaration rests on, so they are written out
+# above and asserted against the download in tests/test_devcode_2428.py.
+#
+# ``charger_source_priority`` is deliberately absent: this account's control
+# template has ten fields and none of them is the charger priority, so there
+# is nothing on the platform to pair PCP with. A declaration would name a
+# field id that does not exist.
+LOCAL_CONTROL_SETTINGS: dict[str, str] = {
+    "bse_output_source_priority": "output_source_priority",
+    "grd_output_frequency": "output_frequency",
+    "bat_ac_charging_current": "max_ac_charging_current",
+    "bat_charging_bulk_voltage": "battery_bulk_voltage",
+    "bat_charging_float_voltage": "battery_float_voltage",
+}
+
+# Which local PI30 option each of this platform's option codes means, for the
+# one control whose options are a selection rather than a quantity.
+#
+# The codes are the two ASCII digits of the inverter's own PI30 parameter read
+# as a big-endian 16-bit integer, the rule devcode 2449 documents: "00" is
+# 0x3030 = 12336, "01" is 12337, "02" is 12338. Two of the three are anchored
+# by their labels in this download rather than by the rule - 12336 is spelled
+# "Utility first" against POP00's "Utility first", and 12337 "Solar first"
+# against POP01's "Solar first" - and the download was taken with the control
+# reading "Utility first" while the inverter reported 0.
+#
+# 12338 is the one the labels do not settle: the platform spells it "SBU
+# first" and the command "Solar -> Battery -> Utility", which is the same
+# order in two vocabularies. It is declared because the other two anchor the
+# sequence and the rule decodes all three, and the cost of being wrong is
+# bounded - the inverter refuses a value its own list does not offer, and a
+# local write is reported only once the inverter has read the new value back.
+#
+# The other four controls need no vocabulary. A quantity offered as a list is
+# paired on its figure, which is how MUCHGC's "060" meets the platform's
+# "60.0", and the two voltages are figures in both vocabularies. Where the
+# platform offers a current the local command does not - 015, 025, 090 and
+# above here - no local value is produced and that write takes the cloud path
+# it always took.
+LOCAL_CONTROL_OPTION_VALUES: dict[str, dict[str, str]] = {
+    "bse_output_source_priority": {"12336": "0", "12337": "1", "12338": "2"},
+}
+
+
 DEVCODE_CONFIG = {
     "device_info": DEVICE_INFO,
     "output_priority_mapping": OUTPUT_PRIORITY_MAPPING,
@@ -48,4 +121,6 @@ DEVCODE_CONFIG = {
     "sensor_title_mappings": SENSOR_TITLE_MAPPINGS,
     "value_transformations": VALUE_TRANSFORMATIONS,
     "parameter_sensor_names": PARAMETER_SENSOR_NAMES,
+    "local_control_settings": LOCAL_CONTROL_SETTINGS,
+    "local_control_option_values": LOCAL_CONTROL_OPTION_VALUES,
 }
