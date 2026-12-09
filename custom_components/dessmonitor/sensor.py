@@ -36,6 +36,7 @@ from .device_support import (
     get_all_operating_modes,
     get_all_output_priorities,
     is_devcode_supported,
+    map_sensor_title,
 )
 from .device_support.device_registry import get_devcode_config
 from .sensor_titles import (
@@ -568,9 +569,13 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         found = False
         for data_point in device_data:
             title = data_point.get("title")
-            if (
-                isinstance(title, str)
-                and normalize_sensor_title(title) in self._source_title_keys
+            if isinstance(title, str) and (
+                normalize_sensor_title(title) in self._source_title_keys
+                or (
+                    devcode == 2490
+                    and resolve_sensor_key(map_sensor_title(devcode, title), title)
+                    == self._sensor_type
+                )
             ):
                 found = True
                 yield data_point, devcode
@@ -719,6 +724,25 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
                 else:
                     attrs["operating_mode"] = data_point.get("val")
 
+        for point, _ in (
+            self._matching_data_points(device_info) if devcode == 2490 else ()
+        ):
+            if "sample_source" in point:
+                attrs["reading_source"] = point["sample_source"]
+                attrs.pop("last_updated", None)
+                if point.get("sample_timestamp") is not None:
+                    attrs["last_updated"] = point["sample_timestamp"]
+                break
+            if self._sensor_type != "Data Source":
+                attrs["reading_source"] = next(
+                    (
+                        row.get("val")
+                        for row in device_data
+                        if row.get("title") == "Data Source"
+                    ),
+                    None,
+                )
+                break
         return attrs if attrs else None
 
 

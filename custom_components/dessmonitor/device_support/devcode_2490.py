@@ -18,7 +18,15 @@ DEVICE_INFO = {
     ],
 }
 
-OPERATING_MODE_MAPPING = {"BatteryMode": "Battery", "BypassMode": "Grid Mode"}
+OPERATING_MODE_MAPPING = {
+    "PowerOnMode": "Power On",
+    "StandbyMode": "Standby",
+    "BypassMode": "Grid Mode",
+    "BatteryMode": "Battery",
+    "FaultMode": "Fault",
+    "LineMode": "Line",
+    "PVChargeMode": "PV Charge",
+}
 DAILY_PV_ENERGY_TITLE = "PV Generated energy inquiry This day"
 
 SENSOR_TITLE_MAPPINGS = {

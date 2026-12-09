@@ -241,6 +241,17 @@ first.
 
 ## Supported read-only drivers
 
+- Felicity Solar IVEM5048 via Wi-Fi Plug Pro-03. The read-only probe verified
+  function 03 on firmware 1.401 through tunnel 258, outer address 1 and
+  Modbus unit 1. Discovery requires an exact device type/subtype match.
+  Hybrid pairs with cloud devcode 2490 through the existing collector and
+  inverter address matching. BMS SOC and energy remain cloud-sourced.
+  Grid restoration, sustained production polling and SmartESS coexistence
+  remain to be verified. Only one local callback owner should use the
+  collector. If cloud uploads pause, stop local polling and check for a new
+  SmartESS timestamp before re-enabling local mode. Firmware determines
+  whether cloud uploads resume after the callback closes.
+
 - PI17/PI18 ASCII telemetry, with strict length and CRC validation. The inverter's
   `PI` response selects P17's escaped CRC encoding or PI18's raw CRC encoding;
   tunnel and cloud device codes do not select the field layout.

@@ -151,6 +151,8 @@ RESETTING_CUMULATIVE_KEYS = frozenset(
         "Daily Battery Charge Ah",
         "Daily Battery Discharge Ah",
         "Daily Load Energy",
+        "Monthly Load Energy",
+        "Yearly Load Energy",
         "Daily Mains Charge Ah",
         "Daily Mains Load Energy",
         "Daily Running Time",

@@ -39,6 +39,7 @@ from .announcer import CollectorAnnouncer
 from .diagnostics import ProbeDiagnostics
 from .discovery import inverter_addresses
 from .drivers import LocalDevice, LocalDriver, discover_supported_devices
+from .felicity import DRIVER_KEY as FELICITY_DRIVER_KEY
 from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
 from .server import CollectorIdentity, CollectorServer
@@ -629,6 +630,8 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 self.async_set_updated_data(self._coordinator_data())
             else:
                 failures += 1
+                if failures == 1 and self.driver_key == FELICITY_DRIVER_KEY:
+                    self.async_set_updated_data({})
                 if failures >= 3:
                     # Whether the collector is also gone is decided by its own
                     # heartbeat, not by this silence.
@@ -657,7 +660,10 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     err,
                 )
                 continue
-            device.values.update(values)
+            if device.driver_key == FELICITY_DRIVER_KEY:
+                device.values = values
+            else:
+                device.values.update(values)
             polled_serials.add(device.serial)
         self._polled_serials = polled_serials
         return bool(polled_serials)
@@ -733,6 +739,18 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     "title": title,
                     "val": value,
                     "unit": sensor_unit(title),
+                    **(
+                        {
+                            "sample_source": "Local",
+                            "sample_timestamp": (
+                                device.metadata["firmware_sample_timestamp"]
+                                if title == "Software version"
+                                else timestamp
+                            ),
+                        }
+                        if device.driver_key == FELICITY_DRIVER_KEY
+                        else {}
+                    ),
                     **(
                         {"qed_day": device.pv_energy_day.isoformat()}
                         if title == PV_ENERGY_TODAY and device.pv_energy_day

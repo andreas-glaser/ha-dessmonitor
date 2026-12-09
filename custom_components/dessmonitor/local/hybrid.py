@@ -35,6 +35,7 @@ from ..sensor_titles import (
     sensor_display_name,
 )
 from .coordinator import DessMonitorLocalCoordinator
+from .felicity import DRIVER_KEY as FELICITY_DRIVER_KEY
 from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
 from .settings import (
@@ -913,10 +914,37 @@ def merge_cloud_and_local(
                 )
                 continue
             local_serial, local_payload = local_match
+            cloud_points = cloud_payload.get("data", [])
+            local_points = local_payload.get("data", [])
+            if (
+                local_payload.get("device", {}).get("local_protocol")
+                == FELICITY_DRIVER_KEY
+            ):
+                timestamp = next(
+                    (
+                        point.get("val")
+                        for point in cloud_points
+                        if point.get("title") == "Timestamp"
+                    ),
+                    None,
+                )
+                cloud_points = [
+                    {
+                        **point,
+                        "sample_source": source_for(cloud_serial),
+                        "sample_timestamp": timestamp,
+                    }
+                    for point in cloud_points
+                ]
+                local_points = [
+                    point
+                    for point in local_points
+                    if point.get("val") not in (None, "", "Unknown")
+                ]
             matched_local.add(local_serial)
             cloud_payload["data"] = _merge_data_points(
-                cloud_payload.get("data", []),
-                local_payload.get("data", []),
+                cloud_points,
+                local_points,
                 cloud_payload.get("device", {}).get("devcode"),
             )
 
@@ -1019,14 +1047,22 @@ def _find_local_match(
     local_per_collector: dict[str, int] | None = None,
 ) -> tuple[str, dict[str, Any]] | None:
     """Match by stable serial, then collector PN plus RS485 address, then sole device."""
+
+    def compatible(local_payload: dict[str, Any]) -> bool:
+        return (
+            local_payload.get("device", {}).get("local_protocol") != FELICITY_DRIVER_KEY
+            or str(cloud_payload.get("device", {}).get("devcode")) == "2490"
+        )
+
     if cloud_serial in local_devices and cloud_serial not in already_matched:
-        return cloud_serial, local_devices[cloud_serial]
+        if compatible(local_devices[cloud_serial]):
+            return cloud_serial, local_devices[cloud_serial]
 
     cloud_collector = str(cloud_payload.get("collector", {}).get("pn", ""))
     cloud_address = cloud_payload.get("device", {}).get("devaddr")
     candidates: list[tuple[str, dict[str, Any]]] = []
     for local_serial, local_payload in local_devices.items():
-        if local_serial in already_matched:
+        if local_serial in already_matched or not compatible(local_payload):
             continue
         local_collector = str(local_payload.get("collector", {}).get("pn", ""))
         if local_payload.get("device", {}).get("local_address_verified") is False:

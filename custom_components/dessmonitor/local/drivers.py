@@ -23,6 +23,7 @@ from typing import Any, Protocol
 
 from homeassistant.util import dt as dt_util
 
+from . import felicity
 from .diagnostics import ProbeDiagnostics, failure_reason
 from .discovery import DiscoveryError, discover_p17, query_p17
 from .pi30 import PV_ENERGY_TODAY, discover_pi30, query_pi30
@@ -436,10 +437,59 @@ class Pi30Driver:
         return {}
 
 
+class FelicityDriver:
+    """IVEM5048 on the hardware-verified Eybond route."""
+
+    key = felicity.DRIVER_KEY
+    settings: SettingsBackend | None = None
+
+    async def discover(
+        self,
+        send: SendCommand,
+        *,
+        collector_product_number: str,
+        configured_device_code: int,
+        reported_device_code: int,
+        max_address: int,
+        device_address: int = 0,
+    ) -> tuple[LocalDevice, ...]:
+        if (
+            configured_device_code or reported_device_code
+        ) != felicity.TUNNEL_CODE or device_address not in (0, felicity.ADDRESS):
+            return ()
+        if await felicity.read(send, 0xF800, 2) != felicity.IDENTITY:
+            return ()
+        (version,) = await felicity.read(send, 0xF80B, 1)
+        major, minor = divmod(version, 1000)
+        firmware = "" if version == 0xFFFF else f"{major}.{minor:03d}"
+        return (
+            LocalDevice(
+                driver_key=self.key,
+                transport_device_code=felicity.TUNNEL_CODE,
+                collector_address=felicity.ADDRESS,
+                device_address=felicity.ADDRESS,
+                entity_device_code=2490,
+                serial=f"{collector_product_number}-{felicity.ADDRESS}",
+                model="Felicity Solar IVEM5048",
+                firmware=firmware,
+                metadata={"firmware_sample_timestamp": dt_util.utcnow().isoformat()},
+            ),
+        )
+
+    async def poll(
+        self, send: SendCommand, device: LocalDevice, *, cycle: int
+    ) -> dict[str, Any]:
+        values = await felicity.read_telemetry(send)
+        if device.firmware:
+            values["Software version"] = device.firmware
+        return values
+
+
 DRIVERS: tuple[LocalDriver, ...] = (
     P17Driver(),
     SmgModbusDriver(),
     Pi30Driver(),
+    FelicityDriver(),
 )
 
 
