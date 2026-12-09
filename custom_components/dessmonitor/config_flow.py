@@ -550,6 +550,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ignore[call
                 device_address=form_values.get(
                     CONF_LOCAL_DEVICE_ADDRESS, DEFAULT_LOCAL_DEVICE_ADDRESS
                 ),
+                local_control=_normalized_control(
+                    form_values.get(CONF_LOCAL_CONTROL, DEFAULT_LOCAL_CONTROL)
+                ),
             ),
             errors=errors,
         )
@@ -814,6 +817,13 @@ class OptionsFlow(config_entries.OptionsFlow):
                 redirect_confirmed=form_values.get(CONF_LOCAL_REDIRECT_CONFIRMED),
                 device_address=form_values.get(
                     CONF_LOCAL_DEVICE_ADDRESS, DEFAULT_LOCAL_DEVICE_ADDRESS
+                ),
+                # The form offers this field with a default, so whatever it
+                # shows is what a submission sends. Showing the stock value on
+                # a reconfigure turned local control back off for anyone who
+                # opened the local section and saved it (#99).
+                local_control=_normalized_control(
+                    form_values.get(CONF_LOCAL_CONTROL, DEFAULT_LOCAL_CONTROL)
                 ),
             ),
             errors=errors,

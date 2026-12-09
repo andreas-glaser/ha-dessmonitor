@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from binascii import crc_hqx
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
@@ -18,6 +19,7 @@ from custom_components.dessmonitor.const import (
     CONF_LOCAL_TCP_PORT,
     CONF_LOCAL_UDP_PORT,
 )
+from custom_components.dessmonitor.local import hybrid
 from custom_components.dessmonitor.local.hybrid import (
     DessMonitorHybridCoordinator,
     merge_cloud_and_local,
@@ -760,5 +762,162 @@ async def test_no_cloud_titles_are_recorded_without_a_live_overlay(
     try:
         assert coordinator.local_overlay_active is False
         assert coordinator.cloud_readings_under_overlay("CLOUD-SERIAL") == []
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_qed_uses_existing_daily_entity_and_holds_only_for_its_day(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    today = datetime(2026, 12, 5, 10)
+    monkeypatch.setattr(hybrid.dt_util, "now", lambda: today)
+    coordinator = DessMonitorHybridCoordinator(
+        hass,
+        MagicMock(),
+        300,
+        {CONF_LOCAL_COLLECTOR_IP: "192.168.1.50", CONF_LOCAL_LISTEN_IP: "127.0.0.1"},
+        "qed-test",
+    )
+    coordinator._qed_store = MagicMock()
+    cloud = _cloud_payload()
+    local = _local_payload()
+    device = cloud["CLOUD-SERIAL"]
+    device["device"]["devcode"] = 2449
+    cloud_reading = {"title": "Today generation", "val": 23594, "unit": "Wh"}
+    device["data"].append(cloud_reading)
+    local_reading = {
+        "title": "Energy Today",
+        "val": 2.041,
+        "unit": "kWh",
+        "qed_day": "2026-12-05",
+    }
+    local["LOCAL-SERIAL"]["data"].append(local_reading)
+
+    def merged_daily(local_data, **kwargs):
+        merged = coordinator._merge(
+            cloud, local_data, local_available=bool(local_data), **kwargs
+        )
+        data = merged["CLOUD-SERIAL"]["data"]
+        assert not any(point["title"] == "Energy Today" for point in data)
+        return next(point for point in data if point["title"] == "Today generation")
+
+    assert merged_daily(local) == {**local_reading, "title": "Today generation"}
+    coordinator._qed_store.async_delay_save.assert_called_once()
+    cloud_reading["val"] = 106
+    assert merged_daily({})["val"] == 2.041
+    cloud_reading["val"] = 23594
+    assert merged_daily({})["val"] == 2.041
+    assert cloud_reading["val"] == 23594
+    local_reading["val"] = 0.1
+    assert merged_daily(local)["val"] == 2.041
+
+    today = datetime(2026, 12, 6, 0)
+    assert merged_daily({})["val"] is None
+    device["data"].append({"title": "Timestamp", "val": "2026-12-05T12:00:00+00:00"})
+    assert merged_daily({})["val"] is None
+    local_reading.update(qed_day="2026-12-06", val=0.0)
+    assert merged_daily(local)["val"] == 0.0
+
+    today = datetime(2026, 12, 6, 13)
+    device["data"][-1]["val"] = "2026-12-06T12:00:00+00:00"
+    cloud_reading["val"] = 25
+    assert merged_daily({})["val"] == 0.025
+
+
+async def test_live_cloud_fallback_at_midnight_ignores_old_cache(hass, monkeypatch):
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._qed_store = MagicMock()
+    today = datetime(2026, 12, 6, 13)
+    monkeypatch.setattr(hybrid.dt_util, "now", lambda: today)
+    coordinator._qed_readings["CLOUD-SERIAL"] = ("2026-12-05", 23.6)
+    coordinator._qed_cloud_day = "2026-12-05"
+    cloud = _cloud_payload()
+    local = _local_payload()
+    raw = {"title": "energyToday", "val": "23.6", "unit": "kWh"}
+    cloud["CLOUD-SERIAL"]["data"].extend(
+        [{"title": "Timestamp", "val": "2026-12-05 15:00:00"}, raw]
+    )
+
+    def daily(local_data=None, **options):
+        merged = coordinator._merge(
+            cloud, local_data or {}, local_available=bool(local_data), **options
+        )
+        return next(
+            point
+            for point in merged["CLOUD-SERIAL"]["data"]
+            if point["title"] == "energyToday"
+        )
+
+    try:
+        # A local publication cannot turn cached cloud into a fresh response.
+        assert daily()["val"] is None
+        coordinator._qed_cloud_day = "2026-12-06"
+        assert daily(stale_serials={"CLOUD-SERIAL"})["val"] is None
+        assert daily(cloud_source="Cached Cloud")["val"] is None
+        raw["val"] = "18.4"
+        assert daily() == raw
+        local_reading = {
+            "title": "Energy Today",
+            "val": 23.6,
+            "unit": "kWh",
+            "qed_day": "2026-12-05",
+        }
+        local["LOCAL-SERIAL"]["data"].append(local_reading)
+        assert daily(local) == raw
+        local_reading.update(qed_day="2026-12-06", val=17.9)
+        assert daily(local)["val"] == 18.4
+        local_reading["val"] = 19.0
+        assert daily(local)["val"] == 19.0
+        assert daily(cloud_source="Cached Cloud")["val"] == 19.0
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_qed_never_adds_a_hybrid_entity_without_cloud_daily_counter(
+    hass, monkeypatch
+):
+    coordinator = _hybrid_coordinator(hass)
+    old_day = "2026-12-05"
+    monkeypatch.setattr(hybrid.dt_util, "now", lambda: datetime(2026, 12, 6))
+    coordinator._qed_readings["CLOUD-SERIAL"] = (old_day, 23.6)
+    cloud, local = _cloud_payload(), _local_payload()
+    cloud["CLOUD-SERIAL"]["data"].append(
+        {"title": "Energy Total", "val": 60, "unit": "kWh"}
+    )
+    local["LOCAL-SERIAL"]["data"].append(
+        {"title": "Energy Today", "val": 0.1, "unit": "kWh", "qed_day": "2026-12-06"}
+    )
+    try:
+        for local_data in ({}, local):
+            merged = coordinator._merge(
+                cloud, local_data, local_available=bool(local_data)
+            )
+            titles = {point["title"] for point in merged["CLOUD-SERIAL"]["data"]}
+            assert "Energy Total" in titles
+            assert "Energy Today" not in titles
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_qed_store_skips_invalid_records_at_startup(hass):
+    coordinator = _hybrid_coordinator(hass)
+    coordinator.async_setup_cloud_cache = AsyncMock()
+    coordinator.local.async_setup = AsyncMock()
+    coordinator._qed_store = MagicMock()
+    coordinator._qed_store.async_load = AsyncMock(
+        return_value={
+            "ok": ["2026-12-05", 23.6],
+            "long": ["2026-12-05", 23.6, 42],
+            "short": ["2026-12-05"],
+            "bad_day": ["2026-99-05", 1],
+            "bad_value": ["2026-12-05", "broken"],
+            "negative": ["2026-12-05", -1],
+            "infinite": ["2026-12-05", float("inf")],
+        }
+    )
+    try:
+        await coordinator.async_setup_local()
+        assert coordinator._qed_readings == {"ok": ("2026-12-05", 23.6)}
+        coordinator.local.async_setup.assert_awaited_once()
     finally:
         await coordinator.async_shutdown()

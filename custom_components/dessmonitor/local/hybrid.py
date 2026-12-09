@@ -6,14 +6,17 @@ import asyncio
 import copy
 import logging
 from collections.abc import Container, Iterator
+from datetime import date
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .. import DessMonitorDataUpdateCoordinator
 from ..api import DessMonitorAPI
-from ..const import CONF_LOCAL_COLLECTOR_IP, CONF_LOCAL_COLLECTOR_IPS
+from ..const import CONF_LOCAL_COLLECTOR_IP, CONF_LOCAL_COLLECTOR_IPS, DOMAIN
 from ..control_values import ControlWriteResult
 from ..data_sources import with_data_source
 from ..device_support import (
@@ -21,9 +24,18 @@ from ..device_support import (
     local_control_setting,
     map_sensor_title,
 )
-from ..device_support.device_registry import map_control_field
-from ..sensor_titles import cumulative_key_for, reading_float
+from ..device_support.device_registry import (
+    apply_devcode_transformations,
+    map_control_field,
+)
+from ..sensor_titles import (
+    cumulative_key_for,
+    mapped_reading_title,
+    reading_float,
+    sensor_display_name,
+)
 from .coordinator import DessMonitorLocalCoordinator
+from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
 from .settings import (
     SettingNotWritable,
@@ -93,6 +105,12 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         self._cloud_stale = False
         self._local_push_handle: asyncio.TimerHandle | None = None
         self._cumulative_high: dict[tuple[str, str], tuple[float, Any]] = {}
+        self._qed_readings: dict[str, tuple[str, float]] = {}
+        self._qed_cloud_day: str | None = None
+        self._qed_cloud_high: dict[str, tuple[str, float]] = {}
+        self._qed_store: Store[dict[str, list[str | float]]] = Store(
+            hass, 1, f"{DOMAIN}_{entry_id}_qed"
+        )
 
     async def async_setup_local(self) -> None:
         """Start optional local services without weakening cloud availability."""
@@ -100,6 +118,12 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         # so enabling or disabling preferred-local mode never loses fallback
         # metadata or canonical device identities.
         await self.async_setup_cloud_cache()
+        try:
+            stored = await self._qed_store.async_load()
+        except Exception as err:  # pylint: disable=broad-except
+            _LOGGER.warning("Unable to load cached PI30 daily energy: %s", err)
+        else:
+            self._qed_readings = _load_qed_readings(stored)
         for local in self.locals:
             try:
                 await local.async_setup()
@@ -181,6 +205,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             raise
 
         self._cloud_stale = False
+        self._qed_cloud_day = dt_util.now().date().isoformat()
         self._initial_refresh_completed = True
         # Discovery/disconnection can finish while the cloud request awaits IO.
         # Do not overwrite a newer local push with the pre-request snapshot.
@@ -199,11 +224,101 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         **kwargs: Any,
     ) -> dict[str, Any]:
         """Overlay local telemetry and settings, then arbitrate the totals."""
-        return self._hold_cumulative_totals(
-            self._overlay_local_settings(
-                merge_cloud_and_local(cloud_data, local_data, **kwargs)
-            )
+        merged = merge_cloud_and_local(cloud_data, local_data, **kwargs)
+        self._prefer_qed(
+            merged,
+            cloud_data or {},
+            stale_serials=kwargs.get("stale_serials", ()),
+            cloud_cached=kwargs.get("cloud_source") == "Cached Cloud",
         )
+        return self._hold_cumulative_totals(self._overlay_local_settings(merged))
+
+    def _prefer_qed(
+        self,
+        merged: dict[str, Any],
+        cloud_data: dict[str, Any],
+        *,
+        stale_serials: Container[str],
+        cloud_cached: bool,
+    ) -> None:
+        """Keep verified local totals and allow live cloud before today's QED."""
+        today = dt_util.now().date().isoformat()
+        changed = False
+        for serial, payload in merged.items():
+            devcode = payload.get("device", {}).get("devcode")
+            daily_points = [
+                point
+                for point in payload.get("data", [])
+                if _is_daily_energy(devcode, point.get("title"))
+            ]
+            if not daily_points:
+                continue
+            held = self._qed_readings.get(serial)
+            local = next(
+                (
+                    number
+                    for point in daily_points
+                    if point.get("qed_day") == today
+                    and (number := reading_float(point.get("val"))) is not None
+                ),
+                None,
+            )
+            if held is None and local is None:
+                continue
+
+            cloud_payload = cloud_data.get(serial, {})
+            value = local
+            if value is None:
+                value = _dated_cloud_energy(cloud_payload, today)
+            if local is not None or (held is not None and held[0] == today):
+                # If an undated live cloud value was already shown today,
+                # a lower QED must not look like a second midnight reset.
+                if (floor := self._qed_cloud_high.get(serial)) and floor[0] == today:
+                    value = max(floor[1], value if value is not None else floor[1])
+                if value is not None and (
+                    held is None or held[0] != today or value > held[1]
+                ):
+                    held = (today, value)
+                    self._qed_readings[serial] = held
+                    changed = True
+                value = held[1] if held is not None else value
+            elif value is None and (
+                not cloud_cached
+                and serial not in stale_serials
+                and self._qed_cloud_day == today
+            ):
+                # A successful cloud refresh still deserves to publish when
+                # no local value was verified today. Do not treat it as QED.
+                value = _cloud_energy(cloud_payload)
+                floor = self._qed_cloud_high.get(serial)
+                if (
+                    value is None
+                    or floor is None
+                    or floor[0] != today
+                    or value >= floor[1]
+                ):
+                    if value is not None:
+                        self._qed_cloud_high[serial] = (today, value)
+                    continue
+                value = floor[1]
+            elif value is not None:
+                floor = self._qed_cloud_high.get(serial)
+                if floor is not None and floor[0] == today:
+                    value = max(value, floor[1])
+                self._qed_cloud_high[serial] = (today, value)
+            elif (floor := self._qed_cloud_high.get(serial)) and floor[0] == today:
+                value = floor[1]
+
+            for point in daily_points:
+                point.update(val=value, unit="kWh")
+        if changed:
+            self._qed_store.async_delay_save(
+                lambda: {
+                    serial: [day, value]
+                    for serial, (day, value) in self._qed_readings.items()
+                },
+                10,
+            )
 
     def _hold_cumulative_totals(self, merged: dict[str, Any]) -> dict[str, Any]:
         """Keep a cumulative counter from stepping back when its source changes.
@@ -223,6 +338,11 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         for serial, payload in merged.items():
             devcode = payload.get("device", {}).get("devcode")
             for point in payload.get("data", []):
+                # QED has an explicit calendar day and its own reset logic.
+                if serial in self._qed_readings and _is_daily_energy(
+                    devcode, point.get("title")
+                ):
+                    continue
                 key = cumulative_key_for(devcode, point.get("title"))
                 if key is None:
                     continue
@@ -627,6 +747,76 @@ def _configured_collector_ips(local_config: dict[str, Any]) -> tuple[str, ...]:
     return result
 
 
+def _load_qed_readings(stored: Any) -> dict[str, tuple[str, float]]:
+    """Accept only dated, nonnegative readings from the JSON store."""
+    readings: dict[str, tuple[str, float]] = {}
+    if not isinstance(stored, dict):
+        return readings
+    for serial, record in stored.items():
+        if not isinstance(record, list) or len(record) != 2:
+            continue
+        day, value = record
+        if not isinstance(day, str) or type(value) not in (int, float):
+            continue
+        try:
+            if date.fromisoformat(day).isoformat() != day:
+                continue
+            number = reading_float(value)
+        except (ValueError, OverflowError):
+            continue
+        if number is not None and number >= 0:
+            readings[serial] = (day, number)
+    return readings
+
+
+def _dated_cloud_energy(payload: dict[str, Any], today: str) -> float | None:
+    """Read energy reported in a detailed snapshot with a trustworthy date."""
+    points = payload.get("data", [])
+    stamp = next(
+        (point.get("val") for point in points if point.get("title") == "Timestamp"),
+        None,
+    )
+    if not isinstance(stamp, str):
+        return None
+    timestamp = dt_util.parse_datetime(stamp)
+    # A naive timestamp gives no reliable local day around midnight. The
+    # plant summary is fetched separately and never inherits this timestamp.
+    if timestamp is None or timestamp.tzinfo is None:
+        return None
+    if dt_util.as_local(timestamp).date().isoformat() != today:
+        return None
+    return _cloud_energy(payload, include_summary=False)
+
+
+def _cloud_energy(
+    payload: dict[str, Any], *, include_summary: bool = True
+) -> float | None:
+    """Get the existing cloud counter in canonical kWh."""
+    try:
+        devcode = int(payload.get("device", {}).get("devcode"))
+    except (TypeError, ValueError):
+        return None
+    for point in payload.get("data", []):
+        title = point.get("title")
+        if (not include_summary and title == "energyToday") or not _is_daily_energy(
+            devcode, title
+        ):
+            continue
+        normalized = apply_devcode_transformations(devcode, point.copy())
+        value = reading_float(normalized.get("val"))
+        if value is not None and value >= 0 and normalized.get("unit") == "kWh":
+            return value
+    return None
+
+
+def _is_daily_energy(raw_device_code: Any, title: Any) -> bool:
+    """Match both the summary key and a profile's detailed daily counter."""
+    mapped = mapped_reading_title(raw_device_code, title)
+    return mapped is not None and sensor_display_name(mapped) == sensor_display_name(
+        PV_ENERGY_TODAY
+    )
+
+
 def merge_cloud_and_local(
     cloud_data: dict[str, Any] | None,
     local_data: dict[str, Any] | None,
@@ -865,15 +1055,26 @@ def _merge_data_points(
             map_sensor_title(device_code, title) if device_code else title
         ).casefold()
 
+    today = dt_util.now().date().isoformat()
+    qed = next((point for point in local_points if point.get("qed_day") == today), None)
     local_by_key: dict[str, dict[str, Any]] = {}
     for point in local_points:
+        if "qed_day" in point or (
+            qed is not None and _is_daily_energy(device_code, point.get("title"))
+        ):
+            continue
         key = key_for(point)
         if key and key != "data source":
             local_by_key[key] = point
 
+    # A hybrid QED reply replaces an existing cloud title only; it is never
+    # appended as an additional entity. Local-only mode still receives QED.
     result: list[dict[str, Any]] = []
     overlaid: set[str] = set()
     for point in cloud_points:
+        if qed is not None and _is_daily_energy(device_code, point.get("title")):
+            result.append({**qed, "title": point["title"]})
+            continue
         key = key_for(point)
         if not key or key == "data source":
             continue

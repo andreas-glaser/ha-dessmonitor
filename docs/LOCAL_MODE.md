@@ -249,7 +249,8 @@ first.
   frequency, output power/load, battery voltage/current/charge estimate,
   temperature, PV voltage and charging current. The 21-field layout also
   supplies PV charging power. Other layouts and protocol IDs fail closed.
-  Energy totals are not implemented for PI30; settings are, from `QPIRI`.
+  Compatible extended layouts can also report the PV day counter via `QED`.
+  The PI30 lifetime energy counter is not implemented. Settings use `QPIRI`.
 - Standard SMG-family Modbus RTU telemetry, including cloud family devcode
   `2376`, with strict function-03, route, byte-count, and CRC validation.
 
@@ -282,6 +283,20 @@ first.
   `201..234` map. The order is a preference and never a decision - the
   hardware still has to decode - and the diagnostics download records the map
   that read each inverter beside the layout code it reported.
+
+Compatible extended PI30 inverters can report **Energy Today** via
+`QEDyyyymmdd`, using the date in Home Assistant's time zone. The device returns
+Wh and the sensor publishes kWh. In hybrid mode the existing sensor keeps its
+identity. Once a local reading has confirmed the day, the hybrid coordinator
+retains that day's last confirmed value across interruptions. A detailed cloud
+reading may advance it if it has an explicit timestamp for the same day. After
+midnight, a successful cloud update can supply the existing counter before the
+first new local reading. An old cached cloud counter is withheld. The inquiry
+runs once per minute when supported. A timeout or invalid reply backs off to
+five minutes, and an explicit NAK ends attempts for the current device session.
+Verified on an Axpert MAX 7200 (cloud devcode 2449, Eybond tunnel code 258).
+If the inverter and Home Assistant use different time zones, the query can
+select the wrong calendar day around midnight.
 
 PI30 reads its 17 or 21-field `QPIGS` status, and on a dual-MPPT inverter it
 also reads `QPIGS2` for the second string's current, voltage and charging

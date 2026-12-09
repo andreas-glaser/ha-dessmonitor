@@ -386,7 +386,7 @@ async def test_a_control_read_failure_is_not_logged_as_an_error(caplog) -> None:
     """
     session = _CapturingSession({"err": 2, "desc": "ERR_TIMEOUT"})
     api = DessMonitorAPI("user", "pw", session=session)
-    api.token = "t"
+    api.token, api.secret = "t", "s"
     api.token_expire = 0
 
     with caplog.at_level(logging.DEBUG, logger="custom_components.dessmonitor.api"):
@@ -404,7 +404,7 @@ async def test_an_ordinary_request_failure_is_still_logged_as_an_error(caplog) -
     """Only the reads whose caller reports the outcome are quiet."""
     session = _CapturingSession({"err": 2, "desc": "ERR_TIMEOUT"})
     api = DessMonitorAPI("user", "pw", session=session)
-    api.token = "t"
+    api.token, api.secret = "t", "s"
     api.token_expire = 0
 
     with caplog.at_level(logging.DEBUG, logger="custom_components.dessmonitor.api"):

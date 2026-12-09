@@ -7,6 +7,174 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0-rc.3] - 2026-12-09
+
+Third candidate for 3.2.0, carrying everything in rc.1 and rc.2 plus the
+changes below.
+See the [HACS prerelease installation steps](https://github.com/andreas-glaser/ha-dessmonitor/blob/v3.2.0-rc.3/docs/RELEASE_CANDIDATES.md#install-the-rc-manually-in-hacs).
+
+**Why this candidate exists.** rc.2 does not carry the token fix, and four
+accounts lost their cloud for days to that defect in one week: an entry whose
+token the platform invalidated early kept signing requests with it until
+somebody edited `.storage` by hand. Reporters on #96, #98, #99 and #103 were
+each being asked to install the `dev` branch to get it, which is not a thing
+to ask of thirteen thousand installations' worth of goodwill.
+
+**No entity moves.** `tools/entity_inventory.py` builds every sensor the
+integration would publish for each device report in the committed evidence.
+Against v3.2.0-rc.2 the only difference is 22 added lines, all of them under
+`analysis_2428.json`, which is a devcode evidence file that is new in this
+candidate; nothing is removed and nothing is changed. Against v3.1.0 the only
+differences are the 54 lines rc.1 and this candidate added, all under new
+evidence files. So no existing installation gains, loses or renames an entity,
+and no unit, device class, state class, entity category or control enabled
+state changes.
+
+**Testing focus.** Three things, in order of how much I need to hear about
+them:
+
+- **The token fix** (#98, #99, #103) touches every cloud and hybrid
+  installation, because it changes when the integration asks for new
+  credentials. The intended behaviour is invisible: a rejection naming the
+  token discards it, logs in once, and re-sends the one refused request. What
+  would be worth reporting is a login loop - at most one login a minute across
+  an entry is the bound, so repeated "logging in again" lines closer together
+  than that are a defect, as is an entry that now fails where it used to work.
+- **Devcode 2428's local control** (#99) only acts on that devcode with local
+  control enabled, which is off by default. The check is that a dropdown
+  written over the local link holds, and that `local_control.writes` in a
+  diagnostics download shows `verified: true` against the value you chose.
+  Anything other than the setting you picked moving is the serious case and
+  wants the download immediately.
+- **The local session backoff** (#98) acts only on a collector that keeps
+  dropping sessions before they read anything. A collector that holds its
+  session is untouched. What would be wrong is local telemetry taking longer
+  to recover than it used to after an ordinary collector reconnect.
+
+rc.1's own focus still applies and is repeated in its section below: the
+locally read priority read-back is the change in 3.2.0 that cannot be verified
+without hardware.
+
+### Added
+- **The day's PV energy is read locally on the extended PI30 inverters that
+  answer `QED`** (#101, by @gander88, verified on an Axpert MAX 7200 through
+  an Eybond collector). `QEDyyyymmdd` returns eight digits of watt-hours and
+  the sensor publishes kWh, so a daily counter that used to be as fresh as
+  the last cloud refresh now follows the inverter within the minute. The
+  inquiry is asked only of an inverter whose status reply carries PV charge
+  power, at most once a minute, backing off to five on a timeout and stopping
+  for the session on a refusal: the link to the inverter carries one
+  transaction at a time.
+
+  In hybrid mode this replaces the value of the daily counter the entry
+  already publishes and never adds an entity, so the sensor keeps its
+  identity, its unit and its history. Between midnight and the first local
+  reading of the new day, a *successful* cloud refresh still supplies the
+  counter; a retained previous-day snapshot is withheld rather than published
+  as today's figure, which on a counter Home Assistant reads as only ever
+  increasing would be yesterday's total arriving as this morning's
+  generation. Once a day has been confirmed locally, that day's highest
+  confirmed figure is held through a collector outage instead of going
+  unknown. A local-only entry gains the sensor, as it has no cloud counter to
+  overlay. Nothing changes on an inverter that does not answer the inquiry,
+  which is every PI30 unit on the 17-field status layout.
+
+  The query carries Home Assistant's own date: an inverter in another time
+  zone is asked for the wrong day around midnight. Said where the next person
+  reads it, in [docs/LOCAL_MODE.md](docs/LOCAL_MODE.md); unmeasured, because
+  the hardware this was confirmed on is in Home Assistant's zone.
+
+### Fixed
+- **A token the platform has stopped accepting is now replaced instead of
+  being used until its expiry** (#103, thanks to @ebolysoft-sl for staying
+  with it through four days of it, and to @albertdb, whose workaround is the
+  diagnosis). A token was only ever renewed when the expiry the platform
+  issued it with had passed. The platform can invalidate one long before
+  then, and through the DessMonitor maintenance window of 4-7 December 2026 it
+  did: every signed request answered `ERR_NO_AUTH` or `ERR_SIGN` while the
+  same account worked in the vendor app and on the portal. Nothing asked for a
+  new token, the stored one survived reloads and restarts because its recorded
+  expiry was still in the future, and three accounts served a cached snapshot
+  for days. One of them got the cloud back by editing the expiry out of Home
+  Assistant's storage by hand.
+
+  A rejection that names the token now discards it and logs in again, once,
+  and the refused request is re-sent with the new one. A signature is checked
+  before the action behind it is dispatched, so the rejected request was never
+  carried out and nothing is repeated by re-sending it. Bounded on both sides:
+  one retry per request, never for the login itself, and at most one login a
+  minute across the entry, so a platform that is refusing logins as well is
+  not asked once per request in flight. Any other error is reported exactly as
+  before. A request is also no longer signed with no token at all, which is
+  the state a refused login used to leave an entry in until it was reloaded.
+
+- **Reconfiguring a hybrid entry no longer turns local control back off**
+  (#99, thanks to @albertdb for noticing the form). The local section of the
+  options flow showed "Read settings only" however the entry was set, and the
+  field carries a default, so a submission sent what the form showed: opening
+  that section to change a collector address and saving it disabled local
+  writes. The same form on a local-only entry showed the stored choice
+  correctly, which is why it looked like a hybrid-only fault in the controls
+  themselves. The form now shows what the entry has, during setup as well, so
+  a validation error no longer loses the choice either. Nothing changes for an
+  entry whose options are not re-saved.
+
+- **Devcode 2428's controls now take the local link when local control is on**
+  (#99, thanks to @albertdb for the diagnostics download that settled it and
+  for working out that the cloud was the thing failing). A cloud control and
+  the inverter's own command are the same register under two names, and on
+  this devcode all five of the pairs are spelled differently - "Output source
+  priority rating" against the command's "Output Source Priority", "Max. AC
+  Charging Current" against "Max AC Charging Current", a full stop apart. So
+  nothing paired, and every write took the cloud path: the path a local link
+  exists to survive. This owner had eleven settings reading back off the
+  inverter and could not write one while the platform was refusing requests.
+
+  Output source priority, output frequency, maximum AC charging current and
+  the bulk and float charging voltages are now declared against the commands
+  that write them, each from the figure the two sides carried at the same
+  moment in the committed download. The charger priority is deliberately not
+  declared: this platform's control template does not publish one, so there
+  is nothing to pair `PCP` with, and a declaration would name a field id that
+  does not exist. Where the platform offers a charging current the inverter's
+  own list does not - 15 A, 25 A and everything above 80 A here - no local
+  value is produced and that write takes the cloud path it always took.
+  Nothing changes for an entry without local control, which is the default,
+  and no entity moves.
+
+- **A collector something else keeps claiming is no longer asked again once a
+  second** (#98, thanks to @TBRoach, whose second log is what showed the
+  cost). A collector being taken away reconnects within a second, discovery
+  spends its first frame on a link that is already gone, and the session ends
+  again: that log carried 154 of those cycles in four minutes, each one a
+  redirect, a connection, a probe and a teardown. Its reporter read it as the
+  integration flooding his collector, and he was right about the traffic even
+  though the cause was on his network.
+
+  While sessions keep ending without a single reading, the next one is now
+  opened on a delay that doubles with the run and stops at a minute. The
+  first three stay immediate, because one dropped session is ordinary and
+  recovering inside a second is worth more than politeness, and one local
+  reading clears the run outright. What is counted is sessions that read
+  nothing rather than sessions that ended quickly: a session held open while
+  we wait outlives the old window without ever having been used, which would
+  have cleared the count and started the flap again at full speed. This
+  changes nothing about the cause - only one local client can own a collector
+  at a time - and nothing for a collector that holds its session.
+
+- **A local-control pairing a diagnostics download could see is now reported**
+  rather than left to be read out of the file by hand. The pairing report
+  named a candidate for a setpoint whose figure agreed, but treated every
+  option-kind setting as a selection whose codes prove nothing - so a
+  quantity offered as a list, which the translation has always paired on its
+  figure, came back with an empty candidate list beside a cloud control
+  holding its exact value. Devcode 2428's charging current was one of three
+  that had to be found by reading the download (#99).
+  `tools/evidence_from_diagnostics.py` also keeps a device download's own
+  `local_control` section now, so the inverter's side of a pairing survives
+  into committed evidence instead of being dropped; it says plainly that no
+  checksum covers that section.
+
 ## [3.2.0-rc.2] - 2026-12-07
 
 Second candidate for 3.2.0, carrying everything in rc.1 plus the fixes below.

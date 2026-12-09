@@ -730,3 +730,91 @@ async def test_a_silence_outliving_its_grace_forces_a_fresh_discovery(
         await first.stop()
         await second.stop()
         await coordinator.async_shutdown()
+
+
+async def test_a_collector_taken_away_is_asked_again_on_a_growing_delay(
+    hass: HomeAssistant,
+) -> None:
+    """A run of sessions that read nothing stops costing one restart a second.
+
+    The log in #98 carried 154 sessions in four minutes: a collector that
+    something else on the network keeps claiming reconnects inside a second,
+    discovery spends its first frame on a link that is already gone, and the
+    session ends again. Its reporter read that as the integration flooding the
+    collector, and he was right about the traffic even though the cause was
+    not ours.
+
+    The first few restarts stay immediate, because one dropped session is
+    ordinary and recovering inside a second is worth more than politeness.
+    """
+    coordinator = DessMonitorLocalCoordinator(
+        hass,
+        {
+            CONF_LOCAL_LISTEN_IP: "127.0.0.1",
+            CONF_LOCAL_COLLECTOR_IP: "127.0.0.1",
+            CONF_LOCAL_TCP_PORT: 0,
+            CONF_LOCAL_UDP_PORT: 9,
+            CONF_LOCAL_DEVICE_CODE: 0,
+            CONF_LOCAL_DEVICE_ADDRESS: 0,
+            CONF_LOCAL_POLL_INTERVAL: 5,
+        },
+    )
+    identity = CollectorIdentity(
+        product_number="PN", peer_ip="127.0.0.1", reported_device_code=0
+    )
+    slept: list[float] = []
+
+    async def _fake_sleep(delay: float) -> None:
+        slept.append(delay)
+
+    with (
+        patch.object(
+            coordinator,
+            "_serve_collector",
+            AsyncMock(side_effect=ConnectionError("collector disconnected")),
+        ),
+        patch.object(coordinator._server, "disconnect", AsyncMock()),
+        patch(
+            "custom_components.dessmonitor.local.coordinator.asyncio.sleep",
+            _fake_sleep,
+        ),
+    ):
+        for _ in range(8):
+            await coordinator._run_session(identity)
+
+    # Three immediate restarts, then 1, 2, 4, 8 and 16 seconds. Nothing is
+    # slept for the first three, so they are absent rather than zero.
+    assert slept == [1.0, 2.0, 4.0, 8.0, 16.0]
+    assert coordinator._failed_sessions == 8
+
+
+async def test_one_local_reading_clears_the_restart_delay(
+    hass: HomeAssistant,
+) -> None:
+    """The run is sessions that read nothing, not sessions that ended quickly.
+
+    That distinction only matters once there is a delay: a session held open
+    while we wait outlives the server's immediate-disconnect window without
+    ever having been used, so counting those would clear the run and start the
+    flap again at full speed.
+    """
+    coordinator = DessMonitorLocalCoordinator(
+        hass,
+        {
+            CONF_LOCAL_LISTEN_IP: "127.0.0.1",
+            CONF_LOCAL_COLLECTOR_IP: "127.0.0.1",
+            CONF_LOCAL_TCP_PORT: 0,
+            CONF_LOCAL_UDP_PORT: 9,
+            CONF_LOCAL_DEVICE_CODE: 0,
+            CONF_LOCAL_DEVICE_ADDRESS: 0,
+            CONF_LOCAL_POLL_INTERVAL: 5,
+        },
+    )
+
+    coordinator._failed_sessions = 9
+    assert coordinator._session_restart_delay() == 60.0
+
+    coordinator._note_inverter_answered()
+
+    assert coordinator._failed_sessions == 0
+    assert coordinator._session_restart_delay() == 0.0

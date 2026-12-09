@@ -39,6 +39,7 @@ from .announcer import CollectorAnnouncer
 from .diagnostics import ProbeDiagnostics
 from .discovery import inverter_addresses
 from .drivers import LocalDevice, LocalDriver, discover_supported_devices
+from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
 from .server import CollectorIdentity, CollectorServer
 from .settings import SettingNotWritable
@@ -60,6 +61,27 @@ _MAX_RETRY_INTERVAL = 30.0
 # transaction in every cycle on a link that carries one at a time, and the
 # answer has already been the same three times.
 _MAX_SETTINGS_READ_FAILURES = 3
+# How many sessions may end without a single reading before the next one is
+# opened on a delay, and how far that delay grows. A collector that is being
+# taken away from us reconnects within a second, discovery spends its first
+# frame on a link that is already gone, and the session ends again: the log in
+# #98 carried 154 of those in four minutes, each one a redirect, a connection,
+# a probe and a teardown, which is what its reporter read as the integration
+# flooding the collector. Waiting changes nothing about the cause - only one
+# local client can own a collector at a time - but it stops us spending the
+# network on a question that has been answered 154 times, and it leaves the
+# collector alone long enough for whatever else wants it to be done with it.
+#
+# The first few restarts stay immediate: a collector that drops one session is
+# ordinary and recovering inside a second is worth far more than politeness.
+#
+# The run counted here is sessions that produced no local reading, not
+# sessions that ended quickly, and the difference matters once there is a
+# delay: a session held open while we wait outlives the server's
+# immediate-disconnect window without ever having been used, which would
+# clear that counter and start the flap again at full speed.
+_FAILED_SESSIONS_BEFORE_SLOWING = 3
+_MAX_SESSION_RESTART_DELAY = 60.0
 
 
 class InverterSilent(Exception):
@@ -101,6 +123,11 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
             ),
         )
         self._session_task: asyncio.Task[None] | None = None
+        # Sessions in a row that ended without one local reading. See
+        # _session_restart_delay: a collector something else on the network
+        # keeps claiming is asked again on a growing delay rather than once a
+        # second (#98).
+        self._failed_sessions = 0
         # The discovery evidence from the last probe, and from the last one
         # that failed. ``ProbeDiagnostics.as_dict()`` used to reach the debug
         # log and nothing else, which is the difference between a local-mode
@@ -388,9 +415,33 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         with contextlib.suppress(asyncio.CancelledError):
             await task
 
+    def _session_restart_delay(self) -> float:
+        """Return how long to wait before opening a session, in seconds.
+
+        Nothing, which is every ordinary case, until a run of sessions has
+        ended without one reading. Then it doubles with the run and stops at
+        ``_MAX_SESSION_RESTART_DELAY``, so a collector something else owns is
+        asked about once a minute instead of once a second (#98). One reading
+        clears the run, so a collector that comes back pays nothing for having
+        flapped.
+        """
+        if self._failed_sessions < _FAILED_SESSIONS_BEFORE_SLOWING:
+            return 0.0
+        over = self._failed_sessions - _FAILED_SESSIONS_BEFORE_SLOWING
+        return min(2.0**over, _MAX_SESSION_RESTART_DELAY)
+
     async def _run_session(self, identity: CollectorIdentity) -> None:
         """Discover a supported read-only driver and poll until disconnected."""
         try:
+            delay = self._session_restart_delay()
+            if delay:
+                _LOGGER.debug(
+                    "Waiting %.0f seconds before opening another local session; "
+                    "%d in a row have ended without a reading",
+                    delay,
+                    self._failed_sessions,
+                )
+                await asyncio.sleep(delay)
             await self._serve_collector(identity)
         except asyncio.CancelledError:
             raise
@@ -401,6 +452,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
             # one at debug costs nothing - the restart is the only outcome a
             # ConnectionError has here.
             _LOGGER.debug("Restarting the local collector session: %s", err)
+            self._failed_sessions += 1
             await self._server.disconnect()
         except Exception as err:  # pylint: disable=broad-except
             _LOGGER.error("Local inverter session failed: %s", err)
@@ -464,6 +516,9 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
     def _note_inverter_answered(self) -> None:
         """Close an open silence window, so the next one starts its own grace."""
         self._last_poll_at = monotonic()
+        # This session has produced a reading, so it is not one of the empty
+        # ones the restart delay counts (#98).
+        self._failed_sessions = 0
         if self._silence_started is None:
             return
         _LOGGER.info(
@@ -645,6 +700,11 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     "title": title,
                     "val": value,
                     "unit": sensor_unit(title),
+                    **(
+                        {"qed_day": device.pv_energy_day.isoformat()}
+                        if title == PV_ENERGY_TODAY and device.pv_energy_day
+                        else {}
+                    ),
                 }
                 for title, value in sorted(device.values.items())
                 if resolve_sensor_key(title) is not None

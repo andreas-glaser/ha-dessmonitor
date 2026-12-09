@@ -391,7 +391,6 @@ _DEVCODES_WITHOUT_COMMITTED_EVIDENCE = {
     2334,
     2341,
     2361,
-    2428,
     2451,
     2507,
     6422,
