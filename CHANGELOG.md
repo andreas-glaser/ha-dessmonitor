@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Read-only cloud telemetry for the Felicity Solar IVEM5048 (devcode 2490), including grid and operating status, BMS state of charge, PV power, and daily, monthly, and yearly PV and load energy.
+
 - **The day's PV energy is read locally on the extended PI30 inverters that
   answer `QED`** (#101, by @gander88, verified on an Axpert MAX 7200 through
   an Eybond collector). `QEDyyyymmdd` returns eight digits of watt-hours and
