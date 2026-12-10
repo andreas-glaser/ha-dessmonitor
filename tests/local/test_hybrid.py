@@ -854,6 +854,9 @@ async def test_live_cloud_fallback_at_midnight_ignores_old_cache(hass, monkeypat
         coordinator._qed_cloud_day = "2026-12-06"
         assert daily(stale_serials={"CLOUD-SERIAL"})["val"] is None
         assert daily(cloud_source="Cached Cloud")["val"] is None
+        raw["val"] = "0.0"
+        assert daily() == raw
+        assert daily(cloud_source="Cached Cloud")["val"] == 0.0
         raw["val"] = "18.4"
         assert daily() == raw
         local_reading = {

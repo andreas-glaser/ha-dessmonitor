@@ -245,6 +245,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry whose options are not re-saved.
 
 ### Changed
+- Simplified hybrid daily PV energy selection by looking up the current day's
+  cloud floor once per device. The displayed values and fallback behavior are unchanged.
+
 - **A setting the inverter reports locally is published from its own
   read-back** rather than from the cloud snapshot, where local control is on
   (#93, thanks to @DennisAppelman for the measurement and for #87 and #88

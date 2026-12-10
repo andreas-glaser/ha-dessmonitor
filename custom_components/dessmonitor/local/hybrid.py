@@ -266,6 +266,12 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             if held is None and local is None:
                 continue
 
+            cloud_high = self._qed_cloud_high.get(serial)
+            cloud_floor = (
+                cloud_high[1]
+                if cloud_high is not None and cloud_high[0] == today
+                else None
+            )
             cloud_payload = cloud_data.get(serial, {})
             value = local
             if value is None:
@@ -273,8 +279,8 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             if local is not None or (held is not None and held[0] == today):
                 # If an undated live cloud value was already shown today,
                 # a lower QED must not look like a second midnight reset.
-                if (floor := self._qed_cloud_high.get(serial)) and floor[0] == today:
-                    value = max(floor[1], value if value is not None else floor[1])
+                if cloud_floor is not None and (value is None or value < cloud_floor):
+                    value = cloud_floor
                 if value is not None and (
                     held is None or held[0] != today or value > held[1]
                 ):
@@ -290,24 +296,17 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 # A successful cloud refresh still deserves to publish when
                 # no local value was verified today. Do not treat it as QED.
                 value = _cloud_energy(cloud_payload)
-                floor = self._qed_cloud_high.get(serial)
-                if (
-                    value is None
-                    or floor is None
-                    or floor[0] != today
-                    or value >= floor[1]
-                ):
+                if value is None or cloud_floor is None or value >= cloud_floor:
                     if value is not None:
                         self._qed_cloud_high[serial] = (today, value)
                     continue
-                value = floor[1]
+                value = cloud_floor
             elif value is not None:
-                floor = self._qed_cloud_high.get(serial)
-                if floor is not None and floor[0] == today:
-                    value = max(value, floor[1])
+                if cloud_floor is not None:
+                    value = max(value, cloud_floor)
                 self._qed_cloud_high[serial] = (today, value)
-            elif (floor := self._qed_cloud_high.get(serial)) and floor[0] == today:
-                value = floor[1]
+            else:
+                value = cloud_floor
 
             for point in daily_points:
                 point.update(val=value, unit="kWh")
