@@ -113,6 +113,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was invited back half a second later whatever the session did. The redirect
   now waits as long as the session would.
 
+- **A control reads unknown beside a platform answering with its own option
+  in another case** (#99, thanks to @albertdb for the suggestion as well as
+  the download). Devcode 2428's Battery Type offers `12338: USER` and the
+  platform answers "User", which matched no key and no label, so the value
+  was recorded as unmatched and the entity showed nothing while the
+  inverter's `PBT` said 2 - which is USER. A reported value is now compared
+  with case and surrounding space ignored, after the comparisons as given and
+  as numbers, and only where exactly one option answers to it: a list that
+  spells two options the same but for their case still resolves to nothing
+  rather than to whichever came first. The key is returned in the vendor's
+  own spelling, because that is what a write has to send. This can only turn
+  a control that read unknown into one that reads, since a value any option
+  already matched never reaches the comparison.
+
 - **A local-control pairing a diagnostics download could see is now reported**
   rather than left to be read out of the file by hand. The pairing report
   named a candidate for a setpoint whose figure agreed, but treated every
