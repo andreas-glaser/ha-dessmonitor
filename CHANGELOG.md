@@ -281,6 +281,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which is which, and the release-candidate guide names HACS's current
   "Install another version" label alongside the older "Redownload" (#98).
 
+- The hybrid daily PV energy arbitration reads the day's cloud high-water
+  mark once per device instead of in each of its four branches (#104, by
+  @gander88). The same-day floor still keeps a lower first `QED` reading from
+  looking like a counter reset, and a retained previous-day value is still
+  withheld; no published figure changes, and the midnight test now covers a
+  valid cloud reading of 0 kWh being held once the source falls back to the
+  cached snapshot.
+
 - **A setting the inverter reports locally is published from its own
   read-back** rather than from the cloud snapshot, where local control is on
   (#93, thanks to @DennisAppelman for the measurement and for #87 and #88
