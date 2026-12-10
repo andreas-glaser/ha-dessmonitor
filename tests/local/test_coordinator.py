@@ -874,3 +874,9 @@ async def test_a_session_cancelled_while_it_waits_still_counts(
     # And one reading still clears the run, cancellation or not.
     coordinator._note_inverter_answered()
     assert coordinator._session_restart_delay() == 0.0
+
+    # A run nothing clears is bounded by the cap and not by the arithmetic:
+    # 2.0 ** 1024 raises rather than returning a figure the cap can clamp, and
+    # a collector nothing else gives up on flaps for days.
+    coordinator._failed_sessions = 100_000
+    assert coordinator._session_restart_delay() == 60.0

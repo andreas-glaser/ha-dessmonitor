@@ -111,7 +111,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the wrong side of the loop: a collector reconnects because it was asked to,
   and the redirect went back out the moment a session died, so the collector
   was invited back half a second later whatever the session did. The redirect
-  now waits as long as the session would.
+  now waits as long as the session would. The run that sets the delay is also
+  bounded now: a collector nothing else gives up on flaps for days, and the
+  doubling raised `OverflowError` past its thousandth empty session rather
+  than returning a figure the one-minute cap could clamp, so the session
+  would have begun failing on arithmetic instead of opening.
 
 - **A control reads unknown beside a platform answering with its own option
   in another case** (#99, thanks to @albertdb for the suggestion as well as

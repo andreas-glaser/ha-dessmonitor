@@ -82,6 +82,9 @@ _MAX_SETTINGS_READ_FAILURES = 3
 # clear that counter and start the flap again at full speed.
 _FAILED_SESSIONS_BEFORE_SLOWING = 3
 _MAX_SESSION_RESTART_DELAY = 60.0
+# Enough doublings to pass _MAX_SESSION_RESTART_DELAY several times over, and
+# far short of the exponent that overflows a float.
+_MAX_RESTART_DELAY_DOUBLINGS = 16
 
 
 class InverterSilent(Exception):
@@ -440,7 +443,13 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         if self._failed_sessions < _FAILED_SESSIONS_BEFORE_SLOWING:
             return 0.0
         over = self._failed_sessions - _FAILED_SESSIONS_BEFORE_SLOWING
-        return min(2.0**over, _MAX_SESSION_RESTART_DELAY)
+        # The exponent is bounded because the run is not. A collector nothing
+        # else will give up on flaps for days, and ``2.0 ** 1024`` raises
+        # OverflowError rather than returning something the cap could clamp:
+        # the session would then fail on arithmetic instead of opening.
+        return min(
+            2.0 ** min(over, _MAX_RESTART_DELAY_DOUBLINGS), _MAX_SESSION_RESTART_DELAY
+        )
 
     async def _run_session(self, identity: CollectorIdentity) -> None:
         """Discover a supported read-only driver and poll until disconnected.
