@@ -128,6 +128,12 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         # keeps claiming is asked again on a growing delay rather than once a
         # second (#98).
         self._failed_sessions = 0
+        # Whether the session now running has produced one local reading.
+        # _run_session counts a session that produced none, and the collector
+        # in #98 dropped every one of them while it was still waiting out its
+        # own delay, so the ConnectionError that used to do the counting never
+        # arrived and the delay stayed at one second for 173 restarts.
+        self._session_read_something = False
         # The discovery evidence from the last probe, and from the last one
         # that failed. ``ProbeDiagnostics.as_dict()`` used to reach the debug
         # log and nothing else, which is the difference between a local-mode
@@ -398,12 +404,18 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         )
 
     async def _async_collector_disconnected(self) -> None:
-        """Mark data unavailable and resume targeted callback requests."""
+        """Mark data unavailable and resume targeted callback requests.
+
+        The redirect waits as long as the session would. Inviting the
+        collector back half a second after it dropped us is what sets the pace
+        of a flap: #98's log has 195 connections in two minutes, each one a
+        redirect sent the moment the last session died (#98).
+        """
         current = asyncio.current_task()
         if self._session_task is not current:
             await self._cancel_session()
         self.async_set_update_error(UpdateFailed("Local collector disconnected"))
-        await self._announcer.start()
+        await self._announcer.start(delay=self._session_restart_delay())
 
     async def _cancel_session(self) -> None:
         """Cancel and await the active discovery/poll task."""
@@ -431,7 +443,16 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         return min(2.0**over, _MAX_SESSION_RESTART_DELAY)
 
     async def _run_session(self, identity: CollectorIdentity) -> None:
-        """Discover a supported read-only driver and poll until disconnected."""
+        """Discover a supported read-only driver and poll until disconnected.
+
+        A session that reads nothing counts towards the restart delay however
+        it ends, cancellation included. Counting only the ConnectionError left
+        the delay unable to grow in the one case it exists for: the collector
+        drops us while the session is still waiting out its delay, which
+        cancels it from the disconnect callback before it has raised anything
+        of its own (#98).
+        """
+        self._session_read_something = False
         try:
             delay = self._session_restart_delay()
             if delay:
@@ -452,12 +473,14 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
             # one at debug costs nothing - the restart is the only outcome a
             # ConnectionError has here.
             _LOGGER.debug("Restarting the local collector session: %s", err)
-            self._failed_sessions += 1
             await self._server.disconnect()
         except Exception as err:  # pylint: disable=broad-except
             _LOGGER.error("Local inverter session failed: %s", err)
             self.async_set_update_error(UpdateFailed(str(err)))
             await self._server.disconnect()
+        finally:
+            if not self._session_read_something:
+                self._failed_sessions += 1
 
     async def _serve_collector(self, identity: CollectorIdentity) -> None:
         """Discover once, then poll, retrying while the collector answers.
@@ -519,6 +542,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         # This session has produced a reading, so it is not one of the empty
         # ones the restart delay counts (#98).
         self._failed_sessions = 0
+        self._session_read_something = True
         if self._silence_started is None:
             return
         _LOGGER.info(

@@ -101,6 +101,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changes nothing about the cause - only one local client can own a collector
   at a time - and nothing for a collector that holds its session.
 
+  Two things about that delay were wrong in `3.2.0-rc.3`, and the same
+  reporter's log on it is what said so. It never grew past its first second:
+  the collector drops the session while it is still waiting out its own
+  delay, which cancels it from the disconnect callback, and only the
+  `ConnectionError` that no longer arrived did the counting - 173 restarts,
+  every one of them announcing a one-second wait after "3 in a row". A
+  session that reads nothing now counts however it ends. And the delay was on
+  the wrong side of the loop: a collector reconnects because it was asked to,
+  and the redirect went back out the moment a session died, so the collector
+  was invited back half a second later whatever the session did. The redirect
+  now waits as long as the session would.
+
 - **A local-control pairing a diagnostics download could see is now reported**
   rather than left to be read out of the file by hand. The pairing report
   named a candidate for a setpoint whose figure agreed, but treated every
@@ -245,6 +257,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry whose options are not re-saved.
 
 ### Changed
+- **A bug report about local mode now asks for the download that carries it.**
+  The local transports, their session timings and the local control write
+  history are in the download on the *integration entry*; the one on the
+  inverter's device page carries that device's readings, controls and devcode
+  support and nothing about the link. Every reply in #98 asked for the
+  session block and every file attached was the device one, which is the
+  form's fault and not the reporter's. The bug report form and the README say
+  which is which, and the release-candidate guide names HACS's current
+  "Install another version" label alongside the older "Redownload" (#98).
+
 - **A setting the inverter reports locally is published from its own
   read-back** rather than from the cloud snapshot, where local control is on
   (#93, thanks to @DennisAppelman for the measurement and for #87 and #88

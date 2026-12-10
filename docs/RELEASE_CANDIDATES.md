@@ -106,10 +106,12 @@ releases and names `ha-dessmonitor.zip` as the installable asset.
    HACS, not the one on the integration entry under Settings > Devices &
    services, which offers reconfiguration instead and has cost a tester an
    afternoon (#98).
-5. Select **Redownload** from the same menu. Use **Download** for a first
-   installation.
+5. Select **Redownload** from the same menu. Newer HACS versions label this
+   **Install another version** and list the releases directly; older ones use
+   **Download** for a first installation.
 6. Expand **Need a different version?** - some HACS versions label this
-   **Show beta versions** - select `vX.Y.Z-rc.N`, and download it.
+   **Show beta versions** - select `vX.Y.Z-rc.N`, and download it. Where the
+   menu offered **Install another version**, the list is already on screen.
 7. Restart Home Assistant and test the release notes.
 
 The tester may turn the Pre-release switch off after installation to stop
