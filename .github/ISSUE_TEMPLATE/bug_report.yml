@@ -61,5 +61,15 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics
+      description: >-
+        There are two downloads and they answer different questions. The one on
+        the inverter's **device page** carries that device's readings, controls
+        and devcode support. The one on the **integration entry** - the
+        three-dot menu on the DessMonitor card under Settings > Devices &
+        services - carries the entry as a whole: the local transports, their
+        session timings and the local control write history. For anything about
+        local mode, the local link or a control that will not hold, attach that
+        second one.
       options:
         - label: I can attach a diagnostics download (inverter device page > Download diagnostics), reviewed for serial numbers first.
+        - label: For a local-mode or control problem, I can attach the integration entry's download as well.

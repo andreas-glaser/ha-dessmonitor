@@ -818,3 +818,59 @@ async def test_one_local_reading_clears_the_restart_delay(
 
     assert coordinator._failed_sessions == 0
     assert coordinator._session_restart_delay() == 0.0
+
+
+async def test_a_session_cancelled_while_it_waits_still_counts(
+    hass: HomeAssistant,
+) -> None:
+    """The delay has to grow in the case it exists for.
+
+    #98's collector dropped every session while it was still waiting out its
+    own delay, and the disconnect callback cancels the session task. The
+    ConnectionError that used to do the counting therefore never arrived: that
+    log carries 173 restarts, every one of them announcing a one-second wait
+    after "3 in a row", while the server's own counter climbed past 190.
+    """
+    coordinator = DessMonitorLocalCoordinator(
+        hass,
+        {
+            CONF_LOCAL_LISTEN_IP: "127.0.0.1",
+            CONF_LOCAL_COLLECTOR_IP: "127.0.0.1",
+            CONF_LOCAL_TCP_PORT: 0,
+            CONF_LOCAL_UDP_PORT: 9,
+            CONF_LOCAL_DEVICE_CODE: 0,
+            CONF_LOCAL_DEVICE_ADDRESS: 0,
+            CONF_LOCAL_POLL_INTERVAL: 5,
+        },
+    )
+    identity = CollectorIdentity(
+        product_number="PN", peer_ip="127.0.0.1", reported_device_code=0
+    )
+    waited: list[float] = []
+
+    async def _dropped_while_waiting(delay: float) -> None:
+        waited.append(delay)
+        raise asyncio.CancelledError
+
+    with (
+        patch.object(
+            coordinator,
+            "_serve_collector",
+            AsyncMock(side_effect=asyncio.CancelledError),
+        ),
+        patch.object(coordinator._server, "disconnect", AsyncMock()),
+        patch(
+            "custom_components.dessmonitor.local.coordinator.asyncio.sleep",
+            _dropped_while_waiting,
+        ),
+    ):
+        for _ in range(8):
+            with pytest.raises(asyncio.CancelledError):
+                await coordinator._run_session(identity)
+
+    assert waited == [1.0, 2.0, 4.0, 8.0, 16.0]
+    assert coordinator._failed_sessions == 8
+
+    # And one reading still clears the run, cancellation or not.
+    coordinator._note_inverter_answered()
+    assert coordinator._session_restart_delay() == 0.0
