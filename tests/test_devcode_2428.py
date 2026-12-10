@@ -21,11 +21,18 @@ import json
 from pathlib import Path
 from typing import Any
 
+from unittest.mock import AsyncMock, MagicMock
+
+from custom_components.dessmonitor.control_values import (
+    option_key_for,
+    setting_value,
+)
 from custom_components.dessmonitor.device_support.device_registry import (
     is_devcode_supported,
     local_control_options,
     local_control_setting,
 )
+from custom_components.dessmonitor.select import _async_build_select_entities
 
 DEVCODE = 2428
 
@@ -197,3 +204,72 @@ def test_no_other_devcode_inherits_these_declarations() -> None:
     """Each profile is a standalone contract (#69)."""
     assert local_control_setting(2449, "bse_output_source_priority") is None
     assert local_control_setting(684, "grd_output_frequency") is None
+
+
+def test_the_battery_type_the_platform_reports_resolves_to_its_option() -> None:
+    """One word, two spellings, and a select that read unknown beside it (#99).
+
+    The download has ``bat_battery_type`` offering 12336: AGM, 12337: FLD and
+    12338: USER, and the platform answering "User" - its own option in another
+    case. That matched no key and no label, so the value was recorded as
+    unmatched and the entity showed nothing while the inverter's ``PBT`` said
+    2, which is USER. The key is what a write has to send, so the key is what
+    comes back.
+    """
+    field = _cloud_controls()["bat_battery_type"]
+    # "12338: USER" is how a download spells one option.
+    options = dict(option.split(": ", 1) for option in field["options"])
+
+    assert option_key_for(options, "User") == "12338"
+    assert option_key_for(options, "  user  ") == "12338"
+    assert setting_value({"type": "options", "options": options}, "User") == "12338"
+
+    # The inverter's own read-back agrees, which is why this was only ever a
+    # display defect and never a wrong setting.
+    assert _pairing("battery_type")["reported"] == "2"
+
+
+def test_a_word_two_options_spell_alike_resolves_to_nothing() -> None:
+    """Returning the first of them would be a guess, and a writable one."""
+    assert option_key_for({"0": "User", "1": "USER"}, "user") is None
+    assert option_key_for({"0": "AGM", "1": "FLD", "2": "USER"}, "Gel") is None
+
+
+async def test_the_battery_type_select_shows_the_option_it_resolved_to() -> None:
+    """The symptom rather than the mechanism: the entity showed nothing (#99)."""
+    control = {
+        "type": "options",
+        "id": "bat_battery_type",
+        "options": {"12336": "AGM", "12337": "FLD", "12338": "USER"},
+    }
+    coordinator = MagicMock()
+    coordinator.last_update_success = True
+    coordinator.cloud_revision = 1
+    coordinator.data = {
+        "TEST-SN": {
+            "collector": {"pn": "TEST-PN"},
+            "device": {"devcode": DEVCODE, "devaddr": 1},
+            "data": [{"title": "Battery Type", "val": "User", "unit": ""}],
+        }
+    }
+    stored = {"bat_battery_type": setting_value(control, "User")}
+    coordinator.async_get_controls_with_values = AsyncMock(
+        return_value=({"Battery Type": control}, stored)
+    )
+    coordinator.ctrl_value_cache = {"TEST-SN": dict(stored)}
+
+    (entity,) = await _async_build_select_entities(coordinator, set())
+
+    assert entity.options == ["AGM", "FLD", "USER"]
+    assert entity.current_option == "USER"
+    assert entity.extra_state_attributes["value_status"] == "last_known"
+
+    # And again from the reading alone, which is the other way the value
+    # arrives: nothing is cached until something resolves.
+    coordinator.ctrl_value_cache = {"TEST-SN": {}}
+    (entity,) = await _async_build_select_entities(coordinator, set())
+    entity.hass = MagicMock()
+    entity.async_write_ha_state = MagicMock()
+    entity._handle_coordinator_update()
+
+    assert entity.current_option == "USER"

@@ -118,19 +118,36 @@ def option_key_for(options: dict[str, Any], value: str) -> str | None:
     read unknown and the field stayed on the list of values to read again on
     every cloud revision - each read a live request to the inverter.
 
-    Keys and labels are compared as given first and only then as numbers, and
-    the key is returned in the vendor's own spelling because that is what a
+    Keys and labels are compared as given first, then as numbers, and last
+    with case and surrounding space ignored: devcode 2428 answers "User" for a
+    Battery Type whose own third option is spelled "USER", and the entity read
+    unknown beside a control holding the right setting (#99). A word is only
+    accepted when exactly one option answers to it, so a list that spells two
+    options the same but for their case still resolves to nothing rather than
+    to whichever came first.
+
+    The key is returned in the vendor's own spelling, because that is what a
     write has to send.
     """
     for key, label in options.items():
         if value == str(key) or value == str(label):
             return str(key)
     number = _as_number(value)
-    if number is None:
+    if number is not None:
+        for key, label in options.items():
+            if _as_number(key) == number or _as_number(label) == number:
+                return str(key)
         return None
-    for key, label in options.items():
-        if _as_number(key) == number or _as_number(label) == number:
-            return str(key)
+    folded = value.strip().casefold()
+    if not folded:
+        return None
+    matched = {
+        str(key)
+        for key, label in options.items()
+        if folded in (str(key).strip().casefold(), str(label).strip().casefold())
+    }
+    if len(matched) == 1:
+        return matched.pop()
     return None
 
 
