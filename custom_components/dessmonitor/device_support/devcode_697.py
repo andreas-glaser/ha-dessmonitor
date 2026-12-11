@@ -20,19 +20,42 @@ vendor's own names rather than being mapped onto the PV or AC charging keys -
 the reporter's unit was off-grid when the download was taken, which says
 nothing about the field.
 
-One observation since suggests they may be PV-only. On 2026-11-14 the
-reporter's generator ran on the AC input from 20:26 to 20:36: work state
-Grid-Tie, Grid Voltage 225-232 V, PGrid -1408 to -1802 W and Batt Current
--17/-18 A, so the battery was charging from the generator - and Charger
-Current and Charger Power stayed at 0.0 A and 0 W throughout (#103). PV-only
-names would then be the correct ones.
+Two windows on the reporter's unit now say they are PV-only (#103).
 
-That is one window on one unit, and renaming these moves an entity on every
-installation running this devcode, so it is not done on this much. What would
-settle it is the same window seen twice: a second AC-charging period on this
-unit, or any AC-charging period on another 697, with the figures beside each
-other. A firmware that simply does not fill these two fields while charging
-from AC looks identical from outside.
+On 2026-11-14 the generator ran on the AC input from 20:26 to 20:36: work
+state Grid-Tie, Grid Voltage 225-232 V, PGrid -1408 to -1802 W and Batt
+Current -17/-18 A, so the battery was charging from the generator at night -
+and Charger Current and Charger Power stayed at 0.0 A and 0 W throughout.
+
+On 2026-12-07, in daylight, the generator carried the load instead:
+
+    time   state     PGrid  PLoad  PInverter  Batt A  Charger A  Charger W
+    10:54  OffGrid      0    830    828        -12      30.7      1572
+    10:59  Grid-Tie  -813    814      0        -30      29.7      1543
+    11:04  Grid-Tie  -820    819      0        -30      30.0      1563
+    11:09  Grid-Tie  -798    794      0        -26      26.7      1380
+    11:14  Grid-Tie  -836    838      0         -5       5.5       283
+    11:18  OffGrid      0    809    806        -13      30.9      1592
+
+PGrid is about -PLoad with the inverter in bypass, and the battery charged
+from the array: charger current tracks the battery's own current while the
+inverter is not drawing on the same bus, and runs continuously across both
+boundaries into the OffGrid samples either side.
+
+Between them those two rule out the reading that was keeping the vendor's
+names: this firmware does fill the two fields while in Grid-Tie, so their
+staying at zero on 2026-11-14 was about the *source* and not about the work
+state. What is not separable from outside is a PV-only measurement from a
+total-charge measurement this firmware leaves unfilled while charging from
+AC, and both make PV-only the more useful label.
+
+They are not renamed here, and the reason is no longer the evidence. The
+``Charger Current`` and ``Charger Power`` keys are shared - devcode 2500
+sends both titles too, with no such measurement behind it - and the
+integration has no way to name a reading for one devcode without mapping it
+to a different key, which changes the entity's unique id on every
+installation already running this one. That mechanism is #106; a night
+generator run on this unit is the last window worth having.
 
 ``Batt Current`` is signed on this devcode, negative while charging. It
 reaches its sensor as the vendor sends it and no transformation touches it.

@@ -194,7 +194,7 @@ The trigger fires when the reading crosses the threshold. Adjust the threshold t
 | Settings are missing | Confirm you use cloud or hybrid mode, allow background discovery to finish, and check the logs. Controls depend on what the device exposes. |
 | Diagnostic sensors are missing | Check disabled entities on the device page; see [Available sensors](#available-sensors). |
 | One inverter's readings look stale while others update | A device the cloud API failed to answer for keeps its last readings and reports `Data Source` `Cached Cloud`; its `Timestamp` shows when the cloud last answered. A device the API stops listing is removed instead. |
-| Reporting a problem | Open the inverter's device page under **Settings > Devices & Services > DessMonitor** and select **Download diagnostics**. Review the file for serial numbers and other personal details before attaching it to an issue. |
+| Reporting a problem | Open the inverter's device page under **Settings > Devices & Services > DessMonitor** and select **Download diagnostics**. For anything about local mode, the local link, or a control that will not hold, take the download on the **integration entry** instead - it carries the local transports, their session timings and the write history, which the device download does not. Review either file for serial numbers and other personal details before attaching it to an issue. |
 
 ### Debug Logging
 
