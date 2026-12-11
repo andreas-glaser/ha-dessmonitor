@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 from binascii import crc_hqx
 from datetime import datetime, timezone
 
@@ -48,6 +49,44 @@ def test_transport_rejects_out_of_bounds_length(total_length: int) -> None:
     """Builders cannot create underflowing or resource-exhausting frames."""
     with pytest.raises(ProtocolError):
         encode_header(1, 1, total_length, 1, 1)
+
+
+@pytest.mark.parametrize("wire_length", [0, 1])
+def test_transport_reads_a_payload_only_length_as_a_bare_header(
+    wire_length: int,
+) -> None:
+    """A length field that omits the address pair still frames one header.
+
+    The collector in #98 answers a forward request with eight header bytes
+    and a length field of 0, which read as a six-byte frame is shorter than
+    its own header and used to end the session. The drivers already treat an
+    empty inverter reply as an ordinary outcome.
+    """
+    frame = struct.pack(">HHHBB", 7, 0x0994, wire_length, 1, FC_FORWARD_TO_DEVICE)
+
+    header = decode_header(frame)
+
+    assert header.length_field_counts_payload_only is True
+    assert header.payload_length == 0
+    assert header.total_length == HEADER_SIZE
+    assert parse_transport_frame(frame) == (header, b"")
+
+
+def test_transport_still_rejects_an_oversized_length() -> None:
+    """A length a collector could exhaust memory with is refused."""
+    frame = struct.pack(">HHHBB", 7, 0x0994, MAX_FRAME_SIZE, 1, FC_FORWARD_TO_DEVICE)
+    with pytest.raises(ProtocolError, match="outside the allowed range"):
+        decode_header(frame)
+
+
+def test_a_full_length_field_still_frames_its_payload() -> None:
+    """The ordinary convention is unchanged: the pair is counted."""
+    header = decode_header(
+        struct.pack(">HHHBB", 7, 0x0994, 2, 1, FC_FORWARD_TO_DEVICE)
+    )
+
+    assert header.length_field_counts_payload_only is False
+    assert header.payload_length == 0
 
 
 def test_transport_rejects_declared_length_mismatch() -> None:

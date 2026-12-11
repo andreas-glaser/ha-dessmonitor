@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 HEADER_SIZE = 8
 WIRE_LENGTH_OFFSET = 6
 MAX_FRAME_SIZE = 4096
+# The address and function-code pair the length field is meant to include.
+MIN_WIRE_LENGTH = HEADER_SIZE - WIRE_LENGTH_OFFSET
 
 FC_HEARTBEAT = 1
 FC_FORWARD_TO_DEVICE = 4
@@ -51,13 +53,27 @@ class EybondHeader:
 
     @property
     def total_length(self) -> int:
-        """Return the complete transport frame length."""
-        return self.wire_length + WIRE_LENGTH_OFFSET
+        """Return the complete transport frame length.
+
+        A length field below MIN_WIRE_LENGTH counts the inverter payload
+        alone instead of including the address and function-code pair, which
+        some collector firmware does: on a reply the inverter gave nothing
+        for, it reports 0 where others report 2, and both put the same eight
+        header bytes on the wire and nothing after them. Reading that as a
+        six-byte frame makes it shorter than its own header, so the only
+        self-consistent reading is the header by itself (#98).
+        """
+        return max(self.wire_length, MIN_WIRE_LENGTH) + WIRE_LENGTH_OFFSET
 
     @property
     def payload_length(self) -> int:
         """Return the number of bytes after the transport header."""
         return self.total_length - HEADER_SIZE
+
+    @property
+    def length_field_counts_payload_only(self) -> bool:
+        """Return whether the length field omitted the address pair."""
+        return self.wire_length < MIN_WIRE_LENGTH
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +143,7 @@ def decode_header(data: bytes) -> EybondHeader:
         device_address,
         function_code,
     )
-    if not HEADER_SIZE <= header.total_length <= MAX_FRAME_SIZE:
+    if header.total_length > MAX_FRAME_SIZE:
         raise ProtocolError(
             f"transport frame length {header.total_length} is outside the allowed range"
         )

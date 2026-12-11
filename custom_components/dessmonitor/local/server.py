@@ -191,6 +191,10 @@ class CollectorConnection:
     # Set once this collector has answered a query we had already given up on,
     # which proves its own reply budget outlasts our request timeout.
     answers_late: bool = False
+    # Set once this collector has sent a header whose length field counts the
+    # inverter payload alone. It names the firmware convention behind an empty
+    # reply, which used to end the session (#98).
+    length_field_counts_payload_only: bool = False
 
 
 class CollectorServer:
@@ -277,6 +281,9 @@ class CollectorServer:
                 "session_seconds": round(now - connection.started),
                 "seconds_since_heartbeat": round(now - connection.last_heartbeat),
                 "answers_late": connection.answers_late,
+                "length_field_counts_payload_only": (
+                    connection.length_field_counts_payload_only
+                ),
                 "requests_in_flight": len(connection.pending),
                 "identified": connection.ready_notified,
             }
@@ -593,6 +600,18 @@ class CollectorServer:
         while True:
             header_bytes = await connection.reader.readexactly(HEADER_SIZE)
             header = decode_header(header_bytes)
+            if (
+                header.length_field_counts_payload_only
+                and not connection.length_field_counts_payload_only
+            ):
+                connection.length_field_counts_payload_only = True
+                _LOGGER.debug(
+                    "Local collector [%s] reports a transport length of %d, "
+                    "which counts the inverter payload alone; reading this "
+                    "reply as the header by itself",
+                    connection.connection_id,
+                    header.wire_length,
+                )
             payload = await connection.reader.readexactly(header.payload_length)
             if header.function_code == FC_HEARTBEAT:
                 await self._handle_heartbeat(connection, header, payload)
