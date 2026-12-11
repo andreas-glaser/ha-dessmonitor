@@ -117,6 +117,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than returning a figure the one-minute cap could clamp, so the session
   would have begun failing on arithmetic instead of opening.
 
+- **A collector that frames an empty inverter reply with a length of zero no
+  longer loses its session** (#98, thanks to @TBRoach, whose fourth log is
+  the one that could show this). The transport header's length field is meant
+  to count the address and function-code pair along with the payload, so an
+  empty reply reports 2. This collector's firmware - WFBLE.DTU.Bar 8.50.18.3 -
+  counts the payload alone and reports 0, and read our way that declares a
+  six-byte frame: shorter than the eight-byte header already in hand. It was
+  refused, and refusing it closed the connection, which ended discovery on
+  its very first query.
+
+  Both conventions put the same eight bytes on the wire and nothing after
+  them, so the only self-consistent reading of a length below the pair is the
+  header by itself, and that is how it is now read: an empty inverter reply,
+  which every driver already treats as an ordinary outcome and moves past.
+  Discovery therefore gets to try its remaining queries and the other two
+  protocols instead of dying on the first one. A session says so under
+  `local.transports[].session.length_field_counts_payload_only` in the
+  download on the integration entry.
+
+  This could only ever have been seen on a collector that holds a session:
+  while that one was flapping, the same rejection was two lines in 83 and
+  read as a frame truncated by a teardown. With the restart delay above
+  giving it room, it became five sessions out of five, each one ending 2.1
+  seconds after the only query it was asked. An oversized length is still
+  refused, which is the bound that matters - nothing can be made to allocate
+  on our side. No installation that reads telemetry today sent a frame this
+  changes the handling of: these were fatal.
+
 - **A control reads unknown beside a platform answering with its own option
   in another case** (#99, thanks to @albertdb for the suggestion as well as
   the download). Devcode 2428's Battery Type offers `12338: USER` and the

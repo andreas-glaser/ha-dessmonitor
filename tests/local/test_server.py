@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
+import struct
 
 import pytest
 
@@ -657,3 +658,50 @@ def test_a_run_of_immediate_hangups_names_its_one_known_cause(caplog) -> None:
     with caplog.at_level(logging.DEBUG, logger=logger):
         server._report_collector_hangup(430.0)
     assert server._immediate_disconnects == 0
+
+
+async def test_a_payload_only_length_field_keeps_the_session(caplog) -> None:
+    """An empty reply framed the other way is an outcome, not a disconnect.
+
+    The collector in #98 answers a forward request with eight header bytes
+    and a length field of 0. That used to be refused as a frame shorter than
+    its own header, which ended the session and stopped discovery on its
+    first query; an empty inverter reply is something every driver handles.
+    """
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+
+        for _ in range(2):
+            request = asyncio.create_task(
+                server.send_command(b"read-only", device_code=2452, device_address=1)
+            )
+            header, _payload = await _read_frame(reader)
+            writer.write(
+                struct.pack(
+                    ">HHHBB",
+                    header.transaction_id,
+                    header.device_code,
+                    0,
+                    header.device_address,
+                    FC_FORWARD_TO_DEVICE,
+                )
+            )
+            await writer.drain()
+
+            assert await request == b""
+
+        assert server.connected is True
+        assert server.session_facts["length_field_counts_payload_only"] is True
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
