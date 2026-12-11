@@ -54,8 +54,8 @@ They are not renamed here, and the reason is no longer the evidence. The
 sends both titles too, with no such measurement behind it - and the
 integration has no way to name a reading for one devcode without mapping it
 to a different key, which changes the entity's unique id on every
-installation already running this one. That mechanism is tracked separately;
-a night generator run on this unit is the last window worth having.
+installation already running this one. That mechanism is #106; a night
+generator run on this unit is the last window worth having.
 
 ``Batt Current`` is signed on this devcode, negative while charging. It
 reaches its sensor as the vendor sends it and no transformation touches it.
