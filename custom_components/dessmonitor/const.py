@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 DOMAIN: Final = "dessmonitor"
-VERSION: Final = "3.2.0-rc.3"
+VERSION: Final = "3.2.0-rc.4"
 
 CONF_USERNAME: Final = "username"
 CONF_PASSWORD: Final = "password"

@@ -7,6 +7,84 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0-rc.4] - 2026-12-11
+
+Fourth candidate for 3.2.0, carrying everything in rc.1 to rc.3 plus the
+changes below.
+See the [HACS prerelease installation steps](https://github.com/andreas-glaser/ha-dessmonitor/blob/v3.2.0-rc.4/docs/RELEASE_CANDIDATES.md#install-the-rc-manually-in-hacs).
+
+**Why this candidate exists.** The restart delay rc.3 shipped for a flapping
+collector did not work, and fixing it uncovered the fault underneath: on the
+hardware in #98 the collector was answering every query and this integration
+was refusing the answer and hanging up. Both are below, and the second one
+could not have been found without the first.
+
+### Fixed
+- **The delay a flapping collector pays now actually grows, and the redirect
+  waits with it** (#98, thanks to @TBRoach, whose log on rc.3 is what said
+  so). Two things were wrong. It never grew past its first second: the
+  collector drops the session while it is still waiting out its own delay,
+  which cancels it from the disconnect callback, and only the
+  `ConnectionError` that no longer arrived did the counting - 173 restarts,
+  every one of them announcing a one-second wait after "3 in a row". A
+  session that reads nothing now counts however it ends. And the delay was on
+  the wrong side of the loop: a collector reconnects because it was asked to,
+  and the redirect went back out the moment a session died, so the collector
+  was invited back half a second later whatever the session had decided. The
+  redirect now waits as long as the session would.
+
+  The run that sets the delay is also bounded: a collector nothing else gives
+  up on flaps for days, and the doubling raised `OverflowError` past its
+  thousandth empty session rather than returning a figure the one-minute cap
+  could clamp, so the session would have begun failing on arithmetic instead
+  of opening.
+
+- **A collector that frames an empty inverter reply with a length of zero no
+  longer loses its session** (#98, thanks to @TBRoach, whose fourth log is
+  the one that could show this). The transport header's length field is meant
+  to count the address and function-code pair along with the payload, so an
+  empty reply reports 2. This collector's firmware - WFBLE.DTU.Bar 8.50.18.3 -
+  counts the payload alone and reports 0, and read our way that declares a
+  six-byte frame: shorter than the eight-byte header already in hand. It was
+  refused, and refusing it closed the connection, which ended discovery on
+  its very first query.
+
+  Both conventions put the same eight bytes on the wire and nothing after
+  them, so the only self-consistent reading of a length below the pair is the
+  header by itself, and that is how it is now read: an empty inverter reply,
+  which every driver already treats as an ordinary outcome and moves past.
+  Discovery therefore gets to try its remaining queries and the other two
+  protocols instead of dying on the first one. A session says so under
+  `local.transports[].session.length_field_counts_payload_only` in the
+  download on the integration entry.
+
+  This could only ever have been seen on a collector that holds a session:
+  while that one was flapping, the same rejection was two lines in 83 and
+  read as a frame truncated by a teardown. With the restart delay above
+  giving it room, it became five sessions out of five, each one ending 2.1
+  seconds after the only query it was asked. An oversized length is still
+  refused, which is the bound that matters - nothing can be made to allocate
+  on our side. No installation that reads telemetry today sent a frame this
+  changes the handling of: these were fatal.
+
+- **A control reads unknown beside a platform answering with its own option
+  in another case** (#99, thanks to @albertdb for the suggestion as well as
+  the download). Devcode 2428's Battery Type offers `12338: USER` and the
+  platform answers "User", which matched no key and no label, so the value
+  was recorded as unmatched and the entity showed nothing while the
+  inverter's `PBT` said 2 - which is USER. A reported value is now compared
+  with case and surrounding space ignored, after the comparisons as given and
+  as numbers, and only where exactly one option answers to it: a list that
+  spells two options the same but for their case still resolves to nothing
+  rather than to whichever came first. The key is returned in the vendor's
+  own spelling, because that is what a write has to send. This can only turn
+  a control that read unknown into one that reads, since a value any option
+  already matched never reaches the comparison.
+
+### Changed
+- The hybrid coordinator's floor for the locally read daily PV energy is a
+  smaller piece of code for the same behaviour (#104, by @gander88).
+
 ## [3.2.0-rc.3] - 2026-12-09
 
 Third candidate for 3.2.0, carrying everything in rc.1 and rc.2 plus the
@@ -161,64 +239,6 @@ without hardware.
   have cleared the count and started the flap again at full speed. This
   changes nothing about the cause - only one local client can own a collector
   at a time - and nothing for a collector that holds its session.
-
-  Two things about that delay were wrong in `3.2.0-rc.3`, and the same
-  reporter's log on it is what said so. It never grew past its first second:
-  the collector drops the session while it is still waiting out its own
-  delay, which cancels it from the disconnect callback, and only the
-  `ConnectionError` that no longer arrived did the counting - 173 restarts,
-  every one of them announcing a one-second wait after "3 in a row". A
-  session that reads nothing now counts however it ends. And the delay was on
-  the wrong side of the loop: a collector reconnects because it was asked to,
-  and the redirect went back out the moment a session died, so the collector
-  was invited back half a second later whatever the session did. The redirect
-  now waits as long as the session would. The run that sets the delay is also
-  bounded now: a collector nothing else gives up on flaps for days, and the
-  doubling raised `OverflowError` past its thousandth empty session rather
-  than returning a figure the one-minute cap could clamp, so the session
-  would have begun failing on arithmetic instead of opening.
-
-- **A collector that frames an empty inverter reply with a length of zero no
-  longer loses its session** (#98, thanks to @TBRoach, whose fourth log is
-  the one that could show this). The transport header's length field is meant
-  to count the address and function-code pair along with the payload, so an
-  empty reply reports 2. This collector's firmware - WFBLE.DTU.Bar 8.50.18.3 -
-  counts the payload alone and reports 0, and read our way that declares a
-  six-byte frame: shorter than the eight-byte header already in hand. It was
-  refused, and refusing it closed the connection, which ended discovery on
-  its very first query.
-
-  Both conventions put the same eight bytes on the wire and nothing after
-  them, so the only self-consistent reading of a length below the pair is the
-  header by itself, and that is how it is now read: an empty inverter reply,
-  which every driver already treats as an ordinary outcome and moves past.
-  Discovery therefore gets to try its remaining queries and the other two
-  protocols instead of dying on the first one. A session says so under
-  `local.transports[].session.length_field_counts_payload_only` in the
-  download on the integration entry.
-
-  This could only ever have been seen on a collector that holds a session:
-  while that one was flapping, the same rejection was two lines in 83 and
-  read as a frame truncated by a teardown. With the restart delay above
-  giving it room, it became five sessions out of five, each one ending 2.1
-  seconds after the only query it was asked. An oversized length is still
-  refused, which is the bound that matters - nothing can be made to allocate
-  on our side. No installation that reads telemetry today sent a frame this
-  changes the handling of: these were fatal.
-
-- **A control reads unknown beside a platform answering with its own option
-  in another case** (#99, thanks to @albertdb for the suggestion as well as
-  the download). Devcode 2428's Battery Type offers `12338: USER` and the
-  platform answers "User", which matched no key and no label, so the value
-  was recorded as unmatched and the entity showed nothing while the
-  inverter's `PBT` said 2 - which is USER. A reported value is now compared
-  with case and surrounding space ignored, after the comparisons as given and
-  as numbers, and only where exactly one option answers to it: a list that
-  spells two options the same but for their case still resolves to nothing
-  rather than to whichever came first. The key is returned in the vendor's
-  own spelling, because that is what a write has to send. This can only turn
-  a control that read unknown into one that reads, since a value any option
-  already matched never reaches the comparison.
 
 - **A local-control pairing a diagnostics download could see is now reported**
   rather than left to be read out of the file by hand. The pairing report
@@ -431,24 +451,6 @@ their own readings: both profiles are built from a committed download and
 neither touches another devcode.
 
 ### Changed
-- **A bug report about local mode now asks for the download that carries it.**
-  The local transports, their session timings and the local control write
-  history are in the download on the *integration entry*; the one on the
-  inverter's device page carries that device's readings, controls and devcode
-  support and nothing about the link. Every reply in #98 asked for the
-  session block and every file attached was the device one, which is the
-  form's fault and not the reporter's. The bug report form and the README say
-  which is which, and the release-candidate guide names HACS's current
-  "Install another version" label alongside the older "Redownload" (#98).
-
-- The hybrid daily PV energy arbitration reads the day's cloud high-water
-  mark once per device instead of in each of its four branches (#104, by
-  @gander88). The same-day floor still keeps a lower first `QED` reading from
-  looking like a counter reset, and a retained previous-day value is still
-  withheld; no published figure changes, and the midnight test now covers a
-  valid cloud reading of 0 kWh being held once the source falls back to the
-  cached snapshot.
-
 - **A setting the inverter reports locally is published from its own
   read-back** rather than from the cloud snapshot, where local control is on
   (#93, thanks to @DennisAppelman for the measurement and for #87 and #88
