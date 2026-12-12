@@ -37,7 +37,7 @@ OPTIONS = {
 }
 
 
-async def test_discovery_and_repeated_poll_use_verified_frames():
+async def test_discovery_and_repeated_poll_use_verified_frames(hass):
     async def send(request, code, address):
         if (code, address) == (258, 1) and request.hex(" ") in FRAMES:
             return FRAMES[request.hex(" ")]
@@ -53,6 +53,13 @@ async def test_discovery_and_repeated_poll_use_verified_frames():
             "Operating mode": "Battery",
             "Charge Mode": "Bulk charge",
             "Grid Status": "Line abnormal",
+            "Battery Status": "Battery connected",
+            "PV Status": "PV input normal",
+            "Load Connection Permission": "Load connect allowable",
+            "Battery Flow": "Battery charging",
+            "Line Flow": "No power flow",
+            "PV MPPT Flow": "PV MPPT working",
+            "Load Status": "Load connected",
             "Grid Voltage": 0.0,
             "Grid Frequency": None,
             "Battery Voltage": 53.37,
@@ -69,6 +76,31 @@ async def test_discovery_and_repeated_poll_use_verified_frames():
     assert all(
         c.args[0][1] == 3 and c.args[0][2] == 0x11 for c in recorder.await_args_list
     )
+
+    device.values = await driver.poll(send, device, cycle=2)
+    coordinator = MagicMock(
+        hass=hass,
+        _identity=MagicMock(product_number="TEST-PN", peer_ip="192.0.2.1"),
+        _device_code=258,
+        _devices={device.serial: device},
+        _polled_serials={device.serial},
+    )
+    coordinator.data = DessMonitorLocalCoordinator._coordinator_data(coordinator)
+    entities = {s.unique_id: s for s in _build_sensor_entities(coordinator, set())}
+    timestamp = coordinator.data[device.serial]["data"][-2]["val"]
+    for suffix, expected in {
+        "battery_status": "Battery connected",
+        "pv_status": "PV input normal",
+        "load_connection_permission": "Load connect allowable",
+        "battery_flow": "Battery charging",
+        "line_flow": "No power flow",
+        "pv_mppt_flow": "PV MPPT working",
+        "load_status": "Load connected",
+    }.items():
+        sensor = entities[f"{device.serial}_{suffix}"]
+        assert sensor.native_value == expected
+        assert sensor.extra_state_attributes["reading_source"] == "Local"
+        assert sensor.extra_state_attributes["last_updated"] == timestamp
 
 
 @pytest.mark.parametrize("words", [[0x51, 0x408], [0x50, 0x204]])
@@ -128,6 +160,51 @@ async def test_modes_version_gating_and_negative_battery(
     assert readings["Charge Mode"] is None
     assert readings["Battery Current"] == -7
     assert readings["Battery Power"] == -410
+
+
+@pytest.mark.parametrize(
+    "battery_code,battery_flow",
+    enumerate(("No power flow", "Battery charging", "Battery discharging", None)),
+)
+@pytest.mark.parametrize(
+    "line_code,line_flow",
+    enumerate(("No power flow", "Draw power from Line", "Feed power to Line", None)),
+)
+async def test_power_flow_directions_are_independent(
+    battery_code, battery_flow, line_code, line_flow
+):
+    async def send(request, *_route):
+        if request[2:4] == b"\x11\x04":
+            word = 1 | (battery_code << 10) | (line_code << 8)
+            return build_read_holding_response(1, [word])
+        return FRAMES[request.hex(" ")]
+
+    readings = await felicity.read_telemetry(send)
+    assert readings["Battery Flow"] == battery_flow
+    assert readings["Line Flow"] == line_flow
+    assert readings["Battery Status"] == "Battery disconnected"
+    assert readings["PV Status"] == "PV input abnormal"
+    assert readings["Load Connection Permission"] == "Load connect unallowed"
+    assert readings["PV MPPT Flow"] == readings["Load Status"] == "No power flow"
+
+
+async def test_unsupported_power_flow_ignores_all_flags():
+    async def send(request, *_route):
+        if request[2:4] == b"\x11\x04":
+            return build_read_holding_response(1, [0xFFFE])
+        return FRAMES[request.hex(" ")]
+
+    readings = await felicity.read_telemetry(send)
+    assert readings["Grid Status"] is None
+    assert not readings.keys() & {
+        "Battery Status",
+        "PV Status",
+        "Load Connection Permission",
+        "Battery Flow",
+        "Line Flow",
+        "PV MPPT Flow",
+        "Load Status",
+    }
 
 
 def test_hybrid_keeps_entity_and_per_reading_freshness(hass):

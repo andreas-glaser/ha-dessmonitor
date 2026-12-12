@@ -29,6 +29,36 @@ CHARGE_STAGES = {
     2: "Absorption charge",
     3: "Float charge",
 }
+BATTERY_FLOW = {
+    0: "No power flow",
+    1: "Battery charging",
+    2: "Battery discharging",
+}
+LINE_FLOW = {
+    0: "No power flow",
+    1: "Draw power from Line",
+    2: "Feed power to Line",
+}
+
+
+def _power_flow_readings(word: int) -> dict[str, str | None]:
+    """Decode supported power-flow flags using the cloud sensor vocabulary."""
+    if not word & 1:
+        return {"Grid Status": None}
+    return {
+        "Grid Status": "Line normal" if word & (1 << 14) else "Line abnormal",
+        "Battery Status": (
+            "Battery connected" if word & (1 << 15) else "Battery disconnected"
+        ),
+        "PV Status": "PV input normal" if word & (1 << 13) else "PV input abnormal",
+        "Load Connection Permission": (
+            "Load connect allowable" if word & (1 << 12) else "Load connect unallowed"
+        ),
+        "Battery Flow": BATTERY_FLOW.get((word >> 10) & 3),
+        "Line Flow": LINE_FLOW.get((word >> 8) & 3),
+        "PV MPPT Flow": "PV MPPT working" if word & (1 << 7) else "No power flow",
+        "Load Status": "Load connected" if word & (1 << 6) else "No power flow",
+    }
 
 
 async def read(send: SendCommand, register: int, count: int) -> tuple[int, ...]:
@@ -56,13 +86,10 @@ async def read_telemetry(send: SendCommand) -> dict:
     active, apparent = await read(send, 0x111E, 2)
     (pv_voltage,) = await read(send, 0x1126, 1)
     (pv_power,) = await read(send, 0x112A, 1)
-    grid_status = None
-    if flow & 1:
-        grid_status = "Line normal" if flow & (1 << 14) else "Line abnormal"
     return {
         "Operating mode": MODES.get(mode, "Unknown"),
         "Charge Mode": CHARGE_STAGES.get(stage),
-        "Grid Status": grid_status,
+        **_power_flow_readings(flow),
         "Grid Voltage": grid_voltage / 10,
         "Grid Frequency": grid_frequency / 100 if grid_frequency else None,
         "Battery Voltage": voltage / 100,
