@@ -119,6 +119,8 @@ RESETTING_CUMULATIVE_KEYS = frozenset(
         "Energy Month",
         "Energy Today",
         "Energy Year",
+        "Monthly Load Energy",
+        "Yearly Load Energy",
         "energyToday",
     }
 )
