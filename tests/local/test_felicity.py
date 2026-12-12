@@ -19,6 +19,7 @@ from custom_components.dessmonitor.local.drivers import (
 from custom_components.dessmonitor.local.hybrid import merge_cloud_and_local
 from custom_components.dessmonitor.local.modbus import (
     ModbusError,
+    build_read_holding_request,
     build_read_holding_response,
     crc16_modbus,
 )
@@ -29,6 +30,11 @@ ROWS = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "felicity_ivem5048_rtu.json").read_text()
 )
 FRAMES = {row["request_hex"]: bytes.fromhex(row["response_hex"]) for row in ROWS}
+OPTIONAL_READS = json.loads(
+    (
+        Path(__file__).parents[1] / "fixtures" / "felicity_ivem5048_optional_reads.json"
+    ).read_text()
+)
 OPTIONS = {
     "collector_product_number": "TEST-PN",
     "configured_device_code": 0,
@@ -87,7 +93,7 @@ async def test_discovery_and_repeated_poll_use_verified_frames(hass):
     )
     coordinator.data = DessMonitorLocalCoordinator._coordinator_data(coordinator)
     entities = {s.unique_id: s for s in _build_sensor_entities(coordinator, set())}
-    timestamp = coordinator.data[device.serial]["data"][-2]["val"]
+    timestamp = device.metadata["sample_timestamps"]["Battery Status"]
     for suffix, expected in {
         "battery_status": "Battery connected",
         "pv_status": "PV input normal",
@@ -207,6 +213,134 @@ async def test_unsupported_power_flow_ignores_all_flags():
     }
 
 
+@pytest.fixture
+async def optional_device():
+    async def send(request, code, address):
+        assert (code, address) == (258, 1)
+        return FRAMES[request.hex(" ")]
+
+    driver = FelicityDriver()
+    (device,) = await driver.discover(send, **OPTIONS)
+    device.values = await driver.poll(send, device, cycle=1)
+    return driver, device, send
+
+
+async def test_recorded_optional_samples_follow_slow_cadence(optional_device):
+    driver, device, core_send = optional_device
+    bms, load = OPTIONAL_READS["bms"], OPTIONAL_READS["load"]
+    send = AsyncMock(
+        side_effect=[
+            build_read_holding_response(1, sample["words"])
+            for sample in (bms[0], load[0], bms[1], load[1])
+        ]
+    )
+    for cycle in range(1, 11):
+        previous = device.metadata["sample_timestamps"].copy()
+        device.values = await driver.poll(core_send, device, cycle=cycle)
+        timestamps = device.metadata["sample_timestamps"]
+        for title in ("BMS State of Charge", "Load Percent"):
+            if title in previous:
+                assert timestamps[title] == previous[title]
+        changed = await driver.poll_optional(send, device, cycle=cycle, allow_read=True)
+        assert changed == (cycle in (1, 4, 7, 10))
+        assert (
+            device.values["BMS State of Charge"]
+            == bms[(cycle - 1) // 6]["display_percent"]
+        )
+        if cycle >= 4:
+            assert device.values["Load Percent"] == load[(cycle - 4) // 6]["words"][0]
+    assert [call.args for call in send.await_args_list] == [
+        (build_read_holding_request(1, register, count), 258, 1)
+        for register, count in ((0x1130, 3), (0x1120, 1)) * 2
+    ]
+
+
+@pytest.mark.parametrize(
+    "words,expected",
+    [
+        ([0xFF00, 1, 0], 0),
+        ([0xFFFF, 1, 100], 100),
+        ([0, 0, 87], None),
+        ([0, 0xFFFF, 87], None),
+        ([0, 1, 101], None),
+        ([0, 1, 0xFFFF], None),
+    ],
+)
+async def test_bms_soc_validity_uses_pack_count_and_range(words, expected):
+    send = AsyncMock(return_value=build_read_holding_response(1, words))
+    assert await felicity.read_bms_soc(send) == expected
+
+
+@pytest.mark.parametrize("word,expected", [(0, 0), (115, 115), (0xFFFF, None)])
+async def test_optional_load_accepts_zero_and_overload(word, expected):
+    send = AsyncMock(return_value=build_read_holding_response(1, [word]))
+    assert await felicity.read_load_percent(send) == expected
+
+
+@pytest.mark.parametrize("word", [0x0001, 0x8000])
+async def test_disconnected_or_unknown_battery_withdraws_soc(optional_device, word):
+    driver, device, core_send = optional_device
+    optional_send = AsyncMock(
+        return_value=build_read_holding_response(1, [65453, 1, 87])
+    )
+    assert await driver.poll_optional(optional_send, device, cycle=1, allow_read=True)
+
+    async def send(request, *route):
+        if request == build_read_holding_request(1, 0x1104, 1):
+            return build_read_holding_response(1, [word])
+        return await core_send(request, *route)
+
+    device.values = await driver.poll(send, device, cycle=7)
+    assert "BMS State of Charge" not in device.values
+    assert not await driver.poll_optional(
+        optional_send, device, cycle=7, allow_read=True
+    )
+    optional_send.assert_awaited_once()
+
+
+async def test_unverified_firmware_never_reads_optional_registers(optional_device):
+    driver, device, _ = optional_device
+    device.firmware = "1.400"
+    send = AsyncMock()
+    for cycle in (1, 4):
+        assert not await driver.poll_optional(
+            send, device, cycle=cycle, allow_read=True
+        )
+    send.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        TimeoutError(),
+        ConnectionError(),
+        b"",
+        b"\x01\x03\x02\x00\x64\x00\x00",
+        build_read_holding_response(2, [100]),
+        checked(b"\x01\x04\x02\x00\x64"),
+        build_read_holding_response(1, [1, 1, 75]),
+        checked(b"\x01\x83\x02"),
+    ],
+)
+async def test_optional_failure_withdraws_only_optional_reading(
+    optional_device, response
+):
+    driver, device, _ = optional_device
+    send = AsyncMock(return_value=build_read_holding_response(1, [9]))
+    assert await driver.poll_optional(send, device, cycle=4, allow_read=True)
+    old = device.values.copy()
+    if isinstance(response, Exception):
+        send.side_effect = response
+    else:
+        send.return_value = response
+    assert await driver.poll_optional(send, device, cycle=10, allow_read=True)
+    assert device.values == {
+        key: value for key, value in old.items() if key != "Load Percent"
+    }
+    assert "Load Percent" not in device.metadata["sample_timestamps"]
+    assert send.await_count == 2
+
+
 def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
     def point(title, value, **kwargs):
         return {"title": title, "val": value, **kwargs}
@@ -219,7 +353,12 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
                 point("Timestamp", "cloud-stamp"),
                 point("AC intput voltage", 219),
                 point("AC intput frequency", 50),
-                point("BMSSoc", 73),
+                point("BMSSoc", 65535, sample_timestamp="invalid-cloud-stamp"),
+                point("BMSSoc", 73, sample_timestamp="cloud-soc-stamp"),
+                point("Load percentage", 12, unit="%"),
+                point("Battery connect", "Battery connected"),
+                point("Batter flow", "Battery discharging"),
+                point("Line flow", "Draw power from Line"),
                 point("energyToday", 5),
             ],
         }
@@ -242,6 +381,19 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
                     sample_source="Local",
                 ),
                 point("Grid Frequency", None),
+                point(
+                    "Battery Status",
+                    "Battery disconnected",
+                    sample_timestamp="local-stamp",
+                    sample_source="Local",
+                ),
+                point("Battery Flow", None),
+                point(
+                    "Line Flow",
+                    "No power flow",
+                    sample_timestamp="local-stamp",
+                    sample_source="Local",
+                ),
             ],
         }
     }
@@ -255,10 +407,75 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
     assert grid.extra_state_attributes["last_updated"] == "local-stamp"
     assert soc.native_value == 73
     assert soc.extra_state_attributes == {
-        "last_updated": "cloud-stamp",
+        "last_updated": "cloud-soc-stamp",
         "reading_source": "Cloud",
     }
     assert entities["CLOUD-SN_grid_frequency"].native_value == 50
+    battery_status = entities["CLOUD-SN_battery_status"]
+    battery_flow = entities["CLOUD-SN_battery_flow"]
+    line_flow = entities["CLOUD-SN_line_flow"]
+    assert battery_status.native_value == "Battery disconnected"
+    assert battery_status.extra_state_attributes["last_updated"] == "local-stamp"
+    assert battery_status.extra_state_attributes["reading_source"] == "Local"
+    assert battery_flow.native_value == "Battery discharging"
+    assert battery_flow.extra_state_attributes["last_updated"] == "cloud-stamp"
+    assert line_flow.native_value == "No power flow"
+    coordinator.data = merge_cloud_and_local(
+        cloud, local, local_available=True, cloud_source="Cached Cloud"
+    )
+    assert battery_flow.extra_state_attributes["reading_source"] == "Cached Cloud"
+    assert battery_flow.extra_state_attributes["last_updated"] == "cloud-stamp"
+    assert line_flow.extra_state_attributes["reading_source"] == "Local"
+    points = local["TEST-PN-1"]["data"]
+    for title, value in (("BMS State of Charge", 0), ("Load Percent", 115)):
+        points.append(
+            point(
+                title,
+                value,
+                unit="%",
+                sample_timestamp="optional-stamp",
+                sample_source="Local",
+            )
+        )
+    coordinator.data = merge_cloud_and_local(
+        cloud, local, local_available=True, cloud_source="Cached Cloud"
+    )
+    assert soc.native_value == 0
+    assert soc.device_class == "battery"
+    assert soc.state_class == "measurement"
+    assert soc.native_unit_of_measurement == "%"
+    assert soc.extra_state_attributes["reading_source"] == "Local"
+    assert soc.extra_state_attributes["last_updated"] == "optional-stamp"
+    assert entities["CLOUD-SN_load_percent"].native_value == 115
+    points.pop()
+    points.pop()
+    coordinator.data = merge_cloud_and_local(
+        cloud, local, local_available=True, cloud_source="Cached Cloud"
+    )
+    assert soc.native_value == 73
+    assert soc.extra_state_attributes["reading_source"] == "Cached Cloud"
+    assert soc.extra_state_attributes["last_updated"] == "cloud-soc-stamp"
+    points.append(
+        point(
+            "BMS State of Charge",
+            86,
+            unit="%",
+            sample_timestamp="recovered-stamp",
+            sample_source="Local",
+        )
+    )
+    coordinator.data = merge_cloud_and_local(
+        cloud, local, local_available=True, cloud_source="Cached Cloud"
+    )
+    assert soc.native_value == 86
+    assert soc.extra_state_attributes["last_updated"] == "recovered-stamp"
+    assert (
+        sum(
+            entity.unique_id == soc.unique_id
+            for entity in _build_sensor_entities(coordinator, set())
+        )
+        == 1
+    )
     rebuilt = [
         s
         for s in _build_sensor_entities(coordinator, set())
@@ -490,3 +707,46 @@ async def test_felicity_refresh_cannot_restore_local_sample_after_transport_erro
     assert local.last_update_success
     assert local.data[device.serial]["data"]
     assert local._send_command.await_count == 28
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+async def test_core_sample_is_published_before_optional_read(
+    hass, optional_device, timeout
+):
+    driver, device, core_send = optional_device
+    coordinator = DessMonitorLocalCoordinator(
+        hass, {"local_listen_ip": "127.0.0.1", "local_collector_ip": "127.0.0.1"}
+    )
+    coordinator._driver = driver
+    coordinator._identity = MagicMock(product_number="TEST-PN", peer_ip="127.0.0.1")
+    coordinator._device_code = 258
+    coordinator._devices = {device.serial: device}
+    coordinator._poll_interval = 0
+    coordinator._server = MagicMock(connected=True, session_facts={"connected": True})
+    core_points = {}
+
+    async def send(request, *, device_code, device_address):
+        if request == build_read_holding_request(1, 0x1130, 3):
+            points = coordinator.data[device.serial]["data"]
+            assert any(p["title"] == "PV Power" and p["val"] == 782 for p in points)
+            core_points.update({p["title"]: p for p in points})
+            coordinator._server.connected = False
+            if timeout:
+                raise TimeoutError
+            return build_read_holding_response(1, [65453, 1, 87])
+        return await core_send(request, device_code, device_address)
+
+    coordinator._server.send_command = AsyncMock(side_effect=send)
+    await coordinator._poll_loop()
+    assert coordinator.last_update_success
+    assert coordinator._server.send_command.await_count == 10
+    points = {p["title"]: p for p in coordinator.data[device.serial]["data"]}
+    assert points["PV Power"] == core_points["PV Power"]
+    assert points["Timestamp"] == core_points["Timestamp"]
+    if timeout:
+        assert "BMS State of Charge" not in points
+    else:
+        assert points["BMS State of Charge"]["val"] == 87
+        assert points["BMS State of Charge"]["sample_timestamp"] == (
+            device.metadata["sample_timestamps"]["BMS State of Charge"]
+        )

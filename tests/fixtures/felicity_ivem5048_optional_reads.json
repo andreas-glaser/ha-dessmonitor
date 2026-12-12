@@ -1,0 +1,39 @@
+{
+  "firmware": "1.401",
+  "bms": [
+    {
+      "received_at_utc": "2026-12-12T16:55:15.914380+00:00",
+      "words": [
+        65453,
+        1,
+        87
+      ],
+      "display_percent": 87
+    },
+    {
+      "received_at_utc": "2026-12-12T17:03:23.250756+00:00",
+      "words": [
+        65201,
+        1,
+        86
+      ],
+      "display_percent": 86
+    }
+  ],
+  "load": [
+    {
+      "received_at_utc": "2026-12-12T16:57:27.097458+00:00",
+      "words": [
+        9
+      ],
+      "display_percent": 9
+    },
+    {
+      "received_at_utc": "2026-12-12T17:03:33.367620+00:00",
+      "words": [
+        34
+      ],
+      "display_percent": null
+    }
+  ]
+}

@@ -499,6 +499,7 @@ class FelicityDriver:
 
     key = felicity.DRIVER_KEY
     settings: SettingsBackend | None = None
+    _slow_poll_cycles = 6
 
     # One read of the documented block is the whole sample, and the sample is
     # only true while the link is up: every figure is read live off the
@@ -553,10 +554,60 @@ class FelicityDriver:
     async def poll(
         self, send: SendCommand, device: LocalDevice, *, cycle: int
     ) -> dict[str, Any]:
-        values = await felicity.read_telemetry(send)
+        timestamps: dict[str, str] = {}
+        values = await felicity.read_telemetry(send, timestamps=timestamps)
+        previous_timestamps = device.metadata.get("sample_timestamps", {})
+        for title in ("BMS State of Charge", "Load Percent"):
+            if title not in previous_timestamps or title not in device.values:
+                continue
+            if (
+                title == "BMS State of Charge"
+                and values.get("Battery Status") != "Battery connected"
+            ):
+                continue
+            values[title] = device.values[title]
+            timestamps[title] = previous_timestamps[title]
         if device.firmware:
             values["Software version"] = device.firmware
+            timestamps["Software version"] = device.metadata[
+                "firmware_sample_timestamp"
+            ]
+        device.metadata["sample_timestamps"] = timestamps
         return values
+
+    async def poll_optional(
+        self, send: SendCommand, device: LocalDevice, *, cycle: int, allow_read: bool
+    ) -> bool:
+        """Refresh one slower reading after publishing the ordinary sample."""
+        if device.firmware != "1.401":
+            return False
+        phase = (cycle - 1) % self._slow_poll_cycles
+        if phase == 0:
+            title = "BMS State of Charge"
+            read = felicity.read_bms_soc
+            allow_read = (
+                allow_read
+                and device.values.get("Battery Status") == "Battery connected"
+            )
+        elif phase == self._slow_poll_cycles // 2:
+            title = "Load Percent"
+            read = felicity.read_load_percent
+        else:
+            return False
+
+        value = None
+        if allow_read:
+            try:
+                value = await read(send)
+            except (OSError, ProtocolError):
+                _LOGGER.debug("Felicity optional %s read failed", title)
+        timestamps = device.metadata["sample_timestamps"]
+        if value is None:
+            timestamps.pop(title, None)
+            return device.values.pop(title, None) is not None
+        device.values[title] = value
+        timestamps[title] = dt_util.utcnow().isoformat()
+        return True
 
 
 DRIVERS: tuple[LocalDriver, ...] = (

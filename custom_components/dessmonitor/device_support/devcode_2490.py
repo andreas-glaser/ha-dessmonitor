@@ -37,6 +37,7 @@ SENSOR_TITLE_MAPPINGS = {
     "AC output apparent power": "Output Apparent Power",
     "Working mode": "Operating mode",
     "BMSSoc": "BMS State of Charge",
+    "Load percentage": "Load Percent",
     "PV input power": "PV Power",
     "PV input voltage": "PV Voltage",
     "Line connect": "Grid Status",

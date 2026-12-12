@@ -39,6 +39,7 @@ from .announcer import CollectorAnnouncer
 from .diagnostics import ProbeDiagnostics
 from .discovery import inverter_addresses
 from .drivers import (
+    FelicityDriver,
     LocalDevice,
     LocalDriver,
     ReadingPolicy,
@@ -661,6 +662,20 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 self._note_inverter_answered()
                 await self._refresh_settings(cycle=cycle)
                 self.async_set_updated_data(self._coordinator_data())
+                if isinstance(self._driver, FelicityDriver):
+                    session = self._server.session_facts
+                    for serial in self._polled_serials:
+                        if await self._driver.poll_optional(
+                            self._send_command,
+                            self._devices[serial],
+                            cycle=cycle,
+                            allow_read=(
+                                session["connected"]
+                                and not session.get("answers_late")
+                                and not session.get("requests_in_flight")
+                            ),
+                        ):
+                            self.async_set_updated_data(self._coordinator_data())
             else:
                 failures += 1
                 if failures == 1 and self._clears_on_failure:
@@ -686,6 +701,8 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
             try:
                 values = await driver.poll(self._send_command, device, cycle=cycle)
             except (TimeoutError, ProtocolError) as err:
+                if device.driver_key == FELICITY_DRIVER_KEY:
+                    device.values.clear()
                 _LOGGER.debug(
                     "Local %s poll failed at address %d: %s",
                     driver.key,
@@ -767,6 +784,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         for device in self._devices.values():
             if device.serial not in self._polled_serials:
                 continue
+            timestamps = device.metadata.get("sample_timestamps", {})
             points = [
                 {
                     "title": title,
@@ -775,11 +793,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     **(
                         {
                             "sample_source": "Local",
-                            "sample_timestamp": (
-                                device.metadata["firmware_sample_timestamp"]
-                                if title == "Software version"
-                                else timestamp
-                            ),
+                            "sample_timestamp": timestamps.get(title, timestamp),
                         }
                         if _driver_policy(device).sample_provenance
                         else {}
@@ -793,7 +807,13 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 for title, value in sorted(device.values.items())
                 if resolve_sensor_key(title) is not None
             ]
-            points.append({"title": "Timestamp", "val": timestamp, "unit": ""})
+            points.append(
+                {
+                    "title": "Timestamp",
+                    "val": timestamps.get("PV Power", timestamp),
+                    "unit": "",
+                }
+            )
             points.append({"title": "Data Source", "val": "Local", "unit": ""})
             result[device.serial] = {
                 "collector": {
