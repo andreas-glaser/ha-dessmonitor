@@ -505,6 +505,7 @@ DEVCODE_CONFIG = {
     "charger_priority_mapping": CHARGER_PRIORITY_MAPPING,
     "operating_mode_mapping": OPERATING_MODE_MAPPING,
     "sensor_title_mappings": SENSOR_TITLE_MAPPINGS,
+    "sensor_display_names": SENSOR_DISPLAY_NAMES,
     "control_field_mappings": CONTROL_FIELD_MAPPINGS,
     "temporal_controls": TEMPORAL_CONTROLS,
     "value_transformations": VALUE_TRANSFORMATIONS,
@@ -513,6 +514,41 @@ DEVCODE_CONFIG = {
     "absent_readings": ABSENT_READINGS,
 }
 ```
+
+### Naming a reading for one devcode only
+
+`sensor_title_mappings` maps a raw title onto a *different* canonical key, and
+the entity's unique id is built from the key, so a mapping added to correct a
+name moves the entity - and its history and the automations that reference it -
+on every installation already running the devcode. That is a worse outcome than
+an imprecise label.
+
+Where the reading resolves correctly and only its *name* is wrong for this
+hardware, declare `sensor_display_names` instead. It maps a canonical key to
+the name this devcode should show and changes nothing else: the key, the unique
+id, the entity id and the recorder history are untouched.
+
+```python
+SENSOR_DISPLAY_NAMES = {
+    "Charger Current": "PV Charger Current",
+    "Charger Power": "PV Charger Power",
+}
+```
+
+Two rules, both of which `tests/test_sensor_display_names.py` enforces:
+
+- **Declare it only on a measurement committed under `docs/evidence/`.** The
+  shared key is right for the other devcodes that resolve to it, and no devcode
+  may be relabelled on another's evidence. Devcode 697's two charger fields were
+  measured PV-only across two windows on the reporter's own unit (#103); devcode
+  2500 sends the same two titles with no measurement behind them and keeps the
+  vendor's names.
+- **The name must belong to no other key on that devcode.** One device
+  publishing two entities with one name drops the second in silence (#58).
+
+Renaming an entity is still visible to every installation running the devcode,
+so it gets its own `CHANGELOG.md` entry, an upgrade note, and a release
+candidate before a stable tag.
 
 For hardware variants that share API option lists, an optional
 `control_options_filter` callback can be added to `DEVCODE_CONFIG`. Follow

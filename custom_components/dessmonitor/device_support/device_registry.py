@@ -210,6 +210,30 @@ def map_sensor_title(devcode: int, api_title: str) -> str:
     return mapped_title
 
 
+def get_sensor_display_name_override(devcode: int, key: str) -> str | None:
+    """Return the display name this devcode gives a shared sensor key.
+
+    Declared as ``sensor_display_names`` in a devcode profile, mapping a
+    canonical ``SENSOR_TYPES`` key to the name that devcode's hardware
+    deserves. It renames nothing else: the key, the unique id and the entity
+    id are built elsewhere and stay as they are, so an installation that
+    already runs the devcode keeps its history (#106).
+
+    Declare one only on a measurement committed under ``docs/evidence/``.
+    The reason this mechanism exists rather than a title mapping is that the
+    shared key is right for the other devcodes that resolve to it, and no
+    devcode may be relabelled on another's evidence.
+    """
+    config = get_devcode_config(devcode)
+    if not config:
+        return None
+    overrides = config.get("sensor_display_names", {})
+    if not isinstance(overrides, dict):
+        return None
+    name = overrides.get(key)
+    return str(name) if isinstance(name, str) and name.strip() else None
+
+
 def map_control_field(devcode: int, api_field_name: str) -> str:
     """Map an API control field name to its display name for this devcode.
 

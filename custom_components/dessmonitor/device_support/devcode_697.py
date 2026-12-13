@@ -49,13 +49,18 @@ state. What is not separable from outside is a PV-only measurement from a
 total-charge measurement this firmware leaves unfilled while charging from
 AC, and both make PV-only the more useful label.
 
-They are not renamed here, and the reason is no longer the evidence. The
-``Charger Current`` and ``Charger Power`` keys are shared - devcode 2500
-sends both titles too, with no such measurement behind it - and the
-integration has no way to name a reading for one devcode without mapping it
-to a different key, which changes the entity's unique id on every
-installation already running this one. That mechanism is #106; a night
-generator run on this unit is the last window worth having.
+They are therefore published as ``PV Charger Current`` and
+``PV Charger Power`` on this devcode, through ``sensor_display_names``. That
+declaration is a display name and nothing else: the canonical keys, the
+unique ids and the entity ids are untouched, so an installation already
+running devcode 697 keeps its history and its automations and sees the two
+sensors relabelled (#106). The keys stay shared - devcode 2500 sends both
+titles too, with no such measurement behind it, and keeps the vendor's
+names, because no devcode may be relabelled on another's evidence.
+
+A night generator run on this unit is still the cleanest possible third
+window, and would measure AC charging directly rather than by elimination.
+It is no longer needed to decide the name.
 
 ``Batt Current`` is signed on this devcode, negative while charging. It
 reaches its sensor as the vendor sends it and no transformation touches it.
@@ -169,8 +174,19 @@ PROTECTED_CONTROLS: frozenset[str] = frozenset(
 )
 
 
+# Measured on this hardware across the two windows above, and on this
+# hardware only. The keys are shared with devcode 2500, which is why this is
+# a name rather than a title mapping onto PV-specific keys: a mapping moves
+# the entity, and 2500 has no measurement behind it either way.
+SENSOR_DISPLAY_NAMES = {
+    "Charger Current": "PV Charger Current",
+    "Charger Power": "PV Charger Power",
+}
+
+
 DEVCODE_CONFIG = {
     "device_info": DEVICE_INFO,
+    "sensor_display_names": SENSOR_DISPLAY_NAMES,
     "output_priority_mapping": OUTPUT_PRIORITY_MAPPING,
     "charger_priority_mapping": CHARGER_PRIORITY_MAPPING,
     "operating_mode_mapping": OPERATING_MODE_MAPPING,
