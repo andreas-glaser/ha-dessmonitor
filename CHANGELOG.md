@@ -8,6 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Devcode 2334 writes five more settings over the local link** (#114, by
+  @banyaigabor-web, from a diagnostics download on an EASUN 3.5 kW / 24 V
+  hybrid behind an Eybond collector speaking PI30). Output source priority,
+  output frequency, maximum AC charging current, and the bulk and float
+  charging voltages now pair with the inverter's own `POP`, `F`, `MUCHGC`,
+  `PCVV` and `PBFT` commands, so a write on any of the five reaches the
+  inverter directly and is reported only once the inverter has read the new
+  value back. Before this, three of the devcode's nine controls paired and
+  the rest went through the cloud - which is the path a local link exists to
+  survive, and the reporter spent about 25 hours of the 12 December platform
+  incident unable to write a charging voltage with the inverter answering
+  every question put to it locally.
+
+  Each pairing rests on the cloud control and the inverter's rating reply
+  carrying the same figure in the same download, and the figures are asserted
+  against the committed evidence rather than described in a comment. The
+  battery type is deliberately left to pair on its labels, since declaring
+  that vocabulary would withdraw the two options that already translate to
+  gain the one that does not; the total charging current and the charger
+  priority are left alone because each has only one of the two sides a
+  pairing needs.
+
 - **Read-only cloud support for the Felicity Solar IVEM5048 (devcode 2490)**
   (#108, by @mmchokor, verified on CPU1 firmware 1.401 behind a Wi-Fi Plug
   Pro-03 on 3.1.1.1). Grid and output measurements, battery power and
