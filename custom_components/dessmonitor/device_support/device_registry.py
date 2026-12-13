@@ -57,6 +57,10 @@ def _load_device_configurations() -> None:
 
         _register_devcode(6416, config_6416)
 
+        from .devcode_6400 import DEVCODE_CONFIG as config_6400
+
+        _register_devcode(6400, config_6400)
+
         from .devcode_6422 import DEVCODE_CONFIG as config_6422
 
         _register_devcode(6422, config_6422)

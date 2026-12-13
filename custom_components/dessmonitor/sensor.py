@@ -514,10 +514,18 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         if not device_payload:
             return None
 
+        selected = self._selected_reading(device_payload)
+        return selected[1] if selected is not None else None
+
+    def _selected_reading(
+        self, device_payload: dict[str, Any]
+    ) -> tuple[dict[str, Any], str | float] | None:
+        """Select the point that supplies the value and its provenance."""
         for data_point, devcode in self._matching_data_points(device_payload):
-            value = self._extract_transformed_value(data_point, devcode)
-            value = self._coerce_native_value(value)
-            if value is None:
+            value = self._coerce_native_value(
+                self._extract_transformed_value(data_point, devcode)
+            )
+            if value is None or value == "":
                 continue
             # Keep the entity in VA even when cloud and local readings use
             # different units.
@@ -526,8 +534,8 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
                 and data_point.get("unit") == "kVA"
                 and isinstance(value, float)
             ):
-                return value * 1000
-            return value
+                value *= 1000
+            return data_point, value
         return None
 
     def _get_device_payload(self) -> dict[str, Any] | None:
@@ -719,7 +727,31 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
                 else:
                     attrs["operating_mode"] = data_point.get("val")
 
+        self._apply_reading_provenance(device_info, attrs)
         return attrs if attrs else None
+
+    def _apply_reading_provenance(
+        self, device_info: dict[str, Any], attrs: dict[str, Any]
+    ) -> None:
+        """Use only the selected point's metadata for an annotated reading."""
+        selected = self._selected_reading(device_info)
+        if selected is None:
+            if any(
+                "sample_timestamp" in point or "sample_source" in point
+                for point, _ in self._matching_data_points(device_info)
+            ):
+                attrs.pop("last_updated", None)
+            return
+
+        point, _ = selected
+        if "sample_timestamp" not in point and "sample_source" not in point:
+            return
+
+        attrs.pop("last_updated", None)
+        if point.get("sample_timestamp") is not None:
+            attrs["last_updated"] = point["sample_timestamp"]
+        if "sample_source" in point:
+            attrs["reading_source"] = point["sample_source"]
 
 
 class DessMonitorLastReadingSensor(DessMonitorSensor):

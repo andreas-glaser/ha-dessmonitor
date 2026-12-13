@@ -430,6 +430,63 @@ def _pairs_on_its_figure(setting: LocalSetting) -> bool:
     return setting.kind == KIND_VALUE or bool(setting.unit)
 
 
+def _cloud_control_unit(name: str, config: Mapping[str, Any]) -> str | None:
+    """Say what a cloud control measures, where anything says it at all.
+
+    The platform's own ``unit`` is the first authority, but it is empty on
+    almost every field: 35 of devcode 2449's 39 carry no unit. The control's
+    name is the second, through the same resolver the readings use, which
+    answers for a name that is also a reading and stays quiet for a setpoint
+    name that is not - "Output Frequency" resolves and carries Hz, while
+    "Back to Grid Voltage" and "Battery Cut-off Voltage" resolve to nothing.
+    """
+    declared = str(config.get("unit") or "").strip()
+    if declared:
+        return declared
+    return _reading_unit(name)
+
+
+def _reading_unit(name: str) -> str | None:
+    """Unit of the reading this name resolves to, where this module can ask.
+
+    ``tools/cli/local_probe.py`` loads this package standalone, as its own
+    top-level package with no parent, so the shared resolver is out of reach
+    there and the import is made where it is used rather than at module
+    scope. The probe builds no pairing report, and an unknown unit
+    excludes nothing, so the tool loses nothing by it.
+    """
+    try:
+        from ..sensor_titles import sensor_unit
+    except ImportError:
+        return None
+    return sensor_unit(name).strip() or None
+
+
+def _unit_contradicts(
+    setting: LocalSetting, name: str, config: Mapping[str, Any]
+) -> bool:
+    """Say whether a figure match is refuted by what the two sides measure.
+
+    A figure that agrees is the only evidence a setpoint pairing has, and a
+    figure agrees by coincidence more often than it looks: devcode 2449 sits
+    at 50.0 V on Battery Re-Charge Voltage and at 50.0 Hz on Output
+    Frequency, so the voltage setpoint reported the frequency control as a
+    candidate (#99). A volt is not a hertz, and the unit says so.
+
+    Only a contradiction excludes. Where either side's unit is unknown - the
+    usual case, because the platform declares almost none - the figure stands
+    on its own as before, because a candidate list that drops a real pairing
+    costs a maintainer far more than one that carries a spurious entry.
+    """
+    local_unit = str(setting.unit or "").strip()
+    if not local_unit:
+        return False
+    cloud_unit = _cloud_control_unit(name, config)
+    if cloud_unit is None:
+        return False
+    return cloud_unit.casefold() != local_unit.casefold()
+
+
 def pairing_candidates(
     settings: tuple[LocalSetting, ...],
     values: Mapping[str, str],
@@ -486,6 +543,7 @@ def pairing_candidates(
                     and _same_number(
                         str(cloud_values.get(config.get("id"), "")), local_value
                     )
+                    and not _unit_contradicts(setting, name, config)
                 )
             )
         ]

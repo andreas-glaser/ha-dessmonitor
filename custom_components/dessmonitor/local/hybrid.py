@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+from collections import Counter
 from collections.abc import Container, Iterator
 from datetime import date
 from typing import Any
@@ -35,6 +36,7 @@ from ..sensor_titles import (
     sensor_display_name,
 )
 from .coordinator import DessMonitorLocalCoordinator
+from .drivers import ReadingPolicy, driver_for
 from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
 from .settings import (
@@ -50,6 +52,11 @@ _LOGGER = logging.getLogger(__name__)
 # A cumulative counter that drops by less than this fraction is two sources
 # disagreeing about the same total; a larger drop is a real reset.
 _CUMULATIVE_RESET_RATIO = 0.9
+
+# Points a retained snapshot must still speak for when nothing is live. The
+# first is this integration's own provenance label and the second is the
+# cloud payload's own clock, and a held measurement is neither.
+_UNHELD_TITLES = frozenset({"Data Source", "Timestamp"})
 
 # Collectors a sole-device pairing has already been reported for, so the
 # override is visible once rather than on every poll.
@@ -186,11 +193,13 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                     "Both live transports are unavailable; retaining the last cloud snapshot"
                 )
                 self._initial_refresh_completed = True
-                return self._merge(
-                    self._cached_cloud_data,
-                    local_data,
-                    local_available=False,
-                    cloud_source="Cached Cloud",
+                return self._hold_published_readings(
+                    self._merge(
+                        self._cached_cloud_data,
+                        local_data,
+                        local_available=False,
+                        cloud_source="Cached Cloud",
+                    )
                 )
             if not self._initial_refresh_completed:
                 _LOGGER.warning(
@@ -318,6 +327,59 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 },
                 10,
             )
+
+    def _hold_published_readings(self, merged: dict[str, Any]) -> dict[str, Any]:
+        """Keep the published values when neither transport is live.
+
+        With nothing live there is nothing newer to say, and the retained
+        cloud payload is the oldest thing in the entry rather than the
+        newest: whatever was published last came either from that same
+        payload, or from a local reading taken after it. Publishing the
+        payload again therefore walks every overlaid reading backwards to
+        whenever the cloud last answered.
+
+        A hybrid entry in #99 did that on every brief local reconnect for a
+        day. The cloud had been refusing since 06:59 the previous morning
+        with ``ERR_SYSTEM_EXCEPTION``, so each reconnect republished that
+        morning's State of Charge - 42% against a battery really at 26% -
+        for ten to twenty seconds at a time, once for almost two minutes,
+        with battery voltage moving with it. The owner's emergency-charge
+        automation stops grid charging above 40% for two minutes and came
+        within two seconds of stopping on a ten-hour-old figure.
+
+        Only the measurements are held. ``Data Source`` stays as the merge
+        labelled it, so an entry with nothing live still reports
+        ``Cached Cloud`` and an automation gated on live telemetry still
+        sees the outage, and ``Timestamp`` stays the cloud payload's own, so
+        the freshness sensor does not advance on a held reading.
+        """
+        published = self.data
+        if not isinstance(published, dict) or not published:
+            return merged
+        for serial, payload in merged.items():
+            previous = published.get(serial)
+            if not isinstance(previous, dict):
+                continue
+            held = {
+                point["title"]: point
+                for point in previous.get("data", [])
+                if isinstance(point, dict)
+                and point.get("title") not in _UNHELD_TITLES
+                and "title" in point
+            }
+            for point in payload.get("data", []):
+                if not isinstance(point, dict):
+                    continue
+                title = point.get("title")
+                if title in _UNHELD_TITLES or title not in held:
+                    continue
+                previous_point = held[title]
+                point["val"] = previous_point.get("val")
+                for key in ("sample_timestamp", "sample_source"):
+                    point.pop(key, None)
+                    if key in previous_point:
+                        point[key] = previous_point[key]
+        return merged
 
     def _hold_cumulative_totals(self, merged: dict[str, Any]) -> dict[str, Any]:
         """Keep a cumulative counter from stepping back when its source changes.
@@ -843,6 +905,7 @@ def merge_cloud_and_local(
         return "Cached Cloud" if cloud_serial in stale_serials else cloud_source
 
     if local_available:
+        cloud_routes = Counter(_collector_route(payload) for payload in merged.values())
         for cloud_serial, cloud_payload in merged.items():
             local_match = _find_local_match(
                 cloud_serial,
@@ -851,6 +914,7 @@ def merge_cloud_and_local(
                 matched_local,
                 cloud_per_collector,
                 local_per_collector,
+                cloud_routes=cloud_routes,
             )
             if local_match is None:
                 cloud_payload["data"] = with_data_source(
@@ -858,10 +922,43 @@ def merge_cloud_and_local(
                 )
                 continue
             local_serial, local_payload = local_match
+            cloud_points = cloud_payload.get("data", [])
+            local_points = local_payload.get("data", [])
+            policy = _local_reading_policy(local_payload)
+            if policy.sample_provenance:
+                # The local side dates every point it returns, so the cloud's
+                # own points are dated too: a merge of dated and undated
+                # readings could not say which transport an entity is holding.
+                timestamp = next(
+                    (
+                        point.get("val")
+                        for point in cloud_points
+                        if point.get("title") == "Timestamp"
+                    ),
+                    None,
+                )
+                cloud_points = [
+                    {
+                        **point,
+                        "sample_source": point.get(
+                            "sample_source", source_for(cloud_serial)
+                        ),
+                        "sample_timestamp": point.get("sample_timestamp", timestamp),
+                    }
+                    for point in cloud_points
+                ]
+            if policy.omits_undetermined_readings:
+                # A register this driver could not determine is absent rather
+                # than empty, so the cloud's own figure shows through.
+                local_points = [
+                    point
+                    for point in local_points
+                    if point.get("val") not in (None, "", "Unknown")
+                ]
             matched_local.add(local_serial)
             cloud_payload["data"] = _merge_data_points(
-                cloud_payload.get("data", []),
-                local_payload.get("data", []),
+                cloud_points,
+                local_points,
                 cloud_payload.get("device", {}).get("devcode"),
             )
 
@@ -955,6 +1052,26 @@ def _devices_per_collector(
     return counts
 
 
+def _local_reading_policy(local_payload: dict[str, Any]) -> ReadingPolicy:
+    """Return the policy declared by the driver that produced a local payload.
+
+    The payload carries its driver's key under ``local_protocol``, which is
+    what the local coordinator publishes. An unknown key answers with the
+    defaults, so a payload from a driver this build does not have is merged
+    the way every driver but one wants.
+    """
+    driver = driver_for(local_payload.get("device", {}).get("local_protocol"))
+    return driver.policy if driver is not None else ReadingPolicy()
+
+
+def _collector_route(payload: dict[str, Any]) -> tuple[str, str] | None:
+    collector = payload.get("collector", {}).get("pn")
+    address = payload.get("device", {}).get("devaddr")
+    if not collector or address is None or address == "":
+        return None
+    return str(collector), str(address)
+
+
 def _find_local_match(
     cloud_serial: str,
     cloud_payload: dict[str, Any],
@@ -962,16 +1079,37 @@ def _find_local_match(
     already_matched: set[str],
     cloud_per_collector: dict[str, int] | None = None,
     local_per_collector: dict[str, int] | None = None,
+    *,
+    cloud_routes: Counter[tuple[str, str] | None] | None = None,
 ) -> tuple[str, dict[str, Any]] | None:
-    """Match by stable serial, then collector PN plus RS485 address, then sole device."""
+    """Match a verified Felicity route or use the legacy rules for other drivers."""
+    cloud_route = _collector_route(cloud_payload)
+
+    def compatible(local_payload: dict[str, Any]) -> bool:
+        device = local_payload.get("device", {})
+        if not _local_reading_policy(local_payload).matches_cloud_by_verified_route:
+            return True
+        return (
+            device.get("devcode") is not None
+            and str(cloud_payload.get("device", {}).get("devcode"))
+            == str(device["devcode"])
+            and device.get("local_address_verified") is True
+            and cloud_route is not None
+            and _collector_route(local_payload) == cloud_route
+            and (cloud_routes is None or cloud_routes[cloud_route] == 1)
+            and sum(_collector_route(p) == cloud_route for p in local_devices.values())
+            == 1
+        )
+
     if cloud_serial in local_devices and cloud_serial not in already_matched:
-        return cloud_serial, local_devices[cloud_serial]
+        if compatible(local_devices[cloud_serial]):
+            return cloud_serial, local_devices[cloud_serial]
 
     cloud_collector = str(cloud_payload.get("collector", {}).get("pn", ""))
     cloud_address = cloud_payload.get("device", {}).get("devaddr")
     candidates: list[tuple[str, dict[str, Any]]] = []
     for local_serial, local_payload in local_devices.items():
-        if local_serial in already_matched:
+        if local_serial in already_matched or not compatible(local_payload):
             continue
         local_collector = str(local_payload.get("collector", {}).get("pn", ""))
         if local_payload.get("device", {}).get("local_address_verified") is False:
@@ -979,7 +1117,9 @@ def _find_local_match(
         if not cloud_collector or cloud_collector != local_collector:
             continue
         local_address = local_payload.get("device", {}).get("devaddr")
-        if cloud_address is not None and cloud_address == local_address:
+        if _local_reading_policy(local_payload).matches_cloud_by_verified_route or (
+            cloud_address is not None and cloud_address == local_address
+        ):
             return local_serial, local_payload
         candidates.append((local_serial, local_payload))
 

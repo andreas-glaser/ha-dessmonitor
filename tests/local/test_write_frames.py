@@ -205,3 +205,42 @@ def test_the_probe_builder_is_not_called_by_the_integration() -> None:
         "exists for the maintainer probe tool; the integration polls through "
         "build_pi30_poll and its closed list."
     )
+
+
+def test_a_payload_is_described_as_both_hex_and_text() -> None:
+    """The reporter in #98 asked to see the frames, not to count them.
+
+    Two renderings because the tunnel carries two kinds of traffic. A PI30
+    command is ASCII with a binary checksum on the end, so the text half reads
+    it and the hex half shows the checksum; an SMG reply is Modbus, where the
+    text half is noise and the hex half is the whole content.
+    """
+    from custom_components.dessmonitor.local.protocol import describe_payload
+
+    assert describe_payload(b"QPIGS\xb7\xa9\r") == (
+        "51 50 49 47 53 b7 a9 0d | QPIGS..."
+    )
+    # A Modbus read of register 184, which has no sensible text rendering.
+    assert describe_payload(bytes([0x01, 0x03, 0x00, 0xB8, 0x00, 0x01])) == (
+        "01 03 00 b8 00 01 | ......"
+    )
+    assert describe_payload(b"") == " | "
+
+
+def test_a_described_payload_cannot_fill_the_log() -> None:
+    """A desynchronised stream can hand up a frame-sized reply.
+
+    The cap is above any reply this integration has seen - a PI30 status is
+    about 110 bytes - so a normal frame is shown whole and only an abnormal
+    one is cut, which the trailing marker says.
+    """
+    from custom_components.dessmonitor.local.protocol import (
+        MAX_FRAME_SIZE,
+        describe_payload,
+    )
+
+    described = describe_payload(b"A" * MAX_FRAME_SIZE)
+
+    assert described.endswith("...")
+    assert described.count("...") == 2
+    assert len(described) < 1024

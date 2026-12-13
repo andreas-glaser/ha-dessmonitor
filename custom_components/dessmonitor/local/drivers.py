@@ -23,6 +23,7 @@ from typing import Any, Protocol
 
 from homeassistant.util import dt as dt_util
 
+from . import felicity
 from .diagnostics import ProbeDiagnostics, failure_reason
 from .discovery import DiscoveryError, discover_p17, query_p17
 from .pi30 import PV_ENERGY_TODAY, discover_pi30, query_pi30
@@ -67,12 +68,57 @@ class LocalDevice:
     next_pv_energy_poll: float = 0.0
 
 
+@dataclass(frozen=True)
+class ReadingPolicy:
+    """What a driver's readings mean when they stop arriving, and who they are.
+
+    Every field defaults to the answer the PI30, PI18/P17 and SMG drivers
+    want, so a driver states only where it differs - and the defaults are the
+    conservative ones, because each is a policy rather than a detail and
+    getting one wrong is visible on a dashboard. Holding a reading the
+    inverter has not confirmed is what put a stale state of charge on a
+    dashboard in #99; clearing one the inverter is still reporting would be
+    the same mistake the other way round.
+    """
+
+    #: Whether one poll carries the device's whole reading set, so a reading
+    #: missing from it is gone rather than unchanged. The default merges each
+    #: poll into the last, which is what a driver asking one command per
+    #: reading needs: a single failed inquiry must not retire the rest.
+    whole_snapshot: bool = False
+
+    #: Whether a reading is only true while the link is up, so a transport
+    #: failure clears the entry instead of retaining its last sample. The
+    #: default retains, and reports the silence after three rounds.
+    clears_on_failure: bool = False
+
+    #: Whether the driver dates each sample it returns, as
+    #: ``sample_timestamp`` and ``sample_source`` on every point. Where it
+    #: does, the cloud's own points are dated too, or a merge would mix dated
+    #: readings with undated ones and the entity could not say which it held.
+    sample_provenance: bool = False
+
+    #: Whether a reading the driver could not determine is omitted rather
+    #: than published empty, letting the cloud's value show through. Set
+    #: where a register legitimately has no value - a grid status with no
+    #: grid present, a charge stage while not charging.
+    omits_undetermined_readings: bool = False
+
+    #: Whether a local device is paired with its cloud twin by verified
+    #: collector route rather than by serial or device address. Set where the
+    #: driver synthesises the local serial, so it cannot equal the cloud's
+    #: and the address need not either.
+    matches_cloud_by_verified_route: bool = False
+
+
 class LocalDriver(Protocol):
     """Interface implemented by every auditable local protocol driver."""
 
     key: str
     #: Set only where a write can be acknowledged and then read back.
     settings: SettingsBackend | None
+    #: How this protocol's readings are handled; see ``ReadingPolicy``.
+    policy: ReadingPolicy
 
     async def discover(
         self,
@@ -97,6 +143,7 @@ class P17Driver:
 
     key = P17_PROTOCOL
     settings: SettingsBackend | None = P17SettingsBackend()
+    policy = ReadingPolicy()
 
     async def discover(
         self,
@@ -220,6 +267,7 @@ class SmgModbusDriver:
 
     key = SMG_PROTOCOL
     settings: SettingsBackend | None = None
+    policy = ReadingPolicy()
 
     async def discover(
         self,
@@ -290,6 +338,7 @@ class Pi30Driver:
 
     key = "pi30"
     settings: SettingsBackend | None = Pi30SettingsBackend()
+    policy = ReadingPolicy()
 
     async def discover(
         self,
@@ -436,11 +485,88 @@ class Pi30Driver:
         return {}
 
 
+class FelicityDriver:
+    """IVEM5048 on the hardware-verified Eybond route."""
+
+    key = felicity.DRIVER_KEY
+    settings: SettingsBackend | None = None
+
+    # One read of the documented block is the whole sample, and the sample is
+    # only true while the link is up: every figure is read live off the
+    # inverter rather than carried by a collector, so there is no sense in
+    # which a retained one is still the inverter's answer. Several registers
+    # legitimately have no value - the grid status with no grid present, the
+    # charge stage while not charging - and those are omitted so the cloud's
+    # own figure shows through instead of an empty reading. The local serial
+    # is synthesised from the collector's product number, so it cannot equal
+    # the cloud's and the pairing is made on the verified route.
+    policy = ReadingPolicy(
+        whole_snapshot=True,
+        clears_on_failure=True,
+        sample_provenance=True,
+        omits_undetermined_readings=True,
+        matches_cloud_by_verified_route=True,
+    )
+
+    async def discover(
+        self,
+        send: SendCommand,
+        *,
+        collector_product_number: str,
+        configured_device_code: int,
+        reported_device_code: int,
+        max_address: int,
+        device_address: int = 0,
+    ) -> tuple[LocalDevice, ...]:
+        if (
+            configured_device_code or reported_device_code
+        ) != felicity.TUNNEL_CODE or device_address not in (0, felicity.ADDRESS):
+            return ()
+        if await felicity.read(send, 0xF800, 2) != felicity.IDENTITY:
+            return ()
+        (version,) = await felicity.read(send, 0xF80B, 1)
+        major, minor = divmod(version, 1000)
+        firmware = "" if version == 0xFFFF else f"{major}.{minor:03d}"
+        return (
+            LocalDevice(
+                driver_key=self.key,
+                transport_device_code=felicity.TUNNEL_CODE,
+                collector_address=felicity.ADDRESS,
+                device_address=felicity.ADDRESS,
+                entity_device_code=2490,
+                serial=f"{collector_product_number}-{felicity.ADDRESS}",
+                model="Felicity Solar IVEM5048",
+                firmware=firmware,
+                metadata={"firmware_sample_timestamp": dt_util.utcnow().isoformat()},
+            ),
+        )
+
+    async def poll(
+        self, send: SendCommand, device: LocalDevice, *, cycle: int
+    ) -> dict[str, Any]:
+        values = await felicity.read_telemetry(send)
+        if device.firmware:
+            values["Software version"] = device.firmware
+        return values
+
+
 DRIVERS: tuple[LocalDriver, ...] = (
     P17Driver(),
     SmgModbusDriver(),
     Pi30Driver(),
+    FelicityDriver(),
 )
+
+
+def driver_for(key: str | None) -> LocalDriver | None:
+    """Return the registered driver with this key, or None.
+
+    The coordinator stores a driver's key on each device it discovered rather
+    than the driver itself, and it asks here for the policy that goes with it.
+    """
+    if not key:
+        return None
+    return next((driver for driver in DRIVERS if driver.key == key), None)
 
 
 async def discover_supported_devices(

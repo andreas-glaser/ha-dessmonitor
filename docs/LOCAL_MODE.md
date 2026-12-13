@@ -241,6 +241,22 @@ first.
 
 ## Supported read-only drivers
 
+- Felicity Solar IVEM5048 via Wi-Fi Plug Pro-03. The read-only probe verified
+  function 03 on firmware 1.401 through tunnel 258, outer address 1 and
+  Modbus unit 1. Discovery requires an exact device type/subtype match.
+  Hybrid pairs only with cloud devcode 2490 on a verified collector and
+  inverter address that matches uniquely on both sides. Valid local readings
+  take precedence; missing readings fall back to cloud, including cached
+  cloud when the vendor is unavailable. Cached measurements keep their
+  original timestamps and may be stale. BMS SOC and energy remain
+  cloud-sourced.
+  Sustained polling and SmartESS coexistence were observed on a later
+  production build that includes this driver. Natural grid restoration
+  remains unverified. Only one local callback owner should use the
+  collector. If cloud uploads pause, stop local polling and check for a new
+  SmartESS timestamp before re-enabling local mode. Firmware determines
+  whether cloud uploads resume after the callback closes.
+
 - PI17/PI18 ASCII telemetry, with strict length and CRC validation. The inverter's
   `PI` response selects P17's escaped CRC encoding or PI18's raw CRC encoding;
   tunnel and cloud device codes do not select the field layout.
@@ -677,9 +693,26 @@ logger:
     custom_components.dessmonitor: debug
 ```
 
-Debug messages avoid authentication tokens and full protocol payloads, but may
-include collector product numbers, device serials, private IP addresses, and
-live readings. Review logs and reports before sharing them.
+Debug messages avoid authentication tokens and the inverter payloads
+themselves, but may include collector product numbers, device serials, private
+IP addresses, and live readings. Review logs and reports before sharing them.
+
+To see the frames as well - only when a maintainer asks, because these carry
+whatever the inverter answered - name their own logger beside the one above:
+
+```yaml
+logger:
+  logs:
+    custom_components.dessmonitor: debug
+    custom_components.dessmonitor.local.server.frames: debug
+```
+
+That adds a `request=` and a `response=` line per exchange, each rendering the
+payload twice: as hex, and as text for the printable bytes. The tunnel carries
+two kinds of traffic and the two renderings read one each - a PI30 or P17
+command is ASCII with a binary checksum on the end, while SMG is Modbus, where
+every byte is a number. A payload longer than 192 bytes is cut, which a
+trailing `...` says; no normal reply reaches that.
 
 ## Testing discovery diagnostics from dev
 

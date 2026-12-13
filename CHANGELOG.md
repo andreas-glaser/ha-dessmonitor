@@ -7,6 +7,181 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0-rc.6] - 2026-12-14
+
+Sixth candidate for 3.2.0, carrying everything in rc.1 to rc.5 plus the
+changes below.
+See the [HACS prerelease installation steps](https://github.com/andreas-glaser/ha-dessmonitor/blob/v3.2.0-rc.6/docs/RELEASE_CANDIDATES.md#install-the-rc-manually-in-hacs).
+
+**Why this candidate exists.** The fix to read first is the one in Fixed: a
+hybrid entry with both transports down republished the oldest reading it held
+over the newest, which on one account put a state of charge from the previous
+morning on the dashboard every time the local link reconnected. That changes
+what every hybrid entry publishes during a cloud outage and has not been in a
+tag before this one. The rest is new hardware - two devcodes and a fourth
+local protocol - and none of it moves or renames an entity on any existing
+installation.
+
+### Added
+- **The local log can show the inverter frames** (#98, asked for by
+  @TBRoach). `custom_components.dessmonitor.local.server.frames: debug`,
+  named beside the integration's own logger, adds the payload of every
+  forward request and reply, rendered both as hex and as text for the
+  printable bytes - a PI30 or P17 command is ASCII with a binary checksum on
+  the end, while SMG is Modbus, where every byte is a number, and a collector
+  whose framing is in question needs whichever of the two its traffic is.
+
+  It is a separate logger on purpose. Every other debug line in the local
+  package is payload-free and the local-mode guide says so, which is a
+  promise to every installation rather than a detail, so turning the
+  integration up to debug does not start putting an inverter's answers in the
+  log; one more line of YAML does. Four rounds of diagnosis on the collector
+  in #98 were answered by counting bytes rather than reading them, and what
+  is still unknown about that firmware - what a non-empty reply from it looks
+  like - is a question no log has been able to answer.
+
+- **Devcode 6400 support, for the PIP 12KW MAX off-grid machine** (#115, by
+  @nasko77, from a diagnostics download on a 12 kW 220-240 V unit with both
+  AC outputs live). Sixty-four of the collector's seventy-eight readings
+  reached no entity before this, because no profile for the devcode existed.
+
+  What it now publishes: both arrays as voltage, current and charging power;
+  the battery as voltage, state of charge, charge and discharge current and
+  charge and discharge power; the first AC output as voltage, frequency and
+  apparent power beside the machine's active power and load percent, and the
+  second output as its own voltage and frequency; grid voltage, frequency,
+  import power and feed-in power; the running state, the output priority and
+  the charger priority; seven nameplate ratings as diagnostic sensors; and
+  twenty-four counters - a day, a month, a year and a lifetime figure for
+  each of PV generation, load consumption, battery charge, battery
+  discharge, grid import and grid export.
+
+  Every counter arrives in watt-hours and every sensor publishes
+  kilowatt-hours, the lifetime figures included: this collector reports
+  610900 Wh against the summary endpoint's 610.9 kWh in the same download,
+  where devcode 2452 reports its own lifetime figure in kilowatt-hours
+  already. The scaling is therefore declared per devcode from the unit the
+  collector itself labels each counter with.
+
+  The nine setpoints the collector returns among the telemetry are declared
+  as settings rather than mapped onto sensors, each checked against the
+  control it is the value of, so the support card no longer reports them as
+  readings that are missing. Reading titles are resolved the way devcode
+  2451 resolves the same spellings, since the two collectors share a
+  vocabulary and one vendor title must not mean two things.
+
+  Ten canonical readings are new and reach no existing installation: battery
+  discharge power, grid feed-in power, the monthly and yearly battery charge
+  and discharge counters, and the daily, monthly and yearly grid import and
+  export counters.
+
+- **Devcode 2334 writes five more settings over the local link** (#114, by
+  @banyaigabor-web, from a diagnostics download on an EASUN 3.5 kW / 24 V
+  hybrid behind an Eybond collector speaking PI30). Output source priority,
+  output frequency, maximum AC charging current, and the bulk and float
+  charging voltages now pair with the inverter's own `POP`, `F`, `MUCHGC`,
+  `PCVV` and `PBFT` commands, so a write on any of the five reaches the
+  inverter directly and is reported only once the inverter has read the new
+  value back. Before this, three of the devcode's nine controls paired and
+  the rest went through the cloud - which is the path a local link exists to
+  survive, and the reporter spent about 25 hours of the 12 December platform
+  incident unable to write a charging voltage with the inverter answering
+  every question put to it locally.
+
+  Each pairing rests on the cloud control and the inverter's rating reply
+  carrying the same figure in the same download, and the figures are asserted
+  against the committed evidence rather than described in a comment. The
+  battery type is deliberately left to pair on its labels, since declaring
+  that vocabulary would withdraw the two options that already translate to
+  gain the one that does not; the total charging current and the charger
+  priority are left alone because each has only one of the two sides a
+  pairing needs.
+
+- **Read-only local and hybrid monitoring for the Felicity Solar IVEM5048**
+  (#113, by @mmchokor, verified on CPU1 firmware 1.401 behind an Eybond Wi-Fi
+  Plug Pro-03). Thirteen readings - operating mode, charge stage, grid
+  status, voltage and frequency, battery voltage, current and power, output
+  voltage, active and apparent power, and PV voltage and power - are read
+  straight off the inverter over Modbus function 03 every five seconds,
+  against the cloud's five minutes. They overlay the cloud entities this
+  devcode already publishes, so no entity is added and none changes its
+  identity; state of charge and the energy counters stay cloud-sourced,
+  because those registers were not verified on hardware.
+
+  This is the fourth protocol this integration speaks locally, after
+  Voltronic PI30, PI18/P17 and MUST-family SMG, and the first contributed
+  one. It is also the honest answer to #110: the same devcode's owner
+  measured the vendor's surviving endpoint serving a snapshot six hours stale
+  during the 12 December incident, and an inverter on the owner's own network
+  answers in five seconds while the platform refuses every request.
+
+  The driver is tried last, after the three that shipped before it, so
+  hardware an existing driver identifies never reaches it and no existing
+  installation pays an extra probe round. Its gate is three conditions: the
+  collector's tunnel code must be 258, the device address 0 or 1, and
+  registers `0xF800`-`0xF801` must read the IVEM5048's own identity. Tunnel
+  code 258 is shared with PI30 machines, which is why both the ordering and
+  the identity read matter.
+
+- **A local driver declares how its readings are handled** (#113). Whether
+  one poll carries a device's whole reading set, whether a reading survives
+  the link dropping, whether samples are dated, whether an undetermined
+  register is omitted, and whether the cloud pairing is made by verified
+  route: five policies that used to be decided by comparing a driver's name
+  in the local coordinator and the hybrid merge. Each driver now states its
+  own, and the defaults are what the three existing drivers already did, so
+  nothing about them changes. Two of the five decide what an entry publishes
+  when readings stop arriving, which is the question #99 was about, and they
+  were the two being answered two different ways in one module.
+
+### Changed
+- Skip empty sensor readings so a later matching point can supply a value.
+  A numeric zero is still published; only an empty string is passed over.
+
+### Fixed
+- **A reading no longer jumps back to what the cloud last answered with when
+  neither transport is live** (#99, thanks to @DennisAppelman, who tracked it
+  across a day of history and then automated the download that proved it). A
+  hybrid entry whose cloud is refusing and whose local link briefly reconnects
+  had nothing live to publish for those seconds, and republished the retained
+  cloud payload - which is the oldest reading in the entry rather than the
+  newest, because whatever was published last came either from that same
+  payload or from a local reading taken after it. On this reporter's install
+  the cloud had been answering `ERR_SYSTEM_EXCEPTION` since 06:59 the previous
+  morning, so every reconnect put that morning's State of Charge back on the
+  dashboard - 42% against a battery really at 26%, with battery voltage moving
+  with it - for ten to twenty seconds at a time, and once for one minute and
+  fifty-eight seconds. Their emergency-charge automation stops grid charging
+  above 40% for two minutes and came within two seconds of acting on a
+  ten-hour-old figure.
+
+  With nothing live the measurements already published are kept. `Data Source`
+  still reads `Cached Cloud`, so an automation gated on live telemetry still
+  sees the outage, and the cloud payload's own timestamp is not held, so the
+  freshness sensor does not advance on a reading that did not move. A
+  cloud-only entry is unaffected, and an entry that has published nothing yet
+  still shows the retained snapshot, which is all it has.
+
+- **The pairing report no longer offers a cloud control that measures
+  something else** (#99, spotted by @DennisAppelman in his own download). A
+  setpoint has only its figure to pair on, and figures agree by coincidence:
+  his Battery Re-Charge Voltage sits at 50.0 V and his Output Frequency
+  control at 50.0 Hz, so the voltage setpoint listed the frequency control as
+  a candidate. Nothing was paired and no write could have gone astray, but
+  that report is where a maintainer reads a pairing off before declaring it,
+  and a renumbered or mismatched vocabulary written to the wrong register is
+  the failure this project takes most seriously (#87).
+
+  A figure match is now dropped when the two sides measure different
+  quantities. The platform declares a unit for almost none of its controls -
+  35 of devcode 2449's 39 carry none - so where it does not, the control's
+  name is resolved through the same table the readings use: "Output Frequency"
+  is a reading measured in Hz, while "Back to Grid Voltage" and "Battery
+  Cut-off Voltage" are setpoint names it does not know, and those still pair
+  on their figure as before. Only a contradiction excludes, because a
+  candidate list that drops a real pairing costs more than one carrying a
+  spurious entry. A name that matches is unaffected.
+
 ## [3.2.0-rc.5] - 2026-12-13
 
 Fifth candidate for 3.2.0, carrying everything in rc.1 to rc.4 plus the

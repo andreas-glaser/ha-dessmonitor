@@ -133,11 +133,14 @@ async def test_explicit_device_hint_precedes_collector_hint(
             diagnostics=diagnostics,
         )
     assert diagnostics.attempts[0].protocol == first_protocol
-    assert {attempt.protocol for attempt in diagnostics.attempts} == {
+    expected_protocols = {
         "p17",
         "smg_modbus",
         "pi30",
     }
+    if (configured or reported) == 258:
+        expected_protocols.add("felicity_ivem5048")
+    assert {attempt.protocol for attempt in diagnostics.attempts} == expected_protocols
 
 
 async def test_modbus_retry_attempts_keep_the_register_route() -> None:
