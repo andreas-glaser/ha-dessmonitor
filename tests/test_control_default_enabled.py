@@ -219,7 +219,8 @@ def test_the_flag_reaches_a_real_control_entity() -> None:
     assert ordinary.entity_registry_enabled_default is True
 
 
-def test_an_unreviewed_devcodes_control_entity_is_disabled() -> None:
-    entity: Any = _number_entity(567, "grid_level_overvoltage_protection_point")
+@pytest.mark.parametrize("devcode", [567, 2490])
+def test_an_unreviewed_devcodes_control_entity_is_disabled(devcode: int) -> None:
+    entity: Any = _number_entity(devcode, "grid_level_overvoltage_protection_point")
 
     assert entity.entity_registry_enabled_default is False

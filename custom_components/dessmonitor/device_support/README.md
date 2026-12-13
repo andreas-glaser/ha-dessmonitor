@@ -36,6 +36,18 @@ This directory contains device profiles for inverters connected through DessMoni
 - **devcode 2507**: Known to pair with ANENJI ANJ-6200W-48PL-WIFI
 - **devcode 6489**: Known to pair with a JSD Solar 5.5 kW 48 V hybrid inverter behind a `WFBLE.RTU.Bar` collector on firmware 7.6.5.11, on DessMonitor. This collector leads with a short dashboard block and then repeats the measurements in full sections, so `Output voltage` and the mains frequency each arrive twice and land on one sensor. The BMS reports its own voltage, current, temperature, SOC, capacity and charge limits beside the inverter's measurements of the same pack. Twenty setpoints it returns among the readings are declared in `SETTING_READINGS`, only one of which (`Maximum charging current`) is also a control. `BMS status`, the two BMS code words and `DCDC control status` stay unmapped: they carry no unit and no report says what their values mean. `system time` and `Power generation statistics time` are clock-shaped controls whose read format is still unobserved, so `TEMPORAL_CONTROLS` does not yet classify them.
 
+- **devcode 2490**: Felicity Solar IVEM5048 with a Wi-Fi Plug Pro-03 collector. See the [Felicity telemetry notes](#felicity-solar-ivem5048-devcode-2490).
+
+### Felicity Solar IVEM5048 (devcode 2490)
+
+Read-only DessMonitor cloud telemetry was verified on Home Assistant 2026.12.1 Container with an FLA48250 battery, collector firmware 3.1.1.1, and inverter CPU1 firmware 1.401. SmartESS continued to work. Grid loss and restoration transitions on the live installation remain pending. Inverter controls stay disabled by default.
+
+- **Utility and load:** Grid and output voltage, output active and apparent power, grid status, line and load flow, and load connection permission. The inverter reports utility status independently of its operating mode. `BatteryMode` is displayed as `Battery`, `BypassMode` as `Grid Mode`, and unrecognized modes as `Unknown`. The sampled AC input frequency was zero even in bypass, so a reported zero reads as unknown.
+- **Battery and solar:** BMS state of charge, signed battery power and current, battery status and flow, charger stage, PV voltage and power, PV status, and MPPT flow. The charger stage describes what the inverter reports and can read `Bulk charge` while the battery discharges.
+- **Energy:** Daily, monthly, and yearly PV generation and load consumption. Daily PV generation uses the existing `energyToday` entity. The detailed `Energy stored function` appears as **Reported Stored Energy Counter**, a diagnostic in kWh without long-term statistics. Its lifetime meaning remains unverified. The summary `energyTotal` and `outpower` entities retain their original sources and units.
+
+For utility monitoring, use fresh grid status and input voltage together. Cloud sampling can miss short outages. The [sanitized evidence](../../../docs/evidence/devcodes/analysis_2490.json) contains the diagnostic telemetry and the additional states observed in the historical export, with device and collector identities removed.
+
 ### Device Metadata
 
 Each `devcode_XXXX.py` exposes a `DEVICE_INFO` block that describes the collector. When known, populate the optional `known_inverters` list with inverter model names (e.g., `["POW-HVM6.2K-48V-LIP"]`) so contributors quickly see which hardware has been validated for that devcode.

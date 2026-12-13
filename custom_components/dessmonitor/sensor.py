@@ -37,6 +37,7 @@ from .device_support import (
     get_all_output_priorities,
     is_devcode_supported,
 )
+from .device_support.device_registry import get_devcode_config
 from .sensor_titles import (
     normalize_sensor_title,
     resolve_sensor_key,
@@ -75,6 +76,10 @@ TEXT_SENSOR_TITLES = {
     "PV Status",
     "Grid Status",
     "Load Status",
+    "Line Flow",
+    "Battery Flow",
+    "Load Connection Permission",
+    "PV MPPT Flow",
     # A version is a label, not a quantity. Read as a number it either
     # vanished - "V1.08", "1.08.3" and "0080-A" cannot survive float(), so
     # the sensor read unknown with nothing in the log to say why - or lost a
@@ -312,7 +317,14 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         self._device_meta = device_meta
         self._collector_meta = collector_meta
         self._sensor_type = sensor_type
-        self._source_titles = source_titles or {sensor_type}
+        devcode = _normalize_devcode(device_meta.get("devcode"))
+        profile = get_devcode_config(devcode) if devcode is not None else None
+        # A profile can declare an equivalent source that is absent at setup.
+        # The legacy daily counter may start with only the plant-summary title.
+        source_aliases = (
+            (profile or {}).get("sensor_source_aliases", {}).get(sensor_type, ())
+        )
+        self._source_titles = (source_titles or {sensor_type}).union(source_aliases)
         # Compared in their normalized form. The cloud and a local driver can
         # spell one reading differently: devcode 2452 reports "Grid frequency"
         # while the PI18 profile emits "Grid Frequency", and the hybrid overlay
@@ -435,6 +447,8 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
             )
         elif sensor_config.get("device_class") == "timestamp":
             self._attr_device_class = SensorDeviceClass.TIMESTAMP
+        elif sensor_config.get("device_class") == "battery":
+            self._attr_device_class = SensorDeviceClass.BATTERY
 
         state_class = sensor_config.get("state_class")
         if state_class == "measurement":

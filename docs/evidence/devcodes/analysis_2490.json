@@ -1,0 +1,528 @@
+{
+  "data": {
+    "devices": [
+      {
+        "report_version": 7,
+        "source": "device_diagnostics",
+        "api_profile": "dessmonitor_ess",
+        "integration_version": "3.1.0",
+        "devcode": 2490,
+        "device_address": 1,
+        "support": {
+          "status": "unsupported",
+          "profile": null,
+          "known_inverters": [],
+          "resolved": 8,
+          "unresolved": 32,
+          "total": 40,
+          "excluded": {
+            "attribute_readings": 3,
+            "declared_settings": 0,
+            "declared_absent": 0
+          },
+          "sensors": 8,
+          "unresolved_with_unit": [
+            {
+              "title": "AC intput frequency",
+              "unit": "HZ",
+              "sample": "0.00"
+            },
+            {
+              "title": "AC intput voltage",
+              "unit": "V",
+              "sample": "0.0"
+            },
+            {
+              "title": "AC output active power",
+              "unit": "W",
+              "sample": "501"
+            },
+            {
+              "title": "AC output apparent power",
+              "unit": "VA",
+              "sample": "529"
+            },
+            {
+              "title": "AC output voltage",
+              "unit": "V",
+              "sample": "229.9"
+            },
+            {
+              "title": "BMSSoc",
+              "unit": "%",
+              "sample": "73"
+            },
+            {
+              "title": "Energy stored function",
+              "unit": "kWh",
+              "sample": "12627.971"
+            },
+            {
+              "title": "Load consumption energy inquiry This day",
+              "unit": "kWh",
+              "sample": "2.314"
+            },
+            {
+              "title": "Load consumption energy inquiry This month",
+              "unit": "kWh",
+              "sample": "70.575"
+            },
+            {
+              "title": "Load consumption energy inquiry This year",
+              "unit": "kWh",
+              "sample": "3576.568"
+            },
+            {
+              "title": "PV Generated energy inquiry This day",
+              "unit": "kWh",
+              "sample": "0.200"
+            },
+            {
+              "title": "PV Generated energy inquiry This month",
+              "unit": "kWh",
+              "sample": "59.534"
+            },
+            {
+              "title": "PV Generated energy inquiry This year",
+              "unit": "kWh",
+              "sample": "3562.244"
+            },
+            {
+              "title": "PV input power",
+              "unit": "W",
+              "sample": "239"
+            },
+            {
+              "title": "PV input voltage",
+              "unit": "V",
+              "sample": "246.2"
+            }
+          ],
+          "unresolved_without_unit": [
+            "Batter flow",
+            "Battery charging stage",
+            "Battery connect",
+            "BMSConnetNum",
+            "CPU1 F/W Version",
+            "CPU2 F/W Version",
+            "DeviceType",
+            "Line connect",
+            "Line flow",
+            "Load connect",
+            "Load flow",
+            "Power flow version",
+            "PV input connect",
+            "PV MPPT flow",
+            "SettingDataSn",
+            "SubType",
+            "Working mode"
+          ]
+        },
+        "readings": [
+          {
+            "title": "id",
+            "value": "",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Timestamp",
+            "value": "",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Serial number",
+            "value": "",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "DeviceType",
+            "value": "High frequency inverter",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "SubType",
+            "value": "--",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "CPU1 F/W Version",
+            "value": "1.401",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "CPU2 F/W Version",
+            "value": "0.000",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "SettingDataSn",
+            "value": "4",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Working mode",
+            "value": "BatteryMode",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery charging stage",
+            "value": "Bulk charge",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery voltage",
+            "value": "53.28",
+            "unit": "V",
+            "resolved_key": "Battery Voltage",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Battery current",
+            "value": "-7",
+            "unit": "A",
+            "resolved_key": "Battery Current",
+            "sensor_unit": "A"
+          },
+          {
+            "title": "Battery Power",
+            "value": "-410",
+            "unit": "W",
+            "resolved_key": "Battery Power",
+            "sensor_unit": "W"
+          },
+          {
+            "title": "AC output voltage",
+            "value": "229.9",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC intput voltage",
+            "value": "0.0",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC intput frequency",
+            "value": "0.00",
+            "unit": "HZ",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC output active power",
+            "value": "501",
+            "unit": "W",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC output apparent power",
+            "value": "529",
+            "unit": "VA",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Load percentage",
+            "value": "10",
+            "unit": "%",
+            "resolved_key": "Load Percent",
+            "sensor_unit": "%"
+          },
+          {
+            "title": "PV input voltage",
+            "value": "246.2",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV input power",
+            "value": "239",
+            "unit": "W",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Energy stored function",
+            "value": "12627.971",
+            "unit": "kWh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV Generated energy inquiry This year",
+            "value": "3562.244",
+            "unit": "kWh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Load consumption energy inquiry This year",
+            "value": "3576.568",
+            "unit": "kWh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV Generated energy inquiry This month",
+            "value": "59.534",
+            "unit": "kWh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Load consumption energy inquiry This month",
+            "value": "70.575",
+            "unit": "kWh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV Generated energy inquiry This day",
+            "value": "0.200",
+            "unit": "kWh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Load consumption energy inquiry This day",
+            "value": "2.314",
+            "unit": "kWh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Line flow",
+            "value": "No power flow",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Batter flow",
+            "value": "Battery discharging",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Load connect",
+            "value": "Load connect allowable",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV input connect",
+            "value": "PV input normal",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Line connect",
+            "value": "Line abnormal",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery connect",
+            "value": "Battery connected",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Power flow version",
+            "value": "Power flow version supported",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Load flow",
+            "value": "Load connected",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV MPPT flow",
+            "value": "PV MPPT working",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "BMSConnetNum",
+            "value": "1",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "BMSSoc",
+            "value": "73",
+            "unit": "%",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "outpower",
+            "value": "0.2390",
+            "unit": "kW",
+            "resolved_key": "outpower",
+            "sensor_unit": "kW"
+          },
+          {
+            "title": "energyToday",
+            "value": "0.2000",
+            "unit": "kWh",
+            "resolved_key": "energyToday",
+            "sensor_unit": "kWh"
+          },
+          {
+            "title": "energyTotal",
+            "value": "12627.9700",
+            "unit": "kWh",
+            "resolved_key": "energyTotal",
+            "sensor_unit": "kWh"
+          },
+          {
+            "title": "Data Source",
+            "value": "Cloud",
+            "unit": "",
+            "resolved_key": "Data Source",
+            "sensor_unit": null
+          }
+        ],
+        "observed_values": {
+          "Batter flow": {
+            "values": [
+              "Battery discharging",
+              "Battery charging"
+            ],
+            "observations": 91,
+            "truncated": false
+          },
+          "Battery charging stage": {
+            "values": [
+              "No charge",
+              "Bulk charge"
+            ],
+            "observations": 91,
+            "truncated": false
+          },
+          "Battery connect": {
+            "values": [
+              "Battery connected"
+            ],
+            "observations": 3,
+            "truncated": false
+          },
+          "DeviceType": {
+            "values": [
+              "High frequency inverter"
+            ],
+            "observations": 3,
+            "truncated": false
+          },
+          "Line connect": {
+            "values": [
+              "Line abnormal",
+              "Line normal"
+            ],
+            "observations": 91,
+            "truncated": false
+          },
+          "Line flow": {
+            "values": [
+              "No power flow",
+              "Draw power from Line"
+            ],
+            "observations": 91,
+            "truncated": false
+          },
+          "Load connect": {
+            "values": [
+              "Load connect allowable"
+            ],
+            "observations": 3,
+            "truncated": false
+          },
+          "Load flow": {
+            "values": [
+              "Load connected"
+            ],
+            "observations": 3,
+            "truncated": false
+          },
+          "Power flow version": {
+            "values": [
+              "Power flow version supported"
+            ],
+            "observations": 3,
+            "truncated": false
+          },
+          "PV input connect": {
+            "values": [
+              "PV not connected",
+              "PV input normal"
+            ],
+            "observations": 91,
+            "truncated": false
+          },
+          "PV MPPT flow": {
+            "values": [
+              "No power flow",
+              "PV MPPT working"
+            ],
+            "observations": 91,
+            "truncated": false
+          },
+          "SubType": {
+            "values": [
+              "--"
+            ],
+            "observations": 3,
+            "truncated": false
+          },
+          "Working mode": {
+            "values": [
+              "BatteryMode",
+              "BypassMode"
+            ],
+            "observations": 91,
+            "truncated": false
+          }
+        },
+        "checksum": "bbbd13e9b6deaf60ce93c1d1e70663b48082005e32e8bf190c87c01cb372e9a3"
+      }
+    ]
+  }
+}
