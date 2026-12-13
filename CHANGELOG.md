@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0-rc.5] - 2026-12-13
+
+Fifth candidate for 3.2.0, carrying everything in rc.1 to rc.4 plus the
+changes below.
+See the [HACS prerelease installation steps](https://github.com/andreas-glaser/ha-dessmonitor/blob/v3.2.0-rc.5/docs/RELEASE_CANDIDATES.md#install-the-rc-manually-in-hacs).
+
+**Why this candidate exists.** Two of the reports that arrived on rc.4 turned
+out to be about this integration rather than about the hardware or the vendor.
+In one, local discovery had decoded a complete inverter and threw it away; in
+the other, the diagnostics download was describing an account that did not
+exist. The rename below is the smaller change but the one to read first if you
+run devcode 697.
+
 ### Added
 - **Read-only cloud support for the Felicity Solar IVEM5048 (devcode 2490)**
   (#108, by @mmchokor, verified on CPU1 firmware 1.401 behind a Wi-Fi Plug
