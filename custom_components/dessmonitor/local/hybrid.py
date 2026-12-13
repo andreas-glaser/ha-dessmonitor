@@ -361,7 +361,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             if not isinstance(previous, dict):
                 continue
             held = {
-                point["title"]: point.get("val")
+                point["title"]: point
                 for point in previous.get("data", [])
                 if isinstance(point, dict)
                 and point.get("title") not in _UNHELD_TITLES
@@ -373,7 +373,12 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 title = point.get("title")
                 if title in _UNHELD_TITLES or title not in held:
                     continue
-                point["val"] = held[title]
+                previous_point = held[title]
+                point["val"] = previous_point.get("val")
+                for key in ("sample_timestamp", "sample_source"):
+                    point.pop(key, None)
+                    if key in previous_point:
+                        point[key] = previous_point[key]
         return merged
 
     def _hold_cumulative_totals(self, merged: dict[str, Any]) -> dict[str, Any]:
@@ -934,7 +939,9 @@ def merge_cloud_and_local(
                 cloud_points = [
                     {
                         **point,
-                        "sample_source": source_for(cloud_serial),
+                        "sample_source": point.get(
+                            "sample_source", source_for(cloud_serial)
+                        ),
                         "sample_timestamp": point.get("sample_timestamp", timestamp),
                     }
                     for point in cloud_points
@@ -1067,7 +1074,9 @@ def _find_local_match(
         if device.get("local_protocol") != FELICITY_DRIVER_KEY:
             return True
         return (
-            str(cloud_payload.get("device", {}).get("devcode")) == "2490"
+            device.get("devcode") is not None
+            and str(cloud_payload.get("device", {}).get("devcode"))
+            == str(device["devcode"])
             and device.get("local_address_verified") is True
             and cloud_route is not None
             and _collector_route(local_payload) == cloud_route

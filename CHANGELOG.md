@@ -82,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through keeps its closed list, and a test now holds it there.
 
 ### Changed
+- Skip empty sensor readings so a later matching point can supply a value.
+
 - **Devcode 697 publishes its two charger readings as `PV Charger Current` and
   `PV Charger Power`** (#103, #106, on @ebolysoft-sl's measurements). Two
   windows on that reporter's MD PV18-5048 VHM settled what the fields measure:

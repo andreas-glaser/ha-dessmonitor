@@ -153,6 +153,7 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
             "device": {
                 "devaddr": 1,
                 "local_protocol": felicity.DRIVER_KEY,
+                "devcode": 2490,
                 "local_address_verified": True,
             },
             "data": [
@@ -241,6 +242,7 @@ def test_felicity_overlay_requires_unique_collector_and_address(devcode, associa
             "device": {
                 "devaddr": address,
                 "local_protocol": felicity.DRIVER_KEY,
+                "devcode": 2490,
                 "local_address_verified": verified,
             },
             "data": [{"title": "Grid Voltage", "val": voltage}],
@@ -310,6 +312,7 @@ def test_2490_provenance_follows_selected_alias(hass, hybrid):
             "device": {
                 "devaddr": 1,
                 "local_protocol": felicity.DRIVER_KEY,
+                "devcode": 2490,
                 "local_address_verified": True,
             },
             "data": [
@@ -339,16 +342,17 @@ def test_2490_provenance_follows_selected_alias(hass, hybrid):
     )
     frequency = entities["CLOUD_grid_frequency"]
     assert frequency.native_value == 50
-    assert frequency.extra_state_attributes == {
-        "reading_source": "Cached Cloud",
-        "last_updated": "original-measurement",
-    }
+    expected_frequency_attrs = {"last_updated": "original-measurement"}
+    if hybrid:
+        expected_frequency_attrs["reading_source"] = "Cached Cloud"
+    assert frequency.extra_state_attributes == expected_frequency_attrs
     voltage = entities["CLOUD_grid_voltage"]
     assert voltage.native_value == (0 if hybrid else 220)
-    assert voltage.extra_state_attributes == {
-        "reading_source": "Local" if hybrid else "Cached Cloud",
-        "last_updated": "latest-local" if hybrid else "snapshot",
-    }
+    assert voltage.extra_state_attributes == (
+        {"reading_source": "Local", "last_updated": "latest-local"}
+        if hybrid
+        else {"last_updated": "snapshot"}
+    )
 
     cloud["CLOUD"]["data"].pop(2)
     coordinator.data = merge_cloud_and_local(
