@@ -108,6 +108,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **A diagnostics download taken during a cloud outage now reports the controls
+  the entry is actually publishing** (#107, #109, with @Vovchykd's and
+  @yurkila's files). The download asks the platform for the control field list
+  again rather than reading the list the entry is serving from, so an outage
+  that the stored-list restore had already survived was reported as an account
+  with no controls at all: the file in #107 says `field_list_restored: true`
+  beside `control_fields: []`. Every pairing a reporter gets asked for -
+  `local_control.cloud_pairing`, the write history, which cloud control goes
+  with which inverter command - is built from that list, so the one download
+  taken in the hour when it matters answered none of those questions. The
+  fetch is still attempted first, because a live list is better evidence when
+  there is one, and `control_error` still names the refusal.
+
+  The two endpoints are also asked separately now. They shared a try block, so
+  `queryDeviceCtrlField` refusing discarded the parameter read as well -
+  which on both of these accounts was still answering with live readings.
+
 - **An inverter already identified on the local link is no longer thrown away
   when the session drops while the next address is probed** (#98, thanks to
   @TBRoach, whose fourth log is what made this visible). Discovery walks the

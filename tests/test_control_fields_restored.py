@@ -218,3 +218,66 @@ async def test_the_download_says_whether_the_list_was_restored(
         )
     finally:
         await coordinator.async_shutdown()
+
+
+async def test_the_download_reports_the_list_the_entry_is_publishing_from(
+    hass: HomeAssistant,
+) -> None:
+    """#107, #109: the file said no controls while the entry was publishing them.
+
+    The download asks the platform for the field list again rather than
+    reading the cache, so during the outage the restore exists to survive it
+    reported ``control_fields: []`` beside ``field_list_restored: true`` - and
+    every pairing a reporter is asked for is built from that empty list.
+    """
+    from custom_components.dessmonitor import _fetch_control_details
+
+    coordinator = _coordinator(hass)
+    try:
+        assert await _controls(coordinator) == CONTROLS
+        coordinator.api.get_device_control_fields.side_effect = DessMonitorError(
+            "ERR_FAIL", 1
+        )
+        coordinator.api.get_device_parameters.return_value = {
+            "Battery Voltage": {"value": "57.3", "unit": "V", "id": "bt_volt"}
+        }
+
+        fields, parameters, error = await _fetch_control_details(
+            coordinator,
+            SERIAL,
+            _cloud()[SERIAL],
+            _cloud()[SERIAL]["data"],
+        )
+
+        assert error == "ERR_FAIL"
+        assert set(fields) == set(CONTROLS)
+        # The endpoint that refused is not the one that answers for these.
+        assert "Battery Voltage" in parameters
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_a_refused_parameter_read_does_not_blank_the_controls(
+    hass: HomeAssistant,
+) -> None:
+    """The two endpoints are asked separately; one refusing is not both."""
+    from custom_components.dessmonitor import _fetch_control_details
+
+    coordinator = _coordinator(hass)
+    try:
+        coordinator.api.get_device_parameters.side_effect = DessMonitorError(
+            "ERR_SYSTEM_EXCEPTION", 3
+        )
+
+        fields, parameters, error = await _fetch_control_details(
+            coordinator,
+            SERIAL,
+            _cloud()[SERIAL],
+            _cloud()[SERIAL]["data"],
+        )
+
+        assert set(fields) == set(CONTROLS)
+        assert parameters == {}
+        assert error == "ERR_SYSTEM_EXCEPTION"
+    finally:
+        await coordinator.async_shutdown()

@@ -2425,28 +2425,55 @@ async def _fetch_control_details(
 
     collector_meta = device_info.get("collector", {})
     device_meta = device_info.get("device", {})
+    route = {
+        "pn": collector_meta.get("pn"),
+        "devcode": device_meta.get("devcode"),
+        "devaddr": device_meta.get("devaddr"),
+        "sn": device_sn,
+    }
 
+    # Asked for separately, because one endpoint refusing says nothing about
+    # the other. The two used to share a try block, so the accounts in #107
+    # and #109 - where ``queryDeviceCtrlField`` answered ERR_FAIL while
+    # ``queryDeviceParsEs`` kept answering with live readings - produced a
+    # download with an empty parameter list that the platform would have
+    # filled.
+    control_error: str | None = None
+    control_fields: dict[str, Any] = {}
     try:
-        _LOGGER.debug("Fetching control fields and parameters for device %s", device_sn)
-        control_fields = await coordinator.api.get_device_control_fields(
-            pn=collector_meta.get("pn"),
-            devcode=device_meta.get("devcode"),
-            devaddr=device_meta.get("devaddr"),
-            sn=device_sn,
-        )
-        device_parameters = await coordinator.api.get_device_parameters(
-            pn=collector_meta.get("pn"),
-            devcode=device_meta.get("devcode"),
-            devaddr=device_meta.get("devaddr"),
-            sn=device_sn,
-        )
+        _LOGGER.debug("Fetching control fields for device %s", device_sn)
+        control_fields = await coordinator.api.get_device_control_fields(**route)
     except Exception as err:  # pylint: disable=broad-except
+        control_error = str(err)
         _LOGGER.warning(
-            "Failed to fetch control fields/parameters for device %s: %s",
-            device_sn,
-            err,
+            "Failed to fetch control fields for device %s: %s", device_sn, err
         )
-        return {}, {}, str(err)
+
+    device_parameters: dict[str, Any] = {}
+    try:
+        _LOGGER.debug("Fetching parameters for device %s", device_sn)
+        device_parameters = await coordinator.api.get_device_parameters(**route)
+    except Exception as err:  # pylint: disable=broad-except
+        if control_error is None:
+            control_error = str(err)
+        _LOGGER.warning("Failed to fetch parameters for device %s: %s", device_sn, err)
+
+    if not control_fields:
+        # The list this entry is actually publishing its controls from. The
+        # download asks the platform again rather than reading the cache, so
+        # an outage that the stored-list restore had already survived was
+        # reported as an account with no controls at all: #107's file says
+        # ``field_list_restored: true`` beside ``control_fields: []``, and
+        # every pairing a reporter is asked for is built from that empty list
+        # (#99, #107, #109). The fetch is still attempted first, because a
+        # live list is the better evidence when there is one.
+        stored = getattr(coordinator, "ctrl_field_cache", {})
+        cached = stored.get(device_sn) if isinstance(stored, dict) else None
+        if isinstance(cached, dict) and cached:
+            _LOGGER.debug(
+                "Reporting device %s's controls from the stored field list", device_sn
+            )
+            control_fields = cached
 
     formatted_fields = _format_control_fields(
         control_fields,
@@ -2460,7 +2487,7 @@ async def _fetch_control_details(
         len(device_parameters),
         device_sn,
     )
-    return formatted_fields, device_parameters, None
+    return formatted_fields, device_parameters, control_error
 
 
 def _known_control_values(
