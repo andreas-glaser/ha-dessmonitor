@@ -36,7 +36,7 @@ from ..sensor_titles import (
     sensor_display_name,
 )
 from .coordinator import DessMonitorLocalCoordinator
-from .felicity import DRIVER_KEY as FELICITY_DRIVER_KEY
+from .drivers import ReadingPolicy, driver_for
 from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
 from .settings import (
@@ -924,10 +924,11 @@ def merge_cloud_and_local(
             local_serial, local_payload = local_match
             cloud_points = cloud_payload.get("data", [])
             local_points = local_payload.get("data", [])
-            if (
-                local_payload.get("device", {}).get("local_protocol")
-                == FELICITY_DRIVER_KEY
-            ):
+            policy = _local_reading_policy(local_payload)
+            if policy.sample_provenance:
+                # The local side dates every point it returns, so the cloud's
+                # own points are dated too: a merge of dated and undated
+                # readings could not say which transport an entity is holding.
                 timestamp = next(
                     (
                         point.get("val")
@@ -946,6 +947,9 @@ def merge_cloud_and_local(
                     }
                     for point in cloud_points
                 ]
+            if policy.omits_undetermined_readings:
+                # A register this driver could not determine is absent rather
+                # than empty, so the cloud's own figure shows through.
                 local_points = [
                     point
                     for point in local_points
@@ -1048,6 +1052,18 @@ def _devices_per_collector(
     return counts
 
 
+def _local_reading_policy(local_payload: dict[str, Any]) -> ReadingPolicy:
+    """Return the policy declared by the driver that produced a local payload.
+
+    The payload carries its driver's key under ``local_protocol``, which is
+    what the local coordinator publishes. An unknown key answers with the
+    defaults, so a payload from a driver this build does not have is merged
+    the way every driver but one wants.
+    """
+    driver = driver_for(local_payload.get("device", {}).get("local_protocol"))
+    return driver.policy if driver is not None else ReadingPolicy()
+
+
 def _collector_route(payload: dict[str, Any]) -> tuple[str, str] | None:
     collector = payload.get("collector", {}).get("pn")
     address = payload.get("device", {}).get("devaddr")
@@ -1071,7 +1087,7 @@ def _find_local_match(
 
     def compatible(local_payload: dict[str, Any]) -> bool:
         device = local_payload.get("device", {})
-        if device.get("local_protocol") != FELICITY_DRIVER_KEY:
+        if not _local_reading_policy(local_payload).matches_cloud_by_verified_route:
             return True
         return (
             device.get("devcode") is not None
@@ -1101,9 +1117,7 @@ def _find_local_match(
         if not cloud_collector or cloud_collector != local_collector:
             continue
         local_address = local_payload.get("device", {}).get("devaddr")
-        if local_payload.get("device", {}).get(
-            "local_protocol"
-        ) == FELICITY_DRIVER_KEY or (
+        if _local_reading_policy(local_payload).matches_cloud_by_verified_route or (
             cloud_address is not None and cloud_address == local_address
         ):
             return local_serial, local_payload

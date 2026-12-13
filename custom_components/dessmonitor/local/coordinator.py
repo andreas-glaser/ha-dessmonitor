@@ -38,8 +38,13 @@ from ..sensor_titles import resolve_sensor_key, sensor_unit
 from .announcer import CollectorAnnouncer
 from .diagnostics import ProbeDiagnostics
 from .discovery import inverter_addresses
-from .drivers import LocalDevice, LocalDriver, discover_supported_devices
-from .felicity import DRIVER_KEY as FELICITY_DRIVER_KEY
+from .drivers import (
+    LocalDevice,
+    LocalDriver,
+    ReadingPolicy,
+    discover_supported_devices,
+    driver_for,
+)
 from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
 from .server import CollectorIdentity, CollectorServer
@@ -90,6 +95,18 @@ _MAX_RESTART_DELAY_DOUBLINGS = 16
 
 class InverterSilent(Exception):
     """The collector connection is healthy but the inverter answered nothing."""
+
+
+def _driver_policy(device: LocalDevice) -> ReadingPolicy:
+    """Return the reading policy declared by the driver that found a device.
+
+    An unresolvable key falls back to the defaults, which are the retaining
+    answers: that is what every driver but one wants, and the alternative
+    would clear an entry on the strength of a lookup miss. Nothing reaches it
+    today, since a device cannot outlive the driver that discovered it.
+    """
+    driver = driver_for(device.driver_key)
+    return driver.policy if driver is not None else ReadingPolicy()
 
 
 class DessMonitorLocalCoordinator(DataUpdateCoordinator):
@@ -197,6 +214,15 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
     def driver_key(self) -> str | None:
         """Return the local protocol in use, once one has been identified."""
         return self._driver.key if self._driver is not None else None
+
+    @property
+    def _clears_on_failure(self) -> bool:
+        """Whether this transport's readings die with the link.
+
+        False until a driver is identified, so a transport that has never
+        succeeded is not reported as one whose readings have just been lost.
+        """
+        return bool(self._driver is not None and self._driver.policy.clears_on_failure)
 
     @property
     def control_enabled(self) -> bool:
@@ -396,10 +422,13 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Return pushed local data when Home Assistant requests a refresh."""
-        if self.driver_key == FELICITY_DRIVER_KEY and (
+        if self._clears_on_failure and (
             not self.last_update_success or not self.connected
         ):
-            raise UpdateFailed("Local Felicity telemetry is unavailable")
+            # This driver's readings are only true while the link is up, so
+            # there is nothing to hand back: the entry reports unavailable
+            # rather than its last sample.
+            raise UpdateFailed("Local telemetry is unavailable")
         return self.data or {}
 
     async def _async_collector_ready(self, identity: CollectorIdentity) -> None:
@@ -634,7 +663,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 self.async_set_updated_data(self._coordinator_data())
             else:
                 failures += 1
-                if failures == 1 and self.driver_key == FELICITY_DRIVER_KEY:
+                if failures == 1 and self._clears_on_failure:
                     self.async_set_updated_data({})
                 if failures >= 3:
                     # Whether the collector is also gone is decided by its own
@@ -664,7 +693,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     err,
                 )
                 continue
-            if device.driver_key == FELICITY_DRIVER_KEY:
+            if _driver_policy(device).whole_snapshot:
                 device.values = values
             else:
                 device.values.update(values)
@@ -752,7 +781,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                                 else timestamp
                             ),
                         }
-                        if device.driver_key == FELICITY_DRIVER_KEY
+                        if _driver_policy(device).sample_provenance
                         else {}
                     ),
                     **(
