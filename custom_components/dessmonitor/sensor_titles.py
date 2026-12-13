@@ -146,8 +146,12 @@ def cumulative_sensor_key(*candidates: str | None) -> str | None:
 # anything that treats it as a dropped sample is itself the defect.
 RESETTING_CUMULATIVE_KEYS = frozenset(
     {
+        "Battery Energy Month (Charge)",
+        "Battery Energy Month (Discharge)",
         "Battery Energy Today (Charge)",
         "Battery Energy Today (Discharge)",
+        "Battery Energy Year (Charge)",
+        "Battery Energy Year (Discharge)",
         "Daily Battery Charge Ah",
         "Daily Battery Discharge Ah",
         "Daily Load Energy",
@@ -157,6 +161,12 @@ RESETTING_CUMULATIVE_KEYS = frozenset(
         "Energy Month",
         "Energy Today",
         "Energy Year",
+        "Grid Energy Month (Export)",
+        "Grid Energy Month (Import)",
+        "Grid Energy Today (Export)",
+        "Grid Energy Today (Import)",
+        "Grid Energy Year (Export)",
+        "Grid Energy Year (Import)",
         "Monthly Load Energy",
         "Yearly Load Energy",
         "energyToday",

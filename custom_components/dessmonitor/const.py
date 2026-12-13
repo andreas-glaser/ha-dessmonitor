@@ -215,6 +215,17 @@ SENSOR_TYPES = {
         "state_class": "measurement",
         "icon": "mdi:transmission-tower",
     },
+    # What the inverter is pushing back to the grid, where a collector
+    # reports import and export as two figures rather than as one signed
+    # one. Devcode 6400 labels both "energy" and gives both in watts, which
+    # is a power whatever the label says (#115).
+    "Grid Feed-in Power": {
+        "name": "Grid Feed-in Power",
+        "unit": UNITS["POWER"],
+        "device_class": "power",
+        "state_class": "measurement",
+        "icon": "mdi:transmission-tower-export",
+    },
     "Output Voltage": {
         "name": "Output Voltage",
         "unit": UNITS["VOLTAGE"],
@@ -812,6 +823,16 @@ SENSOR_TYPES = {
         "state_class": "measurement",
         "icon": "mdi:battery-charging",
     },
+    # The counterpart of the one above, reported beside it rather than as a
+    # sign on one figure: devcode 6400 sends both, and on that capture the
+    # charge power read 0 W while the discharge power read 526 W (#115).
+    "Battery Discharge Power": {
+        "name": "Battery Discharge Power",
+        "unit": UNITS["POWER"],
+        "device_class": "power",
+        "state_class": "measurement",
+        "icon": "mdi:battery-arrow-down",
+    },
     "Daily Mains Charge Ah": {
         "name": "Daily Mains Charge Ah",
         "unit": "Ah",
@@ -1346,6 +1367,82 @@ SENSOR_TYPES = {
         "device_class": "energy",
         "state_class": "total_increasing",
         "icon": "mdi:home-lightning-bolt",
+    },
+    # The monthly and yearly counterparts of the battery pair above, and the
+    # four grid counters, all reported by devcode 6400 beside the lifetime
+    # keys they roll into (#115). A period counter and a lifetime counter are
+    # separate registers on this collector - the day's figure is not the
+    # lifetime figure since midnight - so each gets its own sensor rather than
+    # being derived from another.
+    "Battery Energy Month (Charge)": {
+        "name": "Battery Energy Month (Charge)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:battery-plus",
+    },
+    "Battery Energy Year (Charge)": {
+        "name": "Battery Energy Year (Charge)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:battery-plus",
+    },
+    "Battery Energy Month (Discharge)": {
+        "name": "Battery Energy Month (Discharge)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:battery-minus",
+    },
+    "Battery Energy Year (Discharge)": {
+        "name": "Battery Energy Year (Discharge)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:battery-minus",
+    },
+    "Grid Energy Today (Import)": {
+        "name": "Grid Energy Today (Import)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-import",
+    },
+    "Grid Energy Month (Import)": {
+        "name": "Grid Energy Month (Import)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-import",
+    },
+    "Grid Energy Year (Import)": {
+        "name": "Grid Energy Year (Import)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-import",
+    },
+    "Grid Energy Today (Export)": {
+        "name": "Grid Energy Today (Export)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-export",
+    },
+    "Grid Energy Month (Export)": {
+        "name": "Grid Energy Month (Export)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-export",
+    },
+    "Grid Energy Year (Export)": {
+        "name": "Grid Energy Year (Export)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-export",
     },
     "Reported Stored Energy Counter": {
         "name": "Reported Stored Energy Counter",

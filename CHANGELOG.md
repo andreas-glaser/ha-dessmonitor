@@ -8,6 +8,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Devcode 6400 support, for the PIP 12KW MAX off-grid machine** (#115, by
+  @nasko77, from a diagnostics download on a 12 kW 220-240 V unit with both
+  AC outputs live). Sixty-four of the collector's seventy-eight readings
+  reached no entity before this, because no profile for the devcode existed.
+
+  What it now publishes: both arrays as voltage, current and charging power;
+  the battery as voltage, state of charge, charge and discharge current and
+  charge and discharge power; the first AC output as voltage, frequency and
+  apparent power beside the machine's active power and load percent, and the
+  second output as its own voltage and frequency; grid voltage, frequency,
+  import power and feed-in power; the running state, the output priority and
+  the charger priority; seven nameplate ratings as diagnostic sensors; and
+  twenty-four counters - a day, a month, a year and a lifetime figure for
+  each of PV generation, load consumption, battery charge, battery
+  discharge, grid import and grid export.
+
+  Every counter arrives in watt-hours and every sensor publishes
+  kilowatt-hours, the lifetime figures included: this collector reports
+  610900 Wh against the summary endpoint's 610.9 kWh in the same download,
+  where devcode 2452 reports its own lifetime figure in kilowatt-hours
+  already. The scaling is therefore declared per devcode from the unit the
+  collector itself labels each counter with.
+
+  The nine setpoints the collector returns among the telemetry are declared
+  as settings rather than mapped onto sensors, each checked against the
+  control it is the value of, so the support card no longer reports them as
+  readings that are missing. Reading titles are resolved the way devcode
+  2451 resolves the same spellings, since the two collectors share a
+  vocabulary and one vendor title must not mean two things.
+
+  Ten canonical readings are new and reach no existing installation: battery
+  discharge power, grid feed-in power, the monthly and yearly battery charge
+  and discharge counters, and the daily, monthly and yearly grid import and
+  export counters.
+
 - **Devcode 2334 writes five more settings over the local link** (#114, by
   @banyaigabor-web, from a diagnostics download on an EASUN 3.5 kW / 24 V
   hybrid behind an Eybond collector speaking PI30). Output source priority,
