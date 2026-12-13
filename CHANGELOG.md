@@ -131,6 +131,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cloud-only entry is unaffected, and an entry that has published nothing yet
   still shows the retained snapshot, which is all it has.
 
+- **The pairing report no longer offers a cloud control that measures
+  something else** (#99, spotted by @DennisAppelman in his own download). A
+  setpoint has only its figure to pair on, and figures agree by coincidence:
+  his Battery Re-Charge Voltage sits at 50.0 V and his Output Frequency
+  control at 50.0 Hz, so the voltage setpoint listed the frequency control as
+  a candidate. Nothing was paired and no write could have gone astray, but
+  that report is where a maintainer reads a pairing off before declaring it,
+  and a renumbered or mismatched vocabulary written to the wrong register is
+  the failure this project takes most seriously (#87).
+
+  A figure match is now dropped when the two sides measure different
+  quantities. The platform declares a unit for almost none of its controls -
+  35 of devcode 2449's 39 carry none - so where it does not, the control's
+  name is resolved through the same table the readings use: "Output Frequency"
+  is a reading measured in Hz, while "Back to Grid Voltage" and "Battery
+  Cut-off Voltage" are setpoint names it does not know, and those still pair
+  on their figure as before. Only a contradiction excludes, because a
+  candidate list that drops a real pairing costs more than one carrying a
+  spurious entry. A name that matches is unaffected.
+
 - **A diagnostics download taken during a cloud outage now reports the controls
   the entry is actually publishing** (#107, #109, with @Vovchykd's and
   @yurkila's files). The download asks the platform for the control field list
