@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from .diagnostics import record_query
@@ -78,7 +79,10 @@ async def read(send: SendCommand, register: int, count: int) -> tuple[int, ...]:
 
 
 async def read_telemetry(
-    send: SendCommand, *, timestamps: dict[str, str] | None = None
+    send: SendCommand,
+    *,
+    timestamps: dict[str, str] | None = None,
+    on_battery_disconnected: Callable[[], None] | None = None,
 ) -> dict:
     """Read one complete sample using only the spans verified on hardware."""
     values = {}
@@ -98,7 +102,13 @@ async def read_telemetry(
         }
     )
     (flow,) = await read(send, 0x1104, 1)
-    record(_power_flow_readings(flow))
+    status = _power_flow_readings(flow)
+    if (
+        on_battery_disconnected
+        and status.get("Battery Status") == "Battery disconnected"
+    ):
+        on_battery_disconnected()
+    record(status)
     (grid_voltage,) = await read(send, 0x1117, 1)
     record({"Grid Voltage": grid_voltage / 10})
     (grid_frequency,) = await read(send, 0x1119, 1)

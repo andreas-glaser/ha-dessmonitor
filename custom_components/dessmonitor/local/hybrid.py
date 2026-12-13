@@ -854,16 +854,14 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
 
     @property
     def local_overlay_active(self) -> bool:
-        """Whether a healthy local snapshot is being overlaid right now."""
+        """Whether current or retained local readings are being overlaid."""
         return bool(self._current_local_data())
 
     def _current_local_data(self) -> dict[str, Any]:
-        """Combine only healthy local snapshots without losing duplicate serials."""
+        """Combine eligible local readings without losing duplicate serials."""
         combined: dict[str, Any] = {}
         for local in self.locals:
-            if not local.last_update_success or not isinstance(local.data, dict):
-                continue
-            for serial, payload in local.data.items():
+            for serial, payload in local.hybrid_data().items():
                 key = serial
                 if key in combined:
                     collector_pn = str(payload.get("collector", {}).get("pn", "local"))
@@ -1027,6 +1025,13 @@ def merge_cloud_and_local(
     def source_for(cloud_serial: str) -> str:
         return "Cached Cloud" if cloud_serial in stale_serials else cloud_source
 
+    for cloud_serial, cloud_payload in merged.items():
+        if (
+            str(cloud_payload.get("device", {}).get("devcode")) == "2490"
+            and source_for(cloud_serial) == "Cached Cloud"
+        ):
+            cloud_payload["skip_reading_freshness"] = True
+
     if local_available:
         cloud_routes = Counter(_collector_route(payload) for payload in merged.values())
         for cloud_serial, cloud_payload in merged.items():
@@ -1078,11 +1083,22 @@ def merge_cloud_and_local(
                     for point in local_points
                     if point.get("val") not in (None, "", "Unknown")
                 ]
+            device_source = "Local"
+            if local_payload.get("retained_only"):
+                # Retained optional values keep their own source and timestamp.
+                # The device-level indicators describe the cloud snapshot.
+                local_points = [
+                    point for point in local_points if point.get("title") != "Timestamp"
+                ]
+                device_source = source_for(cloud_serial)
+            else:
+                cloud_payload.pop("skip_reading_freshness", None)
             matched_local.add(local_serial)
             cloud_payload["data"] = _merge_data_points(
                 cloud_points,
                 local_points,
                 cloud_payload.get("device", {}).get("devcode"),
+                device_source=device_source,
             )
 
         _report_unpaired_local(merged, local_devices, matched_local)
@@ -1306,6 +1322,8 @@ def _merge_data_points(
     cloud_points: list[dict[str, Any]],
     local_points: list[dict[str, Any]],
     raw_device_code: Any,
+    *,
+    device_source: str = "Local",
 ) -> list[dict[str, Any]]:
     """Prefer normalized local values while retaining cloud-only measurements."""
     try:
@@ -1354,4 +1372,4 @@ def _merge_data_points(
         for key, point in local_by_key.items()
         if key not in overlaid
     )
-    return result + [{"title": "Data Source", "val": "Local", "unit": ""}]
+    return result + [{"title": "Data Source", "val": device_source, "unit": ""}]

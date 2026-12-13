@@ -14,6 +14,7 @@ been obtained; see ``modbus.py``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -500,6 +501,7 @@ class FelicityDriver:
     key = felicity.DRIVER_KEY
     settings: SettingsBackend | None = None
     _slow_poll_cycles = 6
+    optional_titles = ("BMS State of Charge", "Load Percent")
 
     # One read of the documented block is the whole sample, and the sample is
     # only true while the link is up: every figure is read live off the
@@ -552,21 +554,32 @@ class FelicityDriver:
         )
 
     async def poll(
-        self, send: SendCommand, device: LocalDevice, *, cycle: int
+        self,
+        send: SendCommand,
+        device: LocalDevice,
+        *,
+        cycle: int,
     ) -> dict[str, Any]:
         timestamps: dict[str, str] = {}
-        values = await felicity.read_telemetry(send, timestamps=timestamps)
-        previous_timestamps = device.metadata.get("sample_timestamps", {})
-        for title in ("BMS State of Charge", "Load Percent"):
-            if title not in previous_timestamps or title not in device.values:
-                continue
-            if (
-                title == "BMS State of Charge"
-                and values.get("Battery Status") != "Battery connected"
-            ):
-                continue
-            values[title] = device.values[title]
-            timestamps[title] = previous_timestamps[title]
+
+        def discard_soc() -> None:
+            self._discard_optional(device, "BMS State of Charge")
+
+        try:
+            values = await felicity.read_telemetry(
+                send,
+                timestamps=timestamps,
+                on_battery_disconnected=discard_soc,
+            )
+        except (OSError, ProtocolError, asyncio.CancelledError):
+            # Withdraw core data even when the session ends mid-sample.
+            device.values, device.metadata["sample_timestamps"] = (
+                self.retained_readings(device)
+            )
+            raise
+        retained, retained_timestamps = self.retained_readings(device)
+        values.update(retained)
+        timestamps.update(retained_timestamps)
         if device.firmware:
             values["Software version"] = device.firmware
             timestamps["Software version"] = device.metadata[
@@ -575,8 +588,68 @@ class FelicityDriver:
         device.metadata["sample_timestamps"] = timestamps
         return values
 
+    @staticmethod
+    def _discard_optional(device: LocalDevice, title: str) -> bool:
+        device.metadata.get("sample_timestamps", {}).pop(title, None)
+        device.metadata.get("optional_deadlines", {}).pop(title, None)
+        return device.values.pop(title, None) is not None
+
+    def retained_readings(
+        self, device: LocalDevice
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """Project optional readings that are still within their receipt deadlines."""
+        values: dict[str, Any] = {}
+        timestamps: dict[str, str] = {}
+        measured = device.metadata.get("sample_timestamps", {})
+        deadlines = device.metadata.get("optional_deadlines", {})
+        now = monotonic()
+        for title in self.optional_titles:
+            if (
+                title in measured
+                and title in device.values
+                and deadlines.get(title, 0) > now
+            ):
+                values[title] = device.values[title]
+                timestamps[title] = measured[title]
+        return values, timestamps
+
+    def next_optional_expiry(self, device: LocalDevice) -> float | None:
+        _, timestamps = self.retained_readings(device)
+        if not timestamps:
+            return None
+        deadlines = device.metadata["optional_deadlines"]
+        return min(deadlines[title] for title in timestamps)
+
+    @staticmethod
+    def same_route(device: LocalDevice, previous: LocalDevice) -> bool:
+        """Match the verified Felicity route within the same identified collector."""
+
+        def route(value: LocalDevice) -> tuple[str, str, str, str, int, int, int, int]:
+            return (
+                value.serial,
+                value.driver_key,
+                value.model,
+                value.firmware,
+                value.transport_device_code,
+                value.entity_device_code,
+                value.collector_address,
+                value.device_address,
+            )
+
+        return (
+            device.address_verified
+            and previous.address_verified
+            and route(device) == route(previous)
+        )
+
     async def poll_optional(
-        self, send: SendCommand, device: LocalDevice, *, cycle: int, allow_read: bool
+        self,
+        send: SendCommand,
+        device: LocalDevice,
+        *,
+        cycle: int,
+        allow_read: bool,
+        poll_interval: int,
     ) -> bool:
         """Refresh one slower reading after publishing the ordinary sample."""
         if device.firmware != "1.401":
@@ -595,18 +668,20 @@ class FelicityDriver:
         else:
             return False
 
-        value = None
-        if allow_read:
-            try:
-                value = await read(send)
-            except (OSError, ProtocolError):
-                _LOGGER.debug("Felicity optional %s read failed", title)
-        timestamps = device.metadata["sample_timestamps"]
+        if not allow_read:
+            return False
+        try:
+            value = await read(send)
+        except (OSError, ProtocolError):
+            _LOGGER.debug("Felicity optional %s read failed", title)
+            return False
         if value is None:
-            timestamps.pop(title, None)
-            return device.values.pop(title, None) is not None
+            return self._discard_optional(device, title)
         device.values[title] = value
-        timestamps[title] = dt_util.utcnow().isoformat()
+        device.metadata["sample_timestamps"][title] = dt_util.utcnow().isoformat()
+        device.metadata.setdefault("optional_deadlines", {})[title] = (
+            monotonic() + 2 * self._slow_poll_cycles * poll_interval
+        )
         return True
 
 

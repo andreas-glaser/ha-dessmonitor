@@ -4,19 +4,28 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
+from custom_components.dessmonitor import DessMonitorDataUpdateCoordinator
 from custom_components.dessmonitor.local import felicity
-from custom_components.dessmonitor.local.coordinator import DessMonitorLocalCoordinator
+from custom_components.dessmonitor.local.coordinator import (
+    DessMonitorLocalCoordinator,
+    InverterSilent,
+)
 from custom_components.dessmonitor.local.drivers import (
     FelicityDriver,
     discover_supported_devices,
 )
-from custom_components.dessmonitor.local.hybrid import merge_cloud_and_local
+from custom_components.dessmonitor.local.hybrid import (
+    DessMonitorHybridCoordinator,
+    merge_cloud_and_local,
+)
 from custom_components.dessmonitor.local.modbus import (
     ModbusError,
     build_read_holding_request,
@@ -241,7 +250,9 @@ async def test_recorded_optional_samples_follow_slow_cadence(optional_device):
         for title in ("BMS State of Charge", "Load Percent"):
             if title in previous:
                 assert timestamps[title] == previous[title]
-        changed = await driver.poll_optional(send, device, cycle=cycle, allow_read=True)
+        changed = await driver.poll_optional(
+            send, device, cycle=cycle, poll_interval=5, allow_read=True
+        )
         assert changed == (cycle in (1, 4, 7, 10))
         assert (
             device.values["BMS State of Charge"]
@@ -278,22 +289,33 @@ async def test_optional_load_accepts_zero_and_overload(word, expected):
 
 
 @pytest.mark.parametrize("word", [0x0001, 0x8000])
-async def test_disconnected_or_unknown_battery_withdraws_soc(optional_device, word):
+@pytest.mark.parametrize("core_failure", [False, True])
+async def test_only_confirmed_disconnected_battery_withdraws_soc(
+    optional_device, word, core_failure
+):
     driver, device, core_send = optional_device
     optional_send = AsyncMock(
         return_value=build_read_holding_response(1, [65453, 1, 87])
     )
-    assert await driver.poll_optional(optional_send, device, cycle=1, allow_read=True)
+    assert await driver.poll_optional(
+        optional_send, device, cycle=1, poll_interval=5, allow_read=True
+    )
 
     async def send(request, *route):
         if request == build_read_holding_request(1, 0x1104, 1):
             return build_read_holding_response(1, [word])
+        if core_failure and request == build_read_holding_request(1, 0x1117, 1):
+            raise TimeoutError
         return await core_send(request, *route)
 
-    device.values = await driver.poll(send, device, cycle=7)
-    assert "BMS State of Charge" not in device.values
+    if core_failure:
+        with pytest.raises(TimeoutError):
+            await driver.poll(send, device, cycle=7)
+    else:
+        device.values = await driver.poll(send, device, cycle=7)
+    assert device.values.get("BMS State of Charge") == (87 if word == 0x8000 else None)
     assert not await driver.poll_optional(
-        optional_send, device, cycle=7, allow_read=True
+        optional_send, device, cycle=7, poll_interval=5, allow_read=True
     )
     optional_send.assert_awaited_once()
 
@@ -304,7 +326,7 @@ async def test_unverified_firmware_never_reads_optional_registers(optional_devic
     send = AsyncMock()
     for cycle in (1, 4):
         assert not await driver.poll_optional(
-            send, device, cycle=cycle, allow_read=True
+            send, device, cycle=cycle, poll_interval=5, allow_read=True
         )
     send.assert_not_awaited()
 
@@ -322,22 +344,23 @@ async def test_unverified_firmware_never_reads_optional_registers(optional_devic
         checked(b"\x01\x83\x02"),
     ],
 )
-async def test_optional_failure_withdraws_only_optional_reading(
-    optional_device, response
-):
+async def test_optional_failure_retains_fresh_reading(optional_device, response):
     driver, device, _ = optional_device
     send = AsyncMock(return_value=build_read_holding_response(1, [9]))
-    assert await driver.poll_optional(send, device, cycle=4, allow_read=True)
+    assert await driver.poll_optional(
+        send, device, cycle=4, poll_interval=5, allow_read=True
+    )
     old = device.values.copy()
+    timestamps = device.metadata["sample_timestamps"].copy()
     if isinstance(response, Exception):
         send.side_effect = response
     else:
         send.return_value = response
-    assert await driver.poll_optional(send, device, cycle=10, allow_read=True)
-    assert device.values == {
-        key: value for key, value in old.items() if key != "Load Percent"
-    }
-    assert "Load Percent" not in device.metadata["sample_timestamps"]
+    assert not await driver.poll_optional(
+        send, device, cycle=10, poll_interval=5, allow_read=True
+    )
+    assert device.values == old
+    assert device.metadata["sample_timestamps"] == timestamps
     assert send.await_count == 2
 
 
@@ -499,11 +522,14 @@ async def test_poll_loop_withdraws_failed_sample_and_cancels():
     coordinator._server.connected = True
     coordinator.driver_key = felicity.DRIVER_KEY
     coordinator._poll_interval = 0
+    coordinator._coordinator_data.return_value = {}
     coordinator._poll_once = AsyncMock(return_value=False)
     coordinator._poll_once.side_effect = [False, asyncio.CancelledError()]
     with pytest.raises(asyncio.CancelledError):
         await DessMonitorLocalCoordinator._poll_loop(coordinator)
-    coordinator.async_set_updated_data.assert_called_once_with({})
+    assert coordinator.data == {}
+    coordinator.async_update_listeners.assert_called_once_with()
+    coordinator.async_set_updated_data.assert_not_called()
     assert [
         call.kwargs["cycle"] for call in coordinator._poll_once.await_args_list
     ] == [1, 2]
@@ -721,7 +747,6 @@ async def test_core_sample_is_published_before_optional_read(
     coordinator._identity = MagicMock(product_number="TEST-PN", peer_ip="127.0.0.1")
     coordinator._device_code = 258
     coordinator._devices = {device.serial: device}
-    coordinator._poll_interval = 0
     coordinator._server = MagicMock(connected=True, session_facts={"connected": True})
     core_points = {}
 
@@ -737,7 +762,10 @@ async def test_core_sample_is_published_before_optional_read(
         return await core_send(request, device_code, device_address)
 
     coordinator._server.send_command = AsyncMock(side_effect=send)
-    await coordinator._poll_loop()
+    with patch.object(asyncio, "sleep", new=AsyncMock()):
+        await coordinator._poll_loop()
+    if coordinator._optional_expiry_handle is not None:
+        coordinator._optional_expiry_handle.cancel()
     assert coordinator.last_update_success
     assert coordinator._server.send_command.await_count == 10
     points = {p["title"]: p for p in coordinator.data[device.serial]["data"]}
@@ -750,3 +778,456 @@ async def test_core_sample_is_published_before_optional_read(
         assert points["BMS State of Charge"]["sample_timestamp"] == (
             device.metadata["sample_timestamps"]["BMS State of Charge"]
         )
+
+
+@pytest.mark.parametrize("session_failure", [None, "silent_tunnel", "disconnect"])
+async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
+    hass, optional_device, monkeypatch, session_failure
+):
+    driver, device, core_send = optional_device
+    now = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    received = now
+    initial_soc = 55 if session_failure else 84
+    monkeypatch.setattr("homeassistant.util.dt.utcnow", lambda: now)
+    for module in ("drivers", "coordinator"):
+        monkeypatch.setattr(
+            f"custom_components.dessmonitor.local.{module}.monotonic",
+            lambda: now.timestamp(),
+        )
+    hybrid = DessMonitorHybridCoordinator(
+        hass,
+        MagicMock(close=AsyncMock()),
+        300,
+        {"local_listen_ip": "127.0.0.1", "local_collector_ip": "127.0.0.1"},
+        "retained-test",
+    )
+    local = hybrid.local
+    local._driver = driver
+    local._identity = MagicMock(product_number="TEST-PN", peer_ip="127.0.0.1")
+    local._device_code = 258
+    local._devices = {device.serial: device}
+    local._send_command = core_send
+    stamp = "2026-01-01T00:00:00+00:00"
+    hybrid._cached_cloud_data = {
+        "CLOUD-SN": {
+            "collector": {"pn": "TEST-PN"},
+            "device": {"devcode": 2490, "devaddr": 1},
+            "data": [
+                {"title": "Timestamp", "val": stamp},
+                {"title": "BMSSoc", "val": 37},
+                {"title": "Load percentage", "val": 12},
+            ],
+        }
+    }
+    hybrid.data = hybrid._cached_cloud_data
+    entities = {
+        sensor.unique_id: sensor for sensor in _build_sensor_entities(hybrid, set())
+    }
+    soc = entities["CLOUD-SN_bms_state_of_charge"]
+    load = entities["CLOUD-SN_load_percent"]
+    freshness = entities["CLOUD-SN_last_reading_received"]
+    hybrid._initial_refresh_completed = True
+    hybrid._cloud_stale = True
+    publications = []
+    remove_listener = hybrid.async_add_listener(
+        lambda: publications.append(
+            (soc.native_value, soc.extra_state_attributes.copy())
+        )
+    )
+
+    def flush_local_push():
+        # Flush the local coordinator's coalesced callback before the next event.
+        hybrid._local_push_handle.cancel()
+        hybrid._publish_local_update()
+        freshness._note_reported_stamp()
+
+    async def publish_local():
+        local.async_set_updated_data(local._coordinator_data())
+        flush_local_push()
+
+    async def optional(cycle, words):
+        send = AsyncMock(return_value=build_read_holding_response(1, words))
+        assert await driver.poll_optional(
+            send, device, cycle=cycle, poll_interval=5, allow_read=True
+        )
+        await publish_local()
+
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def failed_cloud():
+        entered.set()
+        await release.wait()
+        raise TimeoutError
+
+    refresh = None
+    try:
+        assert await local._poll_once(cycle=1)
+        await optional(1, [65453, 1, initial_soc])
+        soc_stamp = now.isoformat()
+        now += timedelta(seconds=15)
+        assert await local._poll_once(cycle=4)
+        await optional(4, [9])
+        load_stamp = now.isoformat()
+        with patch.object(
+            DessMonitorDataUpdateCoordinator,
+            "_async_update_data",
+            side_effect=failed_cloud,
+        ):
+            refresh = asyncio.create_task(hybrid.async_refresh())
+            await entered.wait()
+            for cycle in (5, 6, 7, 8):
+                now += timedelta(seconds=5)
+                local._send_command = (
+                    AsyncMock(side_effect=TimeoutError) if cycle == 6 else core_send
+                )
+                assert await local._poll_once(cycle=cycle) == (cycle != 6)
+                await publish_local()
+                if cycle == 7:
+                    assert not await driver.poll_optional(
+                        AsyncMock(return_value=b""),
+                        device,
+                        cycle=cycle,
+                        poll_interval=5,
+                        allow_read=True,
+                    )
+                assert soc.native_value == initial_soc
+                assert soc.extra_state_attributes["last_updated"] == soc_stamp
+                assert load.native_value == 9
+                assert load.extra_state_attributes["reading_source"] == "Local"
+                assert load.extra_state_attributes["last_updated"] == load_stamp
+            release.set()
+            await refresh
+        assert publications and all(
+            value == initial_soc
+            and attrs["reading_source"] == "Local"
+            and attrs["last_updated"] == soc_stamp
+            for value, attrs in publications
+        )
+        if session_failure:
+            last_received = freshness.native_value
+            now = received + timedelta(seconds=37, microseconds=506626)
+            if session_failure == "silent_tunnel":
+                monkeypatch.setattr(
+                    local._server, "async_probe_liveness", AsyncMock(return_value=True)
+                )
+                await local._handle_silent_tunnel(
+                    InverterSilent("Local inverter stopped answering status requests")
+                )
+            else:
+                monkeypatch.setattr(local._announcer, "start", AsyncMock())
+                await local._async_collector_disconnected()
+            flush_local_push()
+            assert not local.last_update_success
+            assert freshness.native_value == last_received
+            aggregate = {p["title"]: p["val"] for p in hybrid.data["CLOUD-SN"]["data"]}
+            assert aggregate["Data Source"] == "Cached Cloud"
+            assert aggregate["Timestamp"] == stamp
+            points = local.hybrid_data()[device.serial]["data"]
+            assert {p["title"] for p in points} == {
+                "BMS State of Charge",
+                "Load Percent",
+                "Timestamp",
+                "Data Source",
+            }
+            assert load.native_value == 9
+            assert load.extra_state_attributes["last_updated"] == load_stamp
+            observed = (
+                soc.native_value,
+                soc.extra_state_attributes["reading_source"],
+                soc.extra_state_attributes["last_updated"],
+            )
+            now = received + timedelta(seconds=49, microseconds=966698)
+            assert await local._poll_once(cycle=13)
+            await optional(13, [65201, 1, 55])
+            assert soc.native_value == 55
+            assert soc.extra_state_attributes["last_updated"] == now.isoformat()
+            assert observed == (55, "Local", soc_stamp)
+            assert freshness.native_value > last_received
+            last_received = freshness.native_value
+
+            local._schedule_optional_expiry()
+            deadline = local._optional_expiry_handle
+            assert deadline is not None
+            await local._async_collector_disconnected()
+            flush_local_push()
+            assert soc.native_value == 55
+            now += timedelta(seconds=60)
+            deadline.cancel()
+            local._expire_optional_readings()
+            flush_local_push()
+            assert not local.last_update_success
+            assert soc.native_value == 37
+            assert soc.extra_state_attributes["last_updated"] == stamp
+            assert load.native_value == 12
+            assert freshness.native_value == last_received
+            return
+        now += timedelta(seconds=25)
+        assert await local._poll_once(cycle=13)
+        await publish_local()
+        assert soc.native_value == 37
+        assert soc.extra_state_attributes["reading_source"] == "Cached Cloud"
+        assert soc.extra_state_attributes["last_updated"] == stamp
+        assert load.native_value == 9
+        await optional(13, [65201, 1, 83])
+        assert soc.native_value == 83
+        assert soc.extra_state_attributes["reading_source"] == "Local"
+        assert soc.extra_state_attributes["last_updated"] == now.isoformat()
+        now += timedelta(seconds=15)
+        assert await local._poll_once(cycle=16)
+        await publish_local()
+        assert load.native_value == 12
+        await optional(16, [0])
+        assert load.native_value == 0
+        await optional(19, [0, 0, 87])
+        assert soc.native_value == 37
+        await optional(25, [0, 1, 0])
+        assert soc.native_value == 0
+    finally:
+        if refresh is not None and not refresh.done():
+            release.set()
+            await refresh
+        remove_listener()
+        await hybrid.async_shutdown()
+
+
+@pytest.mark.parametrize("mismatch", [None, "collector", "route"])
+async def test_rediscovery_only_retains_readings_on_same_verified_route(
+    hass, optional_device, monkeypatch, mismatch
+):
+    driver, device, core_send = optional_device
+    now = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr("homeassistant.util.dt.utcnow", lambda: now)
+    for module in ("drivers", "coordinator"):
+        monkeypatch.setattr(
+            f"custom_components.dessmonitor.local.{module}.monotonic",
+            lambda: now.timestamp(),
+        )
+    local = DessMonitorLocalCoordinator(
+        hass, {"local_listen_ip": "127.0.0.1", "local_collector_ip": "127.0.0.1"}
+    )
+    identity = CollectorIdentity("TEST-PN", "127.0.0.1", 258)
+    local._identity = identity
+    local._driver = driver
+    local._devices = {device.serial: device}
+    local._device_code = 258
+    local._send_command = core_send
+    local._announcer.start = AsyncMock()
+    local._announcer.stop = AsyncMock()
+    assert await local._poll_once(cycle=1)
+    for cycle, words in ((1, [65201, 1, 55]), (4, [12])):
+        send = AsyncMock(return_value=build_read_holding_response(1, words))
+        assert await driver.poll_optional(
+            send, device, cycle=cycle, poll_interval=5, allow_read=True
+        )
+    start = now
+    original_timestamp = start.isoformat()
+    local.async_set_updated_data(local._coordinator_data())
+    local._schedule_optional_expiry()
+    expiry = local._optional_expiry_handle
+    assert expiry is not None
+    now += timedelta(seconds=37)
+    try:
+        for _ in range(2):
+            await local._async_collector_disconnected()
+            assert not local.last_update_success
+            rediscovered = replace(
+                device,
+                values={},
+                metadata={"firmware_sample_timestamp": now.isoformat()},
+                collector_address=2 if mismatch == "route" else 1,
+            )
+            new_identity = (
+                CollectorIdentity("OTHER-PN", "127.0.0.1", 258)
+                if mismatch == "collector"
+                else identity
+            )
+            with (
+                patch.object(local, "_run_session", new=AsyncMock()),
+                patch(
+                    "custom_components.dessmonitor.local.coordinator.discover_supported_devices",
+                    new=AsyncMock(return_value=(driver, (rediscovered,))),
+                ),
+            ):
+                await local._async_collector_ready(new_identity)
+                if mismatch == "collector":
+                    assert local.hybrid_data() == {}
+                await local._discover(new_identity)
+            assert local.last_update_success
+            if mismatch:
+                assert "BMS State of Charge" not in rediscovered.values
+                assert "Load Percent" not in rediscovered.values
+                return
+            for title, expected in (("BMS State of Charge", 55), ("Load Percent", 12)):
+                assert rediscovered.values[title] == expected
+                assert (
+                    rediscovered.metadata["sample_timestamps"][title]
+                    == original_timestamp
+                )
+            # Rediscovery cannot move the scheduled expiration.
+            assert local._optional_expiry_handle is expiry
+            now += timedelta(seconds=5)
+        await local._async_collector_disconnected()
+        now = start + timedelta(seconds=60)
+        assert local.hybrid_data() == {}
+        expiry.cancel()
+        local._expire_optional_readings()
+        assert local._optional_expiry_handle is None
+        assert not local.last_update_success
+
+        # A new valid measurement establishes its own deadline.
+        assert await local._poll_once(cycle=13)
+        send = AsyncMock(return_value=build_read_holding_response(1, [65201, 1, 54]))
+        assert await driver.poll_optional(
+            send, rediscovered, cycle=13, poll_interval=5, allow_read=True
+        )
+        assert (
+            rediscovered.metadata["sample_timestamps"]["BMS State of Charge"]
+            == now.isoformat()
+        )
+
+        # A valid frame reporting no pack invalidates the retained SOC immediately.
+        send.return_value = build_read_holding_response(1, [65201, 0, 54])
+        assert await driver.poll_optional(
+            send, rediscovered, cycle=19, poll_interval=5, allow_read=True
+        )
+        await local._async_collector_disconnected()
+        assert local.hybrid_data() == {}
+        assert "BMS State of Charge" not in rediscovered.metadata["sample_timestamps"]
+        replacement = replace(
+            rediscovered,
+            values={},
+            metadata={"firmware_sample_timestamp": now.isoformat()},
+        )
+        with patch(
+            "custom_components.dessmonitor.local.coordinator.discover_supported_devices",
+            new=AsyncMock(return_value=(driver, (replacement,))),
+        ):
+            await local._discover(identity)
+        assert "BMS State of Charge" not in replacement.values
+    finally:
+        if local._optional_expiry_handle is not None:
+            local._optional_expiry_handle.cancel()
+        await local._cancel_session()
+
+
+@pytest.mark.parametrize("error", [ConnectionResetError, asyncio.CancelledError])
+async def test_confirmed_disconnect_invalidates_soc_before_core_poll_ends(
+    optional_device, error
+):
+    driver, device, core_send = optional_device
+    send = AsyncMock(return_value=build_read_holding_response(1, [65201, 1, 0]))
+    assert await driver.poll_optional(
+        send, device, cycle=1, poll_interval=5, allow_read=True
+    )
+
+    async def interrupted(request, *route):
+        if request == build_read_holding_request(1, 0x1104, 1):
+            return build_read_holding_response(1, [0x0001])
+        if request == build_read_holding_request(1, 0x1117, 1):
+            assert "BMS State of Charge" not in driver.retained_readings(device)[0]
+            raise error
+        return await core_send(request, *route)
+
+    with pytest.raises(error):
+        await driver.poll(interrupted, device, cycle=2)
+    assert device.values == {}
+    assert not device.metadata["optional_deadlines"]
+
+
+async def test_expiry_uses_receipt_clock_and_shutdown_cancels_timer(
+    hass, optional_device, monkeypatch
+):
+    driver, device, _ = optional_device
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    ticks = 100.0
+    monkeypatch.setattr("homeassistant.util.dt.utcnow", lambda: now)
+    for module in ("drivers", "coordinator"):
+        monkeypatch.setattr(
+            f"custom_components.dessmonitor.local.{module}.monotonic", lambda: ticks
+        )
+    local = DessMonitorLocalCoordinator(
+        hass, {"local_listen_ip": "127.0.0.1", "local_collector_ip": "127.0.0.1"}
+    )
+    local._driver = driver
+    local._identity = CollectorIdentity("TEST-PN", "127.0.0.1", 258)
+    local._device_code = 258
+    local._devices = {device.serial: device}
+    local._polled_serials = {device.serial}
+    send = AsyncMock(return_value=build_read_holding_response(1, [65201, 1, 54]))
+    try:
+        assert await driver.poll_optional(
+            send, device, cycle=1, poll_interval=5, allow_read=True
+        )
+        local._schedule_optional_expiry()
+        old_timer = local._optional_expiry_handle
+        assert old_timer is not None
+        ticks += 30
+        now += timedelta(seconds=30)
+        send.return_value = build_read_holding_response(1, [65201, 1, 0])
+        assert await driver.poll_optional(
+            send, device, cycle=7, poll_interval=5, allow_read=True
+        )
+        local._schedule_optional_expiry()
+        new_timer = local._optional_expiry_handle
+        assert new_timer is not None
+        assert old_timer.cancelled()
+
+        # Evaluate an expiry wake-up at the old deadline with a backwards wall clock.
+        ticks = 160
+        now -= timedelta(hours=1)
+        local._expire_optional_readings()
+        assert new_timer.cancelled()
+        live_timer = local._optional_expiry_handle
+        assert live_timer is not None
+        points = local.hybrid_data()[device.serial]["data"]
+        assert (
+            next(p["val"] for p in points if p["title"] == "BMS State of Charge") == 0
+        )
+        ticks = 190
+        # Publication filters at the deadline, even before the timer is serviced.
+        points = (await local._async_update_data())[device.serial]["data"]
+        assert not any(p["title"] == "BMS State of Charge" for p in points)
+        local.async_set_update_error(UpdateFailed("Local collector disconnected"))
+        with pytest.raises(UpdateFailed, match="telemetry is unavailable"):
+            await local._async_update_data()
+    finally:
+        await local.async_shutdown()
+    assert live_timer.cancelled()
+    assert local._optional_expiry_handle is None
+    local._expire_optional_readings()
+    assert local._optional_expiry_handle is None
+
+
+@pytest.mark.parametrize(
+    "ambiguous", ["address", "collector", "cloud", "local", "unverified"]
+)
+def test_retained_only_snapshot_requires_unique_verified_cloud_route(ambiguous):
+    cloud = {
+        "CLOUD-SN": {
+            "collector": {"pn": "TEST-PN"},
+            "device": {"devcode": 2490, "devaddr": 1},
+            "data": [{"title": "BMSSoc", "val": 37}],
+        }
+    }
+    local = {
+        "TEST-PN-1": {
+            "collector": {"pn": "TEST-PN" if ambiguous != "collector" else "OTHER-PN"},
+            "device": {
+                "devaddr": 2 if ambiguous == "address" else 1,
+                "local_protocol": felicity.DRIVER_KEY,
+                "local_address_verified": ambiguous != "unverified",
+            },
+            "data": [{"title": "BMS State of Charge", "val": 55}],
+            "retained_only": True,
+        }
+    }
+    if ambiguous == "cloud":
+        cloud["OTHER-SN"] = cloud["CLOUD-SN"].copy()
+    if ambiguous == "local":
+        local["DUPLICATE"] = local["TEST-PN-1"].copy()
+    if ambiguous == "collector":
+        local["CLOUD-SN"] = local.pop("TEST-PN-1")
+    merged = merge_cloud_and_local(cloud, local, local_available=True)
+    assert all(
+        point["val"] != 55 for payload in merged.values() for point in payload["data"]
+    )
