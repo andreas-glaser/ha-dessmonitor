@@ -79,6 +79,20 @@ SENSOR_TITLE_MAPPINGS: dict = {
     # "energyToday": "Daily Energy",  # More readable
 }
 
+# Sensor Display Names
+# Give one canonical sensor key a different *display name* on this devcode.
+# Unlike a title mapping, this changes nothing but the name: the key, the
+# unique id, the entity id and the history stay as they are, so it is the
+# only safe way to name a reading whose correct name is devcode-specific.
+# Declare one only on a measurement committed under docs/evidence/, and
+# never to relabel a shared key on another devcode's evidence: the key is
+# right for every other devcode whose title resolves to it.
+# Renaming an entity is still visible to every installation running this
+# devcode, so it needs its own CHANGELOG entry and an upgrade note.
+SENSOR_DISPLAY_NAMES: dict = {
+    # "Charger Current": "PV Charger Current",  # measured PV-only here
+}
+
 # Control Field Mappings
 # Map API control field names to cleaner display names. Use this only where the
 # collector reports a setting under an internal identifier such as
@@ -129,6 +143,7 @@ DEVCODE_CONFIG = {
     "charger_priority_mapping": CHARGER_PRIORITY_MAPPING,
     "operating_mode_mapping": OPERATING_MODE_MAPPING,
     "sensor_title_mappings": SENSOR_TITLE_MAPPINGS,
+    "sensor_display_names": SENSOR_DISPLAY_NAMES,
     "control_field_mappings": CONTROL_FIELD_MAPPINGS,
     "temporal_controls": TEMPORAL_CONTROLS,
     "value_transformations": VALUE_TRANSFORMATIONS,

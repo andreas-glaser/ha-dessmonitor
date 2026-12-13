@@ -1610,7 +1610,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             existing_names = {
                 name
                 for name in (
-                    sensor_display_name(str(title))
+                    sensor_display_name(str(title), devcode)
                     for title in existing_titles
                     if title
                 )
@@ -1622,7 +1622,8 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 for point in summary_points
                 if point.get("title")
                 and point.get("title") not in existing_titles
-                and sensor_display_name(str(point.get("title"))) not in existing_names
+                and sensor_display_name(str(point.get("title")), devcode)
+                not in existing_names
                 and (
                     not devcode_supported
                     or devcode is None

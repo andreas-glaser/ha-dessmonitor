@@ -42,6 +42,7 @@ from .sensor_titles import (
     normalize_sensor_title,
     resolve_sensor_key,
     sensor_display_name,
+    sensor_display_name_override,
 )
 from .utils import create_device_info
 
@@ -108,7 +109,7 @@ LAST_READING_KEY = "Last Reading Received"
 _TIMESTAMP_TITLE_KEY = normalize_sensor_title("Timestamp")
 
 
-def _name_marker(device_sn: str, sensor_type: str) -> str:
+def _name_marker(device_sn: str, sensor_type: str, devcode: Any = None) -> str:
     """Return the per-device marker two sensor types sharing a name collide on.
 
     Separate keys can carry one display name on purpose, each a vendor's own
@@ -120,7 +121,7 @@ def _name_marker(device_sn: str, sensor_type: str) -> str:
     from (#58). The marker is kept in the same set and cannot collide with a
     sensor key, which has no NUL in it.
     """
-    return f"name\x00{device_sn}\x00{sensor_display_name(sensor_type)}"
+    return f"name\x00{device_sn}\x00{sensor_display_name(sensor_type, devcode)}"
 
 
 def _normalize_devcode(value: Any) -> int | None:
@@ -217,10 +218,12 @@ def _build_sensor_entities(
         supported_sensors = 0
         duplicate_sensors = 0
 
+        devcode = _normalize_devcode(device_meta.get("devcode"))
+
         freshness_key = f"{device_sn}_{LAST_READING_KEY}"
         if freshness_key not in known_sensors and _carries_a_timestamp(device_data):
             known_sensors.add(freshness_key)
-            known_sensors.add(_name_marker(device_sn, LAST_READING_KEY))
+            known_sensors.add(_name_marker(device_sn, LAST_READING_KEY, devcode))
             entities.append(
                 DessMonitorLastReadingSensor(
                     coordinator=coordinator,
@@ -230,7 +233,6 @@ def _build_sensor_entities(
                 )
             )
 
-        devcode = _normalize_devcode(device_meta.get("devcode"))
         devcode_supported = devcode is not None and is_devcode_supported(devcode)
 
         for data_point in device_data:
@@ -251,7 +253,7 @@ def _build_sensor_entities(
                 duplicate_sensors += 1
                 continue
 
-            name_marker = _name_marker(device_sn, sensor_type)
+            name_marker = _name_marker(device_sn, sensor_type, devcode)
             if name_marker in known_sensors:
                 duplicate_sensors += 1
                 _LOGGER.debug(
@@ -365,7 +367,13 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
     def _initialize_identity(self, sensor_config: dict[str, Any]) -> None:
         """Initialise name and unique ID for the entity."""
         device_alias = self._device_meta.get("alias", "DessMonitor")
-        sensor_name = sensor_config.get("name", self._sensor_type)
+        # A devcode whose hardware deserves a different name for a shared
+        # key declares it, and only the name changes: the unique id below is
+        # built from the key, so the entity keeps its id and its history
+        # (#106).
+        sensor_name = sensor_display_name_override(
+            self._device_meta.get("devcode"), self._sensor_type
+        ) or sensor_config.get("name", self._sensor_type)
         self._attr_name = f"{device_alias} {sensor_name}"
 
         unique_suffix = self._build_unique_suffix(self._sensor_type)

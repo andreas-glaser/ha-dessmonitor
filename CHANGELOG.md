@@ -75,6 +75,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carries one transaction at a time. The builder the integration itself polls
   through keeps its closed list, and a test now holds it there.
 
+### Changed
+- **Devcode 697 publishes its two charger readings as `PV Charger Current` and
+  `PV Charger Power`** (#103, #106, on @ebolysoft-sl's measurements). Two
+  windows on that reporter's MD PV18-5048 VHM settled what the fields measure:
+  on 2026-11-14 the generator charged the battery at 17-18 A on the AC input at
+  night and both fields stayed at zero, and on 2026-12-07 the generator carried
+  the load with the inverter in bypass while the array charged the battery and
+  both fields tracked the battery's own current across the Grid-Tie boundary in
+  both directions. The second window is what makes the first conclusive: this
+  firmware does fill the fields while in Grid-Tie, so the zeros were about the
+  source and not the work state.
+
+  *Upgrade note:* on devcode 697 these two sensors change their **displayed
+  name only**. The unique id, the entity id, the unit, the device class, the
+  state class and the recorder history are all unchanged, so nothing has to be
+  updated and no automation or dashboard breaks. A name you have customised in
+  Home Assistant stays customised. Devcode 2500, which sends the same two
+  titles with no such measurement behind them, is untouched.
+
+- **A devcode profile can name a shared reading without moving its entity**
+  (#106). A reading's canonical key carries its display name, and the key is
+  shared by every devcode whose raw title resolves to it, so a reading whose
+  correct name is hardware-specific had no way to be named: the only lever was
+  to map the title onto a different key, and the unique id is built from the
+  key. `sensor_display_names` changes the name and nothing else, and it reaches
+  the two seams that decide whether two readings would publish one name, so an
+  override cannot reintroduce the duplicate-name defect from #58. A devcode
+  that declares none is unchanged everywhere, and a test says so for every
+  profile in the tree. Declaring one is documented in
+  [docs/ADDING_DEVCODES.md](docs/ADDING_DEVCODES.md), including the rule that
+  it may only rest on that devcode's own committed evidence.
+
 ### Fixed
 - **An inverter already identified on the local link is no longer thrown away
   when the session drops while the next address is probed** (#98, thanks to

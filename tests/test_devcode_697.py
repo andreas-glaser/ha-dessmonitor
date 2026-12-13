@@ -145,6 +145,28 @@ def test_the_lifetime_pv_counter_reaches_home_assistant(hass) -> None:
 def test_the_charger_power_reaches_home_assistant(hass) -> None:
     sensor = _sensor_for(hass, {"title": "Charger Power", "val": "108", "unit": "W"})
 
-    assert sensor.name == "Shed Charger Power"
+    assert sensor.name == "Shed PV Charger Power"
     assert sensor.native_unit_of_measurement == "W"
     assert sensor.native_value == 108
+
+
+@pytest.mark.parametrize(
+    ("title", "unique_id", "name"),
+    [
+        ("Charger Current", "TEST-SN_charger_current", "Shed PV Charger Current"),
+        ("Charger Power", "TEST-SN_charger_power", "Shed PV Charger Power"),
+    ],
+)
+def test_the_charger_is_named_pv_without_the_entity_moving(
+    hass, title: str, unique_id: str, name: str
+) -> None:
+    """Two windows in #103 measured these as PV-only; #106 renames the label only.
+
+    The unique id is built from the canonical key, which is shared with
+    devcode 2500 and unchanged, so an installation already running devcode 697
+    keeps this entity, its id and its history.
+    """
+    sensor = _sensor_for(hass, {"title": title, "val": "30.0", "unit": "A"})
+
+    assert sensor.name == name
+    assert sensor.unique_id == unique_id

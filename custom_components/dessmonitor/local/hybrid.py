@@ -811,9 +811,11 @@ def _cloud_energy(
 def _is_daily_energy(raw_device_code: Any, title: Any) -> bool:
     """Match both the summary key and a profile's detailed daily counter."""
     mapped = mapped_reading_title(raw_device_code, title)
-    return mapped is not None and sensor_display_name(mapped) == sensor_display_name(
-        PV_ENERGY_TODAY
-    )
+    # Both sides resolve under the same devcode, so a display-name override
+    # cannot make a counter stop matching itself (#106).
+    return mapped is not None and sensor_display_name(
+        mapped, raw_device_code
+    ) == sensor_display_name(PV_ENERGY_TODAY, raw_device_code)
 
 
 def merge_cloud_and_local(
