@@ -491,3 +491,84 @@ def test_the_pairing_report_names_a_list_quantity_at_the_same_figure() -> None:
     assert candidates["Max. AC Charging Current"]["name_matches"] is False
     # Still nothing for the selections, whose codes agreeing means nothing.
     assert report["output_source_priority"]["candidates"] == []
+
+
+def test_a_figure_match_is_dropped_when_the_two_sides_measure_differently() -> None:
+    """50.0 V and 50.0 Hz are the same figure and not the same register.
+
+    A setpoint pairing has only its figure to go on, and on devcode 2449 that
+    figure is 50.0 on both Battery Re-Charge Voltage and Output Frequency, so
+    the voltage setpoint reported the frequency control as a candidate (#99).
+    The platform declares no unit for either - 35 of that devcode's 39
+    controls carry none - so what answers for the control is the reading its
+    name resolves to, and "Output Frequency" resolves to one measured in Hz.
+    """
+    snapshot = _snapshot()
+    controls = {
+        "Output Frequency": {"id": "gd_bse_output_frequency", "type": "options"},
+        "Back to Grid Voltage": {"id": "bat_battery_charging_voltage", "type": "value"},
+    }
+    values = {"gd_bse_output_frequency": "50.0", "bat_battery_charging_voltage": "50.0"}
+
+    report = {
+        item["setting"]: item
+        for item in pairing_candidates(
+            snapshot.settings, snapshot.values, controls, values
+        )
+    }
+
+    entry = report["battery_recharge_voltage"]
+    assert entry["unit"] == "V"
+    assert entry["reported"] == "50.0"
+    named = {item["control"] for item in entry["candidates"]}
+    # The frequency is gone and the voltage at the same figure is still there:
+    # a setpoint name the readings do not know says nothing about its unit,
+    # and a candidate list that drops a real pairing is the worse failure.
+    assert "Output Frequency" not in named
+    assert "Back to Grid Voltage" in named
+
+
+def test_a_control_that_declares_its_own_unit_is_believed_over_its_name() -> None:
+    """The platform's unit is the first authority where it fills one in."""
+    snapshot = _snapshot()
+    controls = {
+        "Charging Current Limit": {"id": "amps", "type": "value", "unit": "A"},
+        "Some Voltage Setpoint": {"id": "volts", "type": "value", "unit": "V"},
+    }
+    values = {"amps": "50.0", "volts": "50.0"}
+
+    report = {
+        item["setting"]: item
+        for item in pairing_candidates(
+            snapshot.settings, snapshot.values, controls, values
+        )
+    }
+
+    named = {item["control"] for item in report["battery_recharge_voltage"]["candidates"]}
+    assert named == {"Some Voltage Setpoint"}
+
+
+def test_a_name_that_matches_pairs_whatever_the_units_say() -> None:
+    """The unit test guards the figure, which is the only weak evidence.
+
+    A name that normalises to the same string is what the coordinator pairs
+    on, and it is not weakened here: a vendor that spells a control exactly
+    like the setting and declares a careless unit still pairs.
+    """
+    snapshot = _snapshot()
+    controls = {
+        "Battery Re-Charge Voltage": {"id": "recharge", "type": "value", "unit": "Hz"}
+    }
+
+    report = {
+        item["setting"]: item
+        for item in pairing_candidates(
+            snapshot.settings, snapshot.values, controls, {"recharge": "50.0"}
+        )
+    }
+
+    entry = report["battery_recharge_voltage"]
+    assert entry["paired_by_name"] == "recharge"
+    assert [item["control"] for item in entry["candidates"]] == [
+        "Battery Re-Charge Voltage"
+    ]
