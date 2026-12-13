@@ -677,9 +677,26 @@ logger:
     custom_components.dessmonitor: debug
 ```
 
-Debug messages avoid authentication tokens and full protocol payloads, but may
-include collector product numbers, device serials, private IP addresses, and
-live readings. Review logs and reports before sharing them.
+Debug messages avoid authentication tokens and the inverter payloads
+themselves, but may include collector product numbers, device serials, private
+IP addresses, and live readings. Review logs and reports before sharing them.
+
+To see the frames as well - only when a maintainer asks, because these carry
+whatever the inverter answered - name their own logger beside the one above:
+
+```yaml
+logger:
+  logs:
+    custom_components.dessmonitor: debug
+    custom_components.dessmonitor.local.server.frames: debug
+```
+
+That adds a `request=` and a `response=` line per exchange, each rendering the
+payload twice: as hex, and as text for the printable bytes. The tunnel carries
+two kinds of traffic and the two renderings read one each - a PI30 or P17
+command is ASCII with a binary checksum on the end, while SMG is Modbus, where
+every byte is a number. A payload longer than 192 bytes is cut, which a
+trailing `...` says; no normal reply reaches that.
 
 ## Testing discovery diagnostics from dev
 

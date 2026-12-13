@@ -37,6 +37,20 @@ async def _read_frame(
     return header, payload
 
 
+def _forward_response(transaction_id: int, payload: bytes) -> bytes:
+    """One forward reply, as the collector would frame it."""
+    return (
+        encode_header(
+            transaction_id,
+            2452,
+            HEADER_SIZE + len(payload),
+            1,
+            FC_FORWARD_TO_DEVICE,
+        )
+        + payload
+    )
+
+
 async def _identify(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
@@ -135,6 +149,91 @@ async def test_invalid_outbound_frame_does_not_leak_pending_request(
             )
         assert server._connection is not None
         assert not server._connection.pending
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_the_frames_stay_out_of_an_ordinary_debug_log(caplog) -> None:
+    """Turning the integration up to debug must not start logging payloads.
+
+    Every other debug line in the local package is payload-free and the
+    local-mode guide says so, which is a promise to every installation rather
+    than a detail. The frames live on a logger of their own, whose own level
+    keeps it quiet until that logger is named.
+    """
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+        caplog.clear()
+        caplog.set_level(logging.DEBUG, logger="custom_components.dessmonitor")
+
+        pending = asyncio.create_task(
+            server.send_command(b"QPIGS", device_code=2452, device_address=1)
+        )
+        header, _ = await _read_frame(reader)
+        writer.write(
+            _forward_response(header.transaction_id, b"SECRET-READING")
+        )
+        await writer.drain()
+        assert await pending == b"SECRET-READING"
+
+        # The metadata is there, which is what every other diagnosis uses.
+        assert "Local forward request" in caplog.text
+        assert "request_bytes=5" in caplog.text
+        assert "response_bytes=14" in caplog.text
+        # The bytes are not.
+        assert "SECRET" not in caplog.text
+        assert "QPIGS" not in caplog.text
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_the_frames_are_logged_when_their_own_logger_is_named(caplog) -> None:
+    """And what the reporter in #98 asked for, once that line is in the YAML.
+
+    Both renderings on one line: the text half reads a PI30 command and the hex
+    half reads a Modbus reply, and a collector whose framing is in question
+    needs whichever of the two its traffic is.
+    """
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+        caplog.clear()
+        caplog.set_level(
+            logging.DEBUG,
+            logger="custom_components.dessmonitor.local.server.frames",
+        )
+
+        pending = asyncio.create_task(
+            server.send_command(b"QPIGS", device_code=2452, device_address=1)
+        )
+        header, _ = await _read_frame(reader)
+        writer.write(_forward_response(header.transaction_id, b"(230.0 50.0"))
+        await writer.drain()
+        assert await pending == b"(230.0 50.0"
+
+        assert "request=51 50 49 47 53 | QPIGS" in caplog.text
+        assert "response=28 32 33 30 2e 30 20 35 30 2e 30 | (230.0 50.0" in caplog.text
     finally:
         writer.close()
         await writer.wait_closed()

@@ -84,6 +84,38 @@ class P17Response:
     data: str
 
 
+# How much of one inverter payload ``describe_payload`` shows. A PI30 status
+# reply is about 110 bytes and an SMG register block about 70, so the whole of
+# a normal reply fits; the cap is there so a desynchronised stream cannot put
+# four kilobytes on one log line.
+_DESCRIBED_PAYLOAD_BYTES = 192
+
+
+def describe_payload(payload: bytes) -> str:
+    """Render one inverter payload for a log line, as hex and as text.
+
+    Both renderings, because this tunnel carries two kinds of traffic: PI30
+    and P17 commands are ASCII with a binary checksum on the end, and SMG is
+    Modbus, where every byte is a number. Reading a frame in the wrong one of
+    those is how an hour goes missing.
+
+    The reporter in #98 asked for this after four rounds of diagnosis in which
+    every answer came from counting bytes rather than reading them - the
+    firmware that counts its length field over the payload alone was found
+    that way, and the question still open on that collector is what a
+    *non-empty* reply from it looks like, which no log has ever shown.
+
+    It is debug-level and off by default. A payload carries no credential:
+    the vendor cloud's own account details never enter this tunnel. It can
+    carry the inverter's serial number, which is why the support guide asks
+    for a download rather than a log.
+    """
+    shown = payload[:_DESCRIBED_PAYLOAD_BYTES]
+    text = "".join(chr(byte) if 0x20 <= byte <= 0x7E else "." for byte in shown)
+    suffix = "..." if len(payload) > len(shown) else ""
+    return f"{shown.hex(' ')}{suffix} | {text}{suffix}"
+
+
 def crc16_xmodem(data: bytes, initial: int = 0) -> int:
     """Calculate CRC-16/XMODEM without a lookup table."""
     crc = initial & 0xFFFF

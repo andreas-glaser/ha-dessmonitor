@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The local log can show the inverter frames** (#98, asked for by
+  @TBRoach). `custom_components.dessmonitor.local.server.frames: debug`,
+  named beside the integration's own logger, adds the payload of every
+  forward request and reply, rendered both as hex and as text for the
+  printable bytes - a PI30 or P17 command is ASCII with a binary checksum on
+  the end, while SMG is Modbus, where every byte is a number, and a collector
+  whose framing is in question needs whichever of the two its traffic is.
+
+  It is a separate logger on purpose. Every other debug line in the local
+  package is payload-free and the local-mode guide says so, which is a
+  promise to every installation rather than a detail, so turning the
+  integration up to debug does not start putting an inverter's answers in the
+  log; one more line of YAML does. Four rounds of diagnosis on the collector
+  in #98 were answered by counting bytes rather than reading them, and what
+  is still unknown about that firmware - what a non-empty reply from it looks
+  like - is a question no log has been able to answer.
+
 - **Devcode 6400 support, for the PIP 12KW MAX off-grid machine** (#115, by
   @nasko77, from a diagnostics download on a 12 kW 220-240 V unit with both
   AC outputs live). Sixty-four of the collector's seventy-eight readings

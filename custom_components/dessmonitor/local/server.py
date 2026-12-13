@@ -23,10 +23,29 @@ from .protocol import (
     build_forward_request,
     build_heartbeat_request,
     decode_header,
+    describe_payload,
     parse_heartbeat_response,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# The inverter payloads themselves, on a logger of their own.
+#
+# Every other debug line in this package is payload-free and the local-mode
+# guide promises as much, so turning the integration up to debug must not
+# start putting an inverter's serial number in the log. The reporter in #98
+# still needs the bytes: four rounds of diagnosis there were answered by
+# counting them, and what is still unknown about that collector is what a
+# non-empty reply from it looks like.
+#
+# Both are possible because a level set on this logger by name overrides the
+# level inherited from the package. It starts at WARNING, so
+# ``custom_components.dessmonitor: debug`` leaves it quiet, and
+# ``custom_components.dessmonitor.local.server.frames: debug`` beside it turns
+# the frames on. ``docs/LOCAL_MODE.md`` is where that is written down for
+# owners.
+_FRAME_LOGGER = logging.getLogger(f"{__name__}.frames")
+_FRAME_LOGGER.setLevel(logging.WARNING)
 
 # A session the collector drops within this many seconds of connecting had no
 # time to be a network fault. The reporter in #98 saw them at 0.65 second
@@ -368,6 +387,14 @@ class CollectorServer:
                         device_address,
                         len(payload),
                     )
+                    if _FRAME_LOGGER.isEnabledFor(logging.DEBUG):
+                        _FRAME_LOGGER.debug(
+                            "Local forward request [%s]: transaction_id=%d, "
+                            "request=%s",
+                            connection.connection_id,
+                            transaction_id,
+                            describe_payload(payload),
+                        )
                     connection.writer.write(frame)
                     await connection.writer.drain()
                     return await future
@@ -682,7 +709,8 @@ class CollectorServer:
             outcome = "matched"
         _LOGGER.debug(
             "Local forward response [%s]: transaction_id=%d, device_code=%d, "
-            "device_address=%d, response_bytes=%d, pending_transaction_id=%d, outcome=%s",
+            "device_address=%d, response_bytes=%d, pending_transaction_id=%d, "
+            "outcome=%s",
             connection.connection_id,
             header.transaction_id,
             header.device_code,
@@ -691,6 +719,13 @@ class CollectorServer:
             active_transaction,
             outcome,
         )
+        if _FRAME_LOGGER.isEnabledFor(logging.DEBUG):
+            _FRAME_LOGGER.debug(
+                "Local forward response [%s]: transaction_id=%d, response=%s",
+                connection.connection_id,
+                header.transaction_id,
+                describe_payload(payload),
+            )
         if pending is None or pending.future.done():
             return
         if outcome == "metadata_mismatch":
