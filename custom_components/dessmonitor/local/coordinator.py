@@ -396,6 +396,10 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Return pushed local data when Home Assistant requests a refresh."""
+        if self.driver_key == FELICITY_DRIVER_KEY and (
+            not self.last_update_success or not self.connected
+        ):
+            raise UpdateFailed("Local Felicity telemetry is unavailable")
         return self.data or {}
 
     async def _async_collector_ready(self, identity: CollectorIdentity) -> None:

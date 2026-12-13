@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+from collections import Counter
 from collections.abc import Container, Iterator
 from datetime import date
 from typing import Any
@@ -899,6 +900,7 @@ def merge_cloud_and_local(
         return "Cached Cloud" if cloud_serial in stale_serials else cloud_source
 
     if local_available:
+        cloud_routes = Counter(_collector_route(payload) for payload in merged.values())
         for cloud_serial, cloud_payload in merged.items():
             local_match = _find_local_match(
                 cloud_serial,
@@ -907,6 +909,7 @@ def merge_cloud_and_local(
                 matched_local,
                 cloud_per_collector,
                 local_per_collector,
+                cloud_routes=cloud_routes,
             )
             if local_match is None:
                 cloud_payload["data"] = with_data_source(
@@ -932,7 +935,7 @@ def merge_cloud_and_local(
                     {
                         **point,
                         "sample_source": source_for(cloud_serial),
-                        "sample_timestamp": timestamp,
+                        "sample_timestamp": point.get("sample_timestamp", timestamp),
                     }
                     for point in cloud_points
                 ]
@@ -1038,6 +1041,14 @@ def _devices_per_collector(
     return counts
 
 
+def _collector_route(payload: dict[str, Any]) -> tuple[str, str] | None:
+    collector = payload.get("collector", {}).get("pn")
+    address = payload.get("device", {}).get("devaddr")
+    if not collector or address is None or address == "":
+        return None
+    return str(collector), str(address)
+
+
 def _find_local_match(
     cloud_serial: str,
     cloud_payload: dict[str, Any],
@@ -1045,13 +1056,24 @@ def _find_local_match(
     already_matched: set[str],
     cloud_per_collector: dict[str, int] | None = None,
     local_per_collector: dict[str, int] | None = None,
+    *,
+    cloud_routes: Counter[tuple[str, str] | None] | None = None,
 ) -> tuple[str, dict[str, Any]] | None:
-    """Match by stable serial, then collector PN plus RS485 address, then sole device."""
+    """Match a verified Felicity route or use the legacy rules for other drivers."""
+    cloud_route = _collector_route(cloud_payload)
 
     def compatible(local_payload: dict[str, Any]) -> bool:
+        device = local_payload.get("device", {})
+        if device.get("local_protocol") != FELICITY_DRIVER_KEY:
+            return True
         return (
-            local_payload.get("device", {}).get("local_protocol") != FELICITY_DRIVER_KEY
-            or str(cloud_payload.get("device", {}).get("devcode")) == "2490"
+            str(cloud_payload.get("device", {}).get("devcode")) == "2490"
+            and device.get("local_address_verified") is True
+            and cloud_route is not None
+            and _collector_route(local_payload) == cloud_route
+            and (cloud_routes is None or cloud_routes[cloud_route] == 1)
+            and sum(_collector_route(p) == cloud_route for p in local_devices.values())
+            == 1
         )
 
     if cloud_serial in local_devices and cloud_serial not in already_matched:
@@ -1070,7 +1092,11 @@ def _find_local_match(
         if not cloud_collector or cloud_collector != local_collector:
             continue
         local_address = local_payload.get("device", {}).get("devaddr")
-        if cloud_address is not None and cloud_address == local_address:
+        if local_payload.get("device", {}).get(
+            "local_protocol"
+        ) == FELICITY_DRIVER_KEY or (
+            cloud_address is not None and cloud_address == local_address
+        ):
             return local_serial, local_payload
         candidates.append((local_serial, local_payload))
 

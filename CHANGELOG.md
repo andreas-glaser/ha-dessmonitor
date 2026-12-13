@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Read-only local and hybrid monitoring for Felicity Solar IVEM5048**
+  (by @mmchokor). The Eybond Wi-Fi Plug Pro-03 route was verified on CPU1
+  firmware 1.401 using Modbus function 03. Hybrid mode keeps existing cloud
+  entity identities and prefers valid local grid, battery, output and PV
+  readings. BMS state of charge and energy counters remain cloud-sourced.
+
 - **Read-only cloud support for the Felicity Solar IVEM5048 (devcode 2490)**
   (#108, by @mmchokor, verified on CPU1 firmware 1.401 behind a Wi-Fi Plug
   Pro-03 on 3.1.1.1). Grid and output measurements, battery power and

@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.dessmonitor.local import felicity
 from custom_components.dessmonitor.local.coordinator import DessMonitorLocalCoordinator
@@ -21,6 +22,7 @@ from custom_components.dessmonitor.local.modbus import (
     build_read_holding_response,
     crc16_modbus,
 )
+from custom_components.dessmonitor.local.server import CollectorIdentity
 from custom_components.dessmonitor.sensor import _build_sensor_entities
 
 ROWS = json.loads(
@@ -148,7 +150,11 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
     local = {
         "TEST-PN-1": {
             "collector": {"pn": "TEST-PN"},
-            "device": {"devaddr": 1, "local_protocol": felicity.DRIVER_KEY},
+            "device": {
+                "devaddr": 1,
+                "local_protocol": felicity.DRIVER_KEY,
+                "local_address_verified": True,
+            },
             "data": [
                 point("Timestamp", "local-stamp"),
                 point(
@@ -206,3 +212,200 @@ async def test_poll_loop_withdraws_failed_sample_and_cancels():
     assert [
         call.kwargs["cycle"] for call in coordinator._poll_once.await_args_list
     ] == [1, 2]
+
+
+@pytest.mark.parametrize("devcode", [2490, "2490"])
+@pytest.mark.parametrize(
+    "association",
+    [
+        "exact",
+        "wrong_address",
+        "wrong_collector",
+        "duplicate_local",
+        "duplicate_cloud",
+        "unverified",
+        "wrong_devcode",
+    ],
+)
+def test_felicity_overlay_requires_unique_collector_and_address(devcode, association):
+    def cloud(pn, address, code=2490):
+        return {
+            "collector": {"pn": pn},
+            "device": {"devaddr": address, "devcode": code},
+            "data": [{"title": "AC intput voltage", "val": 219}],
+        }
+
+    def local(pn, address, voltage, verified=True):
+        return {
+            "collector": {"pn": pn},
+            "device": {
+                "devaddr": address,
+                "local_protocol": felicity.DRIVER_KEY,
+                "local_address_verified": verified,
+            },
+            "data": [{"title": "Grid Voltage", "val": voltage}],
+        }
+
+    snapshots = {
+        "cloud-a": cloud("A", "1" if association == "exact" else 1, devcode),
+        "cloud-b": cloud("B", 1, devcode),
+    }
+    peers = {
+        "local-a": local("A", 1, 0, verified=association != "unverified"),
+        "local-b": local("B", 1, 231),
+    }
+    if association == "exact":
+        snapshots["cloud-a-other-address"] = cloud("A", 2)
+    elif association == "wrong_address":
+        snapshots["cloud-a"]["device"]["devaddr"] = 2
+    elif association == "wrong_collector":
+        # An equal key is not sufficient when the collector contradicts it.
+        peers["cloud-a"] = local("C", 1, 0)
+        del peers["local-a"]
+    elif association == "duplicate_local":
+        peers["other-local-a"] = local("A", 1, 220)
+    elif association == "duplicate_cloud":
+        snapshots["other-cloud-a"] = cloud("A", 1)
+    elif association == "wrong_devcode":
+        snapshots["cloud-a"]["device"]["devcode"] = "2452"
+    merged = merge_cloud_and_local(snapshots, peers, local_available=True)
+    overlaid = {
+        name: tuple(p["val"] for p in payload["data"] if p["title"] == "Grid Voltage")
+        for name, payload in merged.items()
+    }
+    assert overlaid["cloud-b"] == (231,)
+    assert overlaid["cloud-a"] == ((0,) if association == "exact" else ())
+    assert all(
+        not points
+        for name, points in overlaid.items()
+        if name not in {"cloud-a", "cloud-b"}
+    )
+
+
+@pytest.mark.parametrize("hybrid", [False, True])
+def test_2490_provenance_follows_selected_alias(hass, hybrid):
+    cloud = {
+        "CLOUD": {
+            "collector": {"pn": "TEST"},
+            "device": {"devcode": "2490", "devaddr": 1},
+            "data": [
+                {"title": "Timestamp", "val": "snapshot"},
+                {
+                    "title": "AC intput frequency",
+                    "val": "0",
+                    "sample_timestamp": "invalid-alias",
+                },
+                {
+                    "title": "Grid Frequency",
+                    "val": 50,
+                    "sample_timestamp": "original-measurement",
+                },
+                {"title": "AC intput voltage", "val": 220},
+            ],
+        }
+    }
+    local = {
+        "LOCAL": {
+            "collector": {"pn": "TEST"},
+            "device": {
+                "devaddr": 1,
+                "local_protocol": felicity.DRIVER_KEY,
+                "local_address_verified": True,
+            },
+            "data": [
+                {"title": "Timestamp", "val": "latest-local"},
+                {
+                    "title": "Grid Frequency",
+                    "val": None,
+                    "sample_source": "Local",
+                    "sample_timestamp": "latest-local",
+                },
+                {
+                    "title": "Grid Voltage",
+                    "val": 0,
+                    "sample_source": "Local",
+                    "sample_timestamp": "latest-local",
+                },
+            ],
+        }
+    }
+    coordinator = MagicMock(hass=hass, data=cloud)
+    entities = {e.unique_id: e for e in _build_sensor_entities(coordinator, set())}
+    coordinator.data = merge_cloud_and_local(
+        cloud,
+        local if hybrid else None,
+        local_available=hybrid,
+        cloud_source="Cached Cloud",
+    )
+    frequency = entities["CLOUD_grid_frequency"]
+    assert frequency.native_value == 50
+    assert frequency.extra_state_attributes == {
+        "reading_source": "Cached Cloud",
+        "last_updated": "original-measurement",
+    }
+    voltage = entities["CLOUD_grid_voltage"]
+    assert voltage.native_value == (0 if hybrid else 220)
+    assert voltage.extra_state_attributes == {
+        "reading_source": "Local" if hybrid else "Cached Cloud",
+        "last_updated": "latest-local" if hybrid else "snapshot",
+    }
+
+    cloud["CLOUD"]["data"].pop(2)
+    coordinator.data = merge_cloud_and_local(
+        cloud,
+        local if hybrid else None,
+        local_available=hybrid,
+        cloud_source="Cached Cloud",
+    )
+    assert frequency.native_value is None
+    assert not frequency.extra_state_attributes
+
+
+async def test_felicity_refresh_cannot_restore_local_sample_after_transport_error(hass):
+    async def send(request, *_route):
+        return FRAMES[request.hex(" ")]
+
+    driver = FelicityDriver()
+    (device,) = await driver.discover(send, **OPTIONS)
+    local = DessMonitorLocalCoordinator(
+        hass, {"local_listen_ip": "127.0.0.1", "local_collector_ip": "127.0.0.1"}
+    )
+    local._identity = CollectorIdentity("TEST-PN", "127.0.0.1", 258)
+    local._driver = driver
+    local._device_code = 258
+    local._devices = {device.serial: device}
+    local._send_command = AsyncMock(side_effect=send)
+    assert await local._poll_once(cycle=1)
+    local.async_set_updated_data(local._coordinator_data())
+    assert local.data[device.serial]["data"]
+    local.async_set_update_error(UpdateFailed("Local collector disconnected"))
+    await local.async_refresh()
+    assert not local.last_update_success
+    assert local._send_command.await_count == 9
+    local._server = MagicMock(connected=True)
+
+    async def stop_after_cycle(_delay):
+        local._server.connected = False
+
+    async def run_one_cycle():
+        local._server.connected = True
+        with patch("asyncio.sleep", new=stop_after_cycle):
+            await local._poll_loop()
+
+    await run_one_cycle()
+    assert local.last_update_success
+    assert local._send_command.await_count == 18
+
+    local._send_command.side_effect = TimeoutError
+    await run_one_cycle()
+    assert local.data == {}
+    local._server.connected = True
+    await local.async_refresh()
+    assert local.data == {}
+    assert local._send_command.await_count == 19
+
+    local._send_command.side_effect = send
+    await run_one_cycle()
+    assert local.last_update_success
+    assert local.data[device.serial]["data"]
+    assert local._send_command.await_count == 28
