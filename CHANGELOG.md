@@ -8,7 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Read-only cloud telemetry for the Felicity Solar IVEM5048 (devcode 2490), including grid and operating status, BMS state of charge, PV power, and daily, monthly, and yearly PV and load energy.
+- **Read-only cloud support for the Felicity Solar IVEM5048 (devcode 2490)**
+  (#108, by @mmchokor, verified on CPU1 firmware 1.401 behind a Wi-Fi Plug
+  Pro-03 on 3.1.1.1). Grid and output measurements, battery power and
+  current, BMS state of charge, PV voltage and power, the five power-flow
+  and connection states, and daily, monthly and yearly figures for both PV
+  generation and load consumption. The inverter's own AC input frequency
+  read zero even in bypass on the sampled firmware, so a reported zero is
+  published as unknown rather than as 0 Hz, and `Energy stored function`
+  becomes a diagnostic counter in kWh because its lifetime meaning is not
+  yet established. Controls are withheld until a download shows what this
+  platform offers for them.
+
+  The daily PV counter publishes through the existing `energyToday`
+  entity, and a profile can now declare `sensor_source_aliases` so that
+  counter answers to the devcode's own title as well as the plant
+  summary's: whichever of the two arrives first, the entity is the same
+  one, with the same unique id and history.
 
 - **The day's PV energy is read locally on the extended PI30 inverters that
   answer `QED`** (#101, by @gander88, verified on an Axpert MAX 7200 through
