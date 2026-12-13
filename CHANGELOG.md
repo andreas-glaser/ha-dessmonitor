@@ -82,6 +82,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   priority are left alone because each has only one of the two sides a
   pairing needs.
 
+- **Read-only local and hybrid monitoring for the Felicity Solar IVEM5048**
+  (#113, by @mmchokor, verified on CPU1 firmware 1.401 behind an Eybond Wi-Fi
+  Plug Pro-03). Thirteen readings - operating mode, charge stage, grid
+  status, voltage and frequency, battery voltage, current and power, output
+  voltage, active and apparent power, and PV voltage and power - are read
+  straight off the inverter over Modbus function 03 every five seconds,
+  against the cloud's five minutes. They overlay the cloud entities this
+  devcode already publishes, so no entity is added and none changes its
+  identity; state of charge and the energy counters stay cloud-sourced,
+  because those registers were not verified on hardware.
+
+  This is the fourth protocol this integration speaks locally, after
+  Voltronic PI30, PI18/P17 and MUST-family SMG, and the first contributed
+  one. It is also the honest answer to #110: the same devcode's owner
+  measured the vendor's surviving endpoint serving a snapshot six hours stale
+  during the 12 December incident, and an inverter on the owner's own network
+  answers in five seconds while the platform refuses every request.
+
+  The driver is tried last, after the three that shipped before it, so
+  hardware an existing driver identifies never reaches it and no existing
+  installation pays an extra probe round. Its gate is three conditions: the
+  collector's tunnel code must be 258, the device address 0 or 1, and
+  registers `0xF800`-`0xF801` must read the IVEM5048's own identity. Tunnel
+  code 258 is shared with PI30 machines, which is why both the ordering and
+  the identity read matter.
+
+- **A local driver declares how its readings are handled** (#113). Whether
+  one poll carries a device's whole reading set, whether a reading survives
+  the link dropping, whether samples are dated, whether an undetermined
+  register is omitted, and whether the cloud pairing is made by verified
+  route: five policies that used to be decided by comparing a driver's name
+  in the local coordinator and the hybrid merge. Each driver now states its
+  own, and the defaults are what the three existing drivers already did, so
+  nothing about them changes. Two of the five decide what an entry publishes
+  when readings stop arriving, which is the question #99 was about, and they
+  were the two being answered two different ways in one module.
+
 - **Read-only cloud support for the Felicity Solar IVEM5048 (devcode 2490)**
   (#108, by @mmchokor, verified on CPU1 firmware 1.401 behind a Wi-Fi Plug
   Pro-03 on 3.1.1.1). Grid and output measurements, battery power and
@@ -150,6 +187,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through keeps its closed list, and a test now holds it there.
 
 ### Changed
+- Skip empty sensor readings so a later matching point can supply a value.
+  A numeric zero is still published; only an empty string is passed over.
+
 - **Devcode 697 publishes its two charger readings as `PV Charger Current` and
   `PV Charger Power`** (#103, #106, on @ebolysoft-sl's measurements). Two
   windows on that reporter's MD PV18-5048 VHM settled what the fields measure:

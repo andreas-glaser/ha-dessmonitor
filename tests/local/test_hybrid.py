@@ -951,7 +951,9 @@ async def test_a_retained_snapshot_does_not_walk_a_reading_back(
     published = copy.deepcopy(cached)
     for point in published["CLOUD-SERIAL"]["data"]:
         if point["title"] == "Battery capacity":
-            point["val"] = 26
+            point.update(
+                val=26, sample_timestamp="original-local", sample_source="Local"
+            )
     coordinator.data = published
     coordinator.local.async_set_update_error(UpdateFailed("local reconnecting"))
     try:
@@ -965,6 +967,13 @@ async def test_a_retained_snapshot_does_not_walk_a_reading_back(
             point["title"]: point["val"] for point in result["CLOUD-SERIAL"]["data"]
         }
         assert points["Battery capacity"] == 26
+        held = next(
+            point
+            for point in result["CLOUD-SERIAL"]["data"]
+            if point["title"] == "Battery capacity"
+        )
+        assert held["sample_timestamp"] == "original-local"
+        assert held["sample_source"] == "Local"
         # Still not live, and still saying so: an automation gated on live
         # telemetry has to see the outage.
         assert points["Data Source"] == "Cached Cloud"

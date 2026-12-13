@@ -18,7 +18,15 @@ DEVICE_INFO = {
     ],
 }
 
-OPERATING_MODE_MAPPING = {"BatteryMode": "Battery", "BypassMode": "Grid Mode"}
+OPERATING_MODE_MAPPING = {
+    "PowerOnMode": "Power On",
+    "StandbyMode": "Standby",
+    "BypassMode": "Grid Mode",
+    "BatteryMode": "Battery",
+    "FaultMode": "Fault",
+    "LineMode": "Line",
+    "PVChargeMode": "PV Charge",
+}
 DAILY_PV_ENERGY_TITLE = "PV Generated energy inquiry This day"
 
 SENSOR_TITLE_MAPPINGS = {
@@ -80,7 +88,20 @@ DEVCODE_CONFIG = {
     "device_info": DEVICE_INFO,
     "operating_mode_mapping": OPERATING_MODE_MAPPING,
     "sensor_title_mappings": SENSOR_TITLE_MAPPINGS,
-    "sensor_source_aliases": {"energyToday": (DAILY_PV_ENERGY_TITLE,)},
+    "sensor_source_aliases": {
+        "energyToday": (DAILY_PV_ENERGY_TITLE,),
+        "Grid Voltage": ("Grid Voltage", "AC intput voltage"),
+        "Grid Frequency": ("Grid Frequency", "AC intput frequency"),
+        "Grid Status": ("Grid Status", "Line connect"),
+        "Output Voltage": ("Output Voltage", "AC output voltage"),
+        "Output Active Power": ("Output Active Power", "AC output active power"),
+        "Output Apparent Power": ("Output Apparent Power", "AC output apparent power"),
+        "Operating mode": ("Operating mode", "Working mode"),
+        "Charge Mode": ("Charge Mode", "Battery charging stage"),
+        "PV Power": ("PV Power", "PV input power"),
+        "PV Voltage": ("PV Voltage", "PV input voltage"),
+        "Software version": ("Software version", "CPU1 F/W Version"),
+    },
     "value_transformations": {
         "Grid Frequency": _grid_frequency,
         "BMS State of Charge": _bms_soc,

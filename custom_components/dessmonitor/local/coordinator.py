@@ -38,7 +38,13 @@ from ..sensor_titles import resolve_sensor_key, sensor_unit
 from .announcer import CollectorAnnouncer
 from .diagnostics import ProbeDiagnostics
 from .discovery import inverter_addresses
-from .drivers import LocalDevice, LocalDriver, discover_supported_devices
+from .drivers import (
+    LocalDevice,
+    LocalDriver,
+    ReadingPolicy,
+    discover_supported_devices,
+    driver_for,
+)
 from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
 from .server import CollectorIdentity, CollectorServer
@@ -89,6 +95,18 @@ _MAX_RESTART_DELAY_DOUBLINGS = 16
 
 class InverterSilent(Exception):
     """The collector connection is healthy but the inverter answered nothing."""
+
+
+def _driver_policy(device: LocalDevice) -> ReadingPolicy:
+    """Return the reading policy declared by the driver that found a device.
+
+    An unresolvable key falls back to the defaults, which are the retaining
+    answers: that is what every driver but one wants, and the alternative
+    would clear an entry on the strength of a lookup miss. Nothing reaches it
+    today, since a device cannot outlive the driver that discovered it.
+    """
+    driver = driver_for(device.driver_key)
+    return driver.policy if driver is not None else ReadingPolicy()
 
 
 class DessMonitorLocalCoordinator(DataUpdateCoordinator):
@@ -196,6 +214,15 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
     def driver_key(self) -> str | None:
         """Return the local protocol in use, once one has been identified."""
         return self._driver.key if self._driver is not None else None
+
+    @property
+    def _clears_on_failure(self) -> bool:
+        """Whether this transport's readings die with the link.
+
+        False until a driver is identified, so a transport that has never
+        succeeded is not reported as one whose readings have just been lost.
+        """
+        return bool(self._driver is not None and self._driver.policy.clears_on_failure)
 
     @property
     def control_enabled(self) -> bool:
@@ -395,6 +422,13 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Return pushed local data when Home Assistant requests a refresh."""
+        if self._clears_on_failure and (
+            not self.last_update_success or not self.connected
+        ):
+            # This driver's readings are only true while the link is up, so
+            # there is nothing to hand back: the entry reports unavailable
+            # rather than its last sample.
+            raise UpdateFailed("Local telemetry is unavailable")
         return self.data or {}
 
     async def _async_collector_ready(self, identity: CollectorIdentity) -> None:
@@ -629,6 +663,8 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 self.async_set_updated_data(self._coordinator_data())
             else:
                 failures += 1
+                if failures == 1 and self._clears_on_failure:
+                    self.async_set_updated_data({})
                 if failures >= 3:
                     # Whether the collector is also gone is decided by its own
                     # heartbeat, not by this silence.
@@ -657,7 +693,10 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     err,
                 )
                 continue
-            device.values.update(values)
+            if _driver_policy(device).whole_snapshot:
+                device.values = values
+            else:
+                device.values.update(values)
             polled_serials.add(device.serial)
         self._polled_serials = polled_serials
         return bool(polled_serials)
@@ -733,6 +772,18 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     "title": title,
                     "val": value,
                     "unit": sensor_unit(title),
+                    **(
+                        {
+                            "sample_source": "Local",
+                            "sample_timestamp": (
+                                device.metadata["firmware_sample_timestamp"]
+                                if title == "Software version"
+                                else timestamp
+                            ),
+                        }
+                        if _driver_policy(device).sample_provenance
+                        else {}
+                    ),
                     **(
                         {"qed_day": device.pv_energy_day.isoformat()}
                         if title == PV_ENERGY_TODAY and device.pv_energy_day
