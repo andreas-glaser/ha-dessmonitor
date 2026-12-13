@@ -76,6 +76,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through keeps its closed list, and a test now holds it there.
 
 ### Fixed
+- **An inverter already identified on the local link is no longer thrown away
+  when the session drops while the next address is probed** (#98, thanks to
+  @TBRoach, whose fourth log is what made this visible). Discovery walks the
+  inverter addresses behind a collector, and a lost connection part-way
+  through that walk carried the finished inverters out with it: in this
+  reporter's log the SMG/Modbus driver read the layout register, the whole
+  201..234 live block, the serial block and both identity registers at
+  address 1, and the session then died while address 2 was being probed, so
+  an entry whose hardware had just decoded a complete protocol was told that
+  no read-only local protocol could be identified. The inverters verified
+  before the drop are kept, and the driver that read them is the one tried
+  first on the next reconnect - which on a collector that holds a session for
+  four seconds is the difference between local telemetry and none. With
+  nothing yet verified the connection failure is reported as itself, because
+  "no supported local protocol" is the message that sends a reporter to the
+  devcode-support path for hardware that answers perfectly well. The same
+  shape is fixed in the PI30 and PI18/P17 sweeps, where no log has shown it
+  but the code was identical.
+
 - **Devcode 2428's controls now take the local link when local control is on**
   (#99, thanks to @albertdb for the diagnostics download that settled it and
   for working out that the cloud was the thing failing). A cloud control and

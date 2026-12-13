@@ -173,3 +173,37 @@ def test_total_energy_is_reported_in_kilowatt_hours() -> None:
     values = parse_command_response("ET", response, protocol_id="18")
 
     assert values == {"Energy Total": 10104.399}
+
+
+async def test_a_session_lost_on_the_next_address_keeps_the_inverter_found() -> None:
+    """The #98 shape on P17: a drop mid-sweep must not discard address 1."""
+    responses = {
+        "PI": "18",
+        "ID": "080123450000000000000000",
+        "VFW": "12345,67890,00000",
+        "PIRI": (
+            "2300,100,2300,500,100,5000,4500,480,440,420,460,560,540,"
+            "2,10,060,0,1,2,1,0,0,0,1,2"
+        ),
+        "GS": PI18_STATUS,
+    }
+    seen: list[int] = []
+
+    async def send(payload, code, address):
+        seen.append(address)
+        if address >= 2:
+            raise ConnectionError("local collector connection closed")
+        command = payload[5:-3].decode("ascii")
+        if command not in responses:
+            return b"^0\x8b\xa6\r"
+        return pi18_response(responses[command])
+
+    result = await discover_p17(
+        send,
+        collector_product_number="TEST-COLLECTOR",
+        configured_device_code=2452,
+        max_address=4,
+    )
+
+    assert [inverter.serial for inverter in result.inverters] == ["01234500"]
+    assert max(seen) == 2

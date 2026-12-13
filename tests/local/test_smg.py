@@ -182,3 +182,68 @@ async def test_explicit_slave_address_is_preserved_when_polling(address) -> None
     assert device.route.slave_address == address
     assert device.serial == f"TEST-{address}"
     assert (await poll_smg(send, device.route))["Battery Voltage"] == 52.3
+
+
+def _answering_slave_one(dead_from_slave: int = 2, *, alive: bool = True):
+    """A collector that answers slave 1 and whose session dies on the next one.
+
+    This is the sequence in #98's log: register 184, the whole 201..234 live
+    block, the serial block and both identity registers all answered at
+    slave 1, and the session then dropped while slave 2 was being probed.
+    """
+    calls: list[tuple[int, int]] = []
+
+    async def send(payload: bytes, device_code: int, collector_address: int) -> bytes:
+        slave, _function, register, count = _request_fields(payload)
+        calls.append((slave, register))
+        if slave >= dead_from_slave or not alive:
+            raise ConnectionError("local collector connection closed")
+        if device_code != 1 or collector_address != 0xFF:
+            return b""
+        if register == 201:
+            values = _live_registers()
+        elif register == 186:
+            values = _ascii_registers("SMG123456789", count)
+        elif register == 171:
+            values = [0x1E00]
+        elif register == 184:
+            values = [1]
+        elif register == 643:
+            values = [6200]
+        else:
+            return b""
+        return build_read_holding_response(slave, values)
+
+    return send, calls
+
+
+async def test_a_session_lost_on_the_next_address_keeps_the_inverter_found() -> None:
+    """#98: an OSError mid-sweep carried a finished inverter out with it."""
+    send, calls = _answering_slave_one()
+
+    devices = await discover_smg(
+        send,
+        collector_product_number="PN123456789012",
+        configured_device_code=2376,
+        max_address=4,
+    )
+
+    assert len(devices) == 1
+    assert devices[0].serial == "SMG123456789"
+    assert devices[0].initial_values["Grid Voltage"] == 230.1
+    # The sweep stopped at the address that killed the session rather than
+    # walking the rest of the range against a dead connection.
+    assert max(slave for slave, _register in calls) == 2
+
+
+async def test_a_session_lost_before_anything_answered_is_reported_as_itself() -> None:
+    """With nothing verified, the lost connection is the finding, not a protocol fault."""
+    send, _calls = _answering_slave_one(alive=False)
+
+    with pytest.raises(ConnectionError):
+        await discover_smg(
+            send,
+            collector_product_number="PN123456789012",
+            configured_device_code=2376,
+            max_address=4,
+        )
