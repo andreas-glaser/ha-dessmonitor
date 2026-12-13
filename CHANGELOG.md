@@ -108,6 +108,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **A reading no longer jumps back to what the cloud last answered with when
+  neither transport is live** (#99, thanks to @DennisAppelman, who tracked it
+  across a day of history and then automated the download that proved it). A
+  hybrid entry whose cloud is refusing and whose local link briefly reconnects
+  had nothing live to publish for those seconds, and republished the retained
+  cloud payload - which is the oldest reading in the entry rather than the
+  newest, because whatever was published last came either from that same
+  payload or from a local reading taken after it. On this reporter's install
+  the cloud had been answering `ERR_SYSTEM_EXCEPTION` since 06:59 the previous
+  morning, so every reconnect put that morning's State of Charge back on the
+  dashboard - 42% against a battery really at 26%, with battery voltage moving
+  with it - for ten to twenty seconds at a time, and once for one minute and
+  fifty-eight seconds. Their emergency-charge automation stops grid charging
+  above 40% for two minutes and came within two seconds of acting on a
+  ten-hour-old figure.
+
+  With nothing live the measurements already published are kept. `Data Source`
+  still reads `Cached Cloud`, so an automation gated on live telemetry still
+  sees the outage, and the cloud payload's own timestamp is not held, so the
+  freshness sensor does not advance on a reading that did not move. A
+  cloud-only entry is unaffected, and an entry that has published nothing yet
+  still shows the retained snapshot, which is all it has.
+
 - **A diagnostics download taken during a cloud outage now reports the controls
   the entry is actually publishing** (#107, #109, with @Vovchykd's and
   @yurkila's files). The download asks the platform for the control field list

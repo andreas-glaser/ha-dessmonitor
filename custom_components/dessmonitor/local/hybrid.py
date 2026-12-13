@@ -51,6 +51,11 @@ _LOGGER = logging.getLogger(__name__)
 # disagreeing about the same total; a larger drop is a real reset.
 _CUMULATIVE_RESET_RATIO = 0.9
 
+# Points a retained snapshot must still speak for when nothing is live. The
+# first is this integration's own provenance label and the second is the
+# cloud payload's own clock, and a held measurement is neither.
+_UNHELD_TITLES = frozenset({"Data Source", "Timestamp"})
+
 # Collectors a sole-device pairing has already been reported for, so the
 # override is visible once rather than on every poll.
 _REPORTED_SOLE_DEVICE_PAIRINGS: set[tuple[str, str]] = set()
@@ -186,11 +191,13 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                     "Both live transports are unavailable; retaining the last cloud snapshot"
                 )
                 self._initial_refresh_completed = True
-                return self._merge(
-                    self._cached_cloud_data,
-                    local_data,
-                    local_available=False,
-                    cloud_source="Cached Cloud",
+                return self._hold_published_readings(
+                    self._merge(
+                        self._cached_cloud_data,
+                        local_data,
+                        local_available=False,
+                        cloud_source="Cached Cloud",
+                    )
                 )
             if not self._initial_refresh_completed:
                 _LOGGER.warning(
@@ -318,6 +325,54 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 },
                 10,
             )
+
+    def _hold_published_readings(self, merged: dict[str, Any]) -> dict[str, Any]:
+        """Keep the published values when neither transport is live.
+
+        With nothing live there is nothing newer to say, and the retained
+        cloud payload is the oldest thing in the entry rather than the
+        newest: whatever was published last came either from that same
+        payload, or from a local reading taken after it. Publishing the
+        payload again therefore walks every overlaid reading backwards to
+        whenever the cloud last answered.
+
+        A hybrid entry in #99 did that on every brief local reconnect for a
+        day. The cloud had been refusing since 06:59 the previous morning
+        with ``ERR_SYSTEM_EXCEPTION``, so each reconnect republished that
+        morning's State of Charge - 42% against a battery really at 26% -
+        for ten to twenty seconds at a time, once for almost two minutes,
+        with battery voltage moving with it. The owner's emergency-charge
+        automation stops grid charging above 40% for two minutes and came
+        within two seconds of stopping on a ten-hour-old figure.
+
+        Only the measurements are held. ``Data Source`` stays as the merge
+        labelled it, so an entry with nothing live still reports
+        ``Cached Cloud`` and an automation gated on live telemetry still
+        sees the outage, and ``Timestamp`` stays the cloud payload's own, so
+        the freshness sensor does not advance on a held reading.
+        """
+        published = self.data
+        if not isinstance(published, dict) or not published:
+            return merged
+        for serial, payload in merged.items():
+            previous = published.get(serial)
+            if not isinstance(previous, dict):
+                continue
+            held = {
+                point["title"]: point.get("val")
+                for point in previous.get("data", [])
+                if isinstance(point, dict)
+                and point.get("title") not in _UNHELD_TITLES
+                and "title" in point
+            }
+            for point in payload.get("data", []):
+                if not isinstance(point, dict):
+                    continue
+                title = point.get("title")
+                if title in _UNHELD_TITLES or title not in held:
+                    continue
+                point["val"] = held[title]
+        return merged
 
     def _hold_cumulative_totals(self, merged: dict[str, Any]) -> dict[str, Any]:
         """Keep a cumulative counter from stepping back when its source changes.
