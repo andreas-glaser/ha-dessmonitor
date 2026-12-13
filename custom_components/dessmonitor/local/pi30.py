@@ -196,6 +196,41 @@ async def discover_pi30(
         addresses = range(first, first + 1)
     devices: list[DiscoveredInverter] = []
     seen: set[str] = set()
+    # A session lost during the address sweep keeps the inverters already
+    # verified on this route, for the reason written out in
+    # ``smg.discover_smg``: an identified inverter carried out by an
+    # OSError is reported as no protocol at all. With none yet verified the
+    # connection failure is raised unchanged.
+    try:
+        await _sweep_pi30_addresses(
+            send,
+            devices,
+            addresses,
+            code,
+            selected_route,
+            first,
+            initial,
+            seen,
+            collector_product_number,
+        )
+    except OSError:
+        if not devices:
+            raise
+    return DiscoveryResult(code, tuple(devices))
+
+
+async def _sweep_pi30_addresses(
+    send: SendCommand,
+    devices: list[DiscoveredInverter],
+    addresses: range,
+    code: int,
+    selected_route: int,
+    first: int,
+    initial: dict[str, Any],
+    seen: set[str],
+    collector_product_number: str,
+) -> None:
+    """Append every inverter that identifies and reports status on this route."""
     for address in addresses:
         route = 255 if selected_route == 255 else address
         values = initial
@@ -227,4 +262,3 @@ async def discover_pi30(
         )
         if not serial:
             break
-    return DiscoveryResult(code, tuple(devices))

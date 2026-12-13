@@ -22,6 +22,7 @@ from .device_registry import (
     get_all_output_priorities,
     get_device_model_name,
     get_parameter_sensor_names,
+    get_sensor_display_name_override,
     get_supported_devcodes,
     is_absent_reading,
     is_devcode_supported,
@@ -56,6 +57,7 @@ __all__ = [
     "map_charger_priority",
     "map_operating_mode",
     "map_output_priority",
+    "get_sensor_display_name_override",
     "map_sensor_title",
     "needs_parameter_fetch",
 ]

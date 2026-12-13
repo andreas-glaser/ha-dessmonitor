@@ -402,6 +402,13 @@ SENSOR_TYPES = {
         "state_class": "measurement",
         "icon": "mdi:battery-high",
     },
+    "BMS State of Charge": {
+        "name": "BMS State of Charge",
+        "unit": UNITS["PERCENTAGE"],
+        "device_class": "battery",
+        "state_class": "measurement",
+        "icon": "mdi:battery-high",
+    },
     "INV Module Termperature": {
         "name": "Inverter Temperature",
         "unit": UNITS["TEMPERATURE"],
@@ -1144,6 +1151,26 @@ SENSOR_TYPES = {
         "unit": "",
         "icon": "mdi:power-plug",
     },
+    "Line Flow": {
+        "name": "Line Flow",
+        "unit": "",
+        "icon": "mdi:transmission-tower",
+    },
+    "Battery Flow": {
+        "name": "Battery Flow",
+        "unit": "",
+        "icon": "mdi:battery",
+    },
+    "Load Connection Permission": {
+        "name": "Load Connection Permission",
+        "unit": "",
+        "icon": "mdi:power-plug",
+    },
+    "PV MPPT Flow": {
+        "name": "PV MPPT Flow",
+        "unit": "",
+        "icon": "mdi:solar-power-variant",
+    },
     "Grid Reconnect Waiting Time": {
         "name": "Grid Reconnect Waiting Time",
         "unit": "s",
@@ -1305,6 +1332,27 @@ SENSOR_TYPES = {
         "device_class": "energy",
         "state_class": "total_increasing",
         "icon": "mdi:home-lightning-bolt",
+    },
+    "Monthly Load Energy": {
+        "name": "Monthly Load Energy",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:home-lightning-bolt",
+    },
+    "Yearly Load Energy": {
+        "name": "Yearly Load Energy",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:home-lightning-bolt",
+    },
+    "Reported Stored Energy Counter": {
+        "name": "Reported Stored Energy Counter",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "entity_category": "diagnostic",
+        "icon": "mdi:counter",
     },
     # A text sensor for the same reason as the status readings above: the
     # charger names its stage ("Stop charging", "Discharge soft start") and no

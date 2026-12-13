@@ -7,6 +7,94 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Read-only cloud support for the Felicity Solar IVEM5048 (devcode 2490)**
+  (#108, by @mmchokor, verified on CPU1 firmware 1.401 behind a Wi-Fi Plug
+  Pro-03 on 3.1.1.1). Grid and output measurements, battery power and
+  current, BMS state of charge, PV voltage and power, the five power-flow
+  and connection states, and daily, monthly and yearly figures for both PV
+  generation and load consumption. The inverter's own AC input frequency
+  read zero even in bypass on the sampled firmware, so a reported zero is
+  published as unknown rather than as 0 Hz, and `Energy stored function`
+  becomes a diagnostic counter in kWh because its lifetime meaning is not
+  yet established. Controls are withheld until a download shows what this
+  platform offers for them.
+
+  The daily PV counter publishes through the existing `energyToday`
+  entity, and a profile can now declare `sensor_source_aliases` so that
+  counter answers to the devcode's own title as well as the plant
+  summary's: whichever of the two arrives first, the entity is the same
+  one, with the same unique id and history.
+
+### Changed
+- **Devcode 697 publishes its two charger readings as `PV Charger Current` and
+  `PV Charger Power`** (#103, #106, on @ebolysoft-sl's measurements). Two
+  windows on that reporter's MD PV18-5048 VHM settled what the fields measure:
+  on 2026-11-14 the generator charged the battery at 17-18 A on the AC input at
+  night and both fields stayed at zero, and on 2026-12-07 the generator carried
+  the load with the inverter in bypass while the array charged the battery and
+  both fields tracked the battery's own current across the Grid-Tie boundary in
+  both directions. The second window is what makes the first conclusive: this
+  firmware does fill the fields while in Grid-Tie, so the zeros were about the
+  source and not the work state.
+
+  *Upgrade note:* on devcode 697 these two sensors change their **displayed
+  name only**. The unique id, the entity id, the unit, the device class, the
+  state class and the recorder history are all unchanged, so nothing has to be
+  updated and no automation or dashboard breaks. A name you have customised in
+  Home Assistant stays customised. Devcode 2500, which sends the same two
+  titles with no such measurement behind them, is untouched.
+
+- **A devcode profile can name a shared reading without moving its entity**
+  (#106). A reading's canonical key carries its display name, and the key is
+  shared by every devcode whose raw title resolves to it, so a reading whose
+  correct name is hardware-specific had no way to be named: the only lever was
+  to map the title onto a different key, and the unique id is built from the
+  key. `sensor_display_names` changes the name and nothing else, and it reaches
+  the two seams that decide whether two readings would publish one name, so an
+  override cannot reintroduce the duplicate-name defect from #58. A devcode
+  that declares none is unchanged everywhere, and a test says so for every
+  profile in the tree. Declaring one is documented in
+  [docs/ADDING_DEVCODES.md](docs/ADDING_DEVCODES.md), including the rule that
+  it may only rest on that devcode's own committed evidence.
+
+### Fixed
+- **An inverter already identified on the local link is no longer thrown away
+  when the session drops while the next address is probed** (#98, thanks to
+  @TBRoach, whose fourth log is what made this visible). Discovery walks the
+  inverter addresses behind a collector, and a lost connection part-way
+  through that walk carried the finished inverters out with it: in this
+  reporter's log the SMG/Modbus driver read the layout register, the whole
+  201..234 live block, the serial block and both identity registers at
+  address 1, and the session then died while address 2 was being probed, so
+  an entry whose hardware had just decoded a complete protocol was told that
+  no read-only local protocol could be identified. The inverters verified
+  before the drop are kept, and the driver that read them is the one tried
+  first on the next reconnect - which on a collector that holds a session for
+  four seconds is the difference between local telemetry and none. With
+  nothing yet verified the connection failure is reported as itself, because
+  "no supported local protocol" is the message that sends a reporter to the
+  devcode-support path for hardware that answers perfectly well. The same
+  shape is fixed in the PI30 and PI18/P17 sweeps, where no log has shown it
+  but the code was identical.
+
+- **A diagnostics download taken during a cloud outage now reports the controls
+  the entry is actually publishing** (#107, #109, with @Vovchykd's and
+  @yurkila's files). The download asks the platform for the control field list
+  again rather than reading the list the entry is serving from, so an outage
+  that the stored-list restore had already survived was reported as an account
+  with no controls at all: the file in #107 says `field_list_restored: true`
+  beside `control_fields: []`. Every pairing a reporter gets asked for -
+  `local_control.cloud_pairing`, the write history, which cloud control goes
+  with which inverter command - is built from that list, so the one download
+  taken in the hour when it matters answered none of those questions. The
+  fetch is still attempted first, because a live list is better evidence when
+  there is one, and `control_error` still names the refusal.
+
+  The two endpoints are also asked separately now. They shared a try block, so
+  `queryDeviceCtrlField` refusing discarded the parameter read as well -
+  which on both of these accounts was still answering with live readings.
+
 ## [3.2.0-rc.4] - 2026-12-11
 
 Fourth candidate for 3.2.0, carrying everything in rc.1 to rc.3 plus the

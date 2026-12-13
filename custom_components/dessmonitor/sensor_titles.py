@@ -63,7 +63,7 @@ def resolve_sensor_key(*candidates: str | None) -> str | None:
     return None
 
 
-def sensor_display_name(title: str) -> str:
+def sensor_display_name(title: str, raw_devcode: Any = None) -> str:
     """Return the normalised entity name a title publishes, or "" for none.
 
     Two definitions can carry the same friendly name while being separate keys:
@@ -71,13 +71,51 @@ def sensor_display_name(title: str) -> str:
     Comparing keys treats them as different sensors, so a device that reports
     one of each publishes two entities with one name, which is a duplicate to
     the person reading it.
+
+    ``raw_devcode`` consults that devcode's display-name override, so every
+    seam that decides whether two readings would publish one name sees the
+    name the entity will actually carry. Without it an override could
+    reintroduce exactly the duplicate this function exists to catch (#106).
     """
     key = resolve_sensor_key(title)
     if key is None:
         return ""
+    override = sensor_display_name_override(raw_devcode, key)
+    if override:
+        return normalize_sensor_title(override)
     config = cast(dict[str, Any], SENSOR_TYPES[key])
     name = config.get("name")
     return normalize_sensor_title(str(name) if isinstance(name, str) else key)
+
+
+def sensor_display_name_override(raw_devcode: Any, key: str) -> str | None:
+    """Return the display name one devcode gives a shared key, if any.
+
+    A reading's canonical key carries its display name, and the key is shared
+    by every devcode whose raw title resolves to it. A reading whose correct
+    name is devcode-specific therefore had no way to be named: mapping the
+    title onto a different key renames the entity's unique id with it and
+    moves the entity on every installation already running that devcode,
+    which is a worse outcome than an imprecise label (#106).
+
+    The override is a name and nothing else. The key, the unique id and the
+    entity id are untouched, so a devcode declaring one keeps its history.
+
+    The profile import is deferred for the reason given in
+    ``mapped_reading_title``: ``device_support`` reaches back into this
+    module, which stays free of Home Assistant imports.
+    """
+    if key not in SENSOR_TYPES:
+        return None
+    try:
+        devcode = int(raw_devcode)
+    except (TypeError, ValueError):
+        return None
+    if not devcode:
+        return None
+    from .device_support import get_sensor_display_name_override
+
+    return get_sensor_display_name_override(devcode, key)
 
 
 def sensor_unit(title: str) -> str:
@@ -119,6 +157,8 @@ RESETTING_CUMULATIVE_KEYS = frozenset(
         "Energy Month",
         "Energy Today",
         "Energy Year",
+        "Monthly Load Energy",
+        "Yearly Load Energy",
         "energyToday",
     }
 )

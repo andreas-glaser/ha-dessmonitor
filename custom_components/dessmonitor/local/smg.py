@@ -292,6 +292,54 @@ async def discover_smg(
 
     devices: list[SmgDevice] = []
     seen_serials: set[str] = set()
+    # A lost session during the address sweep must not discard an inverter
+    # already verified on this route. The collector in #98 answered register
+    # 184, the whole 201..234 live block, the serial block and both identity
+    # registers at address 1, and then dropped the session while address 2
+    # was being probed; the OSError that raised carried the finished device
+    # out with it, so discovery reported that no local protocol could be
+    # identified on hardware that had just decoded one. Keeping it is also
+    # what lets the next reconnect try this driver first, which on a
+    # collector that holds a session for four seconds is the difference
+    # between local telemetry and none. With nothing verified yet the
+    # connection failure is the finding and is raised unchanged: reporting
+    # it as a protocol failure is what sends a reporter down the
+    # devcode-support path.
+    try:
+        await _sweep_slave_addresses(
+            send,
+            devices,
+            addresses,
+            selected,
+            first_address,
+            first_snapshot,
+            seen_serials,
+            collector_product_number,
+        )
+    except OSError:
+        if not devices:
+            raise
+    if not devices:
+        raise ModbusError("SMG tunnel responded but no plausible inverter was found")
+    return tuple(devices)
+
+
+async def _sweep_slave_addresses(
+    send: SendCommand,
+    devices: list[SmgDevice],
+    addresses: range,
+    selected: tuple[int, int],
+    first_address: int,
+    first_snapshot: tuple[SmgRoute, dict[str, Any]],
+    seen_serials: set[str],
+    collector_product_number: str,
+) -> None:
+    """Read every plausible slave address on a route that already answered.
+
+    Appends into the caller's list rather than returning one, so a session
+    lost part-way through leaves the inverters already verified with the
+    caller; see ``discover_smg``.
+    """
     for slave_address in addresses:
         route = SmgRoute(selected[0], selected[1], slave_address)
         try:
@@ -342,9 +390,6 @@ async def discover_smg(
         # field and does not expose a serial that can prove uniqueness.
         if not serial:
             break
-    if not devices:
-        raise ModbusError("SMG tunnel responded but no plausible inverter was found")
-    return tuple(devices)
 
 
 async def poll_smg(
