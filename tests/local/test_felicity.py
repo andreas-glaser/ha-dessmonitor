@@ -1185,6 +1185,9 @@ async def test_expiry_uses_receipt_clock_and_shutdown_cancels_timer(
         )
         ticks = 190
         # Publication filters at the deadline, even before the timer is serviced.
+        monkeypatch.setattr(
+            DessMonitorLocalCoordinator, "connected", property(lambda _: True)
+        )
         points = (await local._async_update_data())[device.serial]["data"]
         assert not any(p["title"] == "BMS State of Charge" for p in points)
         local.async_set_update_error(UpdateFailed("Local collector disconnected"))
