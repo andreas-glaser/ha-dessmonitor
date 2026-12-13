@@ -491,3 +491,44 @@ async def test_daily_pv_energy_rollover_and_timeout_backoff(monkeypatch) -> None
     clock = 361
     device.values.update(await driver.poll(send, device, cycle=2))
     assert device.values[PV_ENERGY_TODAY] == 2.041
+
+
+async def test_a_session_lost_on_the_next_address_keeps_the_inverter_found() -> None:
+    """The #98 shape on PI30: a drop mid-sweep must not discard address 1."""
+    seen: list[int] = []
+
+    async def send(payload, code, address):
+        seen.append(address)
+        if address >= 2:
+            raise ConnectionError("local collector connection closed")
+        if not payload.startswith(b"Q") or (code, address) != (2452, 1):
+            return b""
+        command = payload[:-3].decode("ascii")
+        responses = {
+            "QPI": "PI30",
+            "QID": "12345678901234",
+            "QVFW": "VERFW:00001.20",
+            "QPIGS": STATUS,
+        }
+        return wire(b"(" + responses.get(command, "NAK").encode("ascii"))
+
+    result = await discover_pi30(
+        send, collector_product_number="TEST", configured_device_code=2452,
+        max_address=4,
+    )
+
+    assert [inverter.serial for inverter in result.inverters] == ["12345678901234"]
+    assert max(seen) == 2
+
+
+async def test_a_pi30_session_lost_before_identification_is_reported_as_itself() -> None:
+    """With nothing identified, the lost connection is raised unchanged."""
+
+    async def send(payload, code, address):
+        raise ConnectionError("local collector connection closed")
+
+    with pytest.raises(ConnectionError):
+        await discover_pi30(
+            send, collector_product_number="TEST", configured_device_code=2452,
+            max_address=4,
+        )
