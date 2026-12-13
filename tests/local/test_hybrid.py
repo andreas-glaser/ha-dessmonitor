@@ -924,3 +924,76 @@ async def test_qed_store_skips_invalid_records_at_startup(hass):
         coordinator.local.async_setup.assert_awaited_once()
     finally:
         await coordinator.async_shutdown()
+
+
+async def test_a_retained_snapshot_does_not_walk_a_reading_back(
+    hass: HomeAssistant,
+) -> None:
+    """Nothing live means nothing newer to say, so the published values stay.
+
+    The hybrid entry in #99 had a cloud refusing since the previous morning
+    and a local link that reconnected a dozen times a day. Each reconnect
+    republished the retained payload, so State of Charge went back to the 42%
+    the cloud last answered with while the battery was really at 26%, for ten
+    to twenty seconds at a time and once for almost two minutes.
+    """
+    coordinator = _hybrid_coordinator(hass)
+    cached = _cloud_payload()
+    cached["CLOUD-SERIAL"]["data"].extend(
+        [
+            {"title": "Battery capacity", "val": 42, "unit": "%"},
+            {"title": "Timestamp", "val": "2026-12-12 06:59:46", "unit": ""},
+        ]
+    )
+    coordinator._cached_cloud_data = cached
+    # What the entry is publishing when the local link drops: the inverter's
+    # own reading, taken long after the cloud stopped answering.
+    published = copy.deepcopy(cached)
+    for point in published["CLOUD-SERIAL"]["data"]:
+        if point["title"] == "Battery capacity":
+            point["val"] = 26
+    coordinator.data = published
+    coordinator.local.async_set_update_error(UpdateFailed("local reconnecting"))
+    try:
+        with patch.object(
+            DessMonitorDataUpdateCoordinator,
+            "_async_update_data",
+            new=AsyncMock(side_effect=UpdateFailed("ERR_SYSTEM_EXCEPTION")),
+        ):
+            result = await coordinator._async_update_data()
+        points = {
+            point["title"]: point["val"] for point in result["CLOUD-SERIAL"]["data"]
+        }
+        assert points["Battery capacity"] == 26
+        # Still not live, and still saying so: an automation gated on live
+        # telemetry has to see the outage.
+        assert points["Data Source"] == "Cached Cloud"
+        # The cloud payload's own clock is not a measurement and is not held,
+        # so the freshness sensor does not advance on a held reading.
+        assert points["Timestamp"] == "2026-12-12 06:59:46"
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_a_retained_snapshot_is_published_when_nothing_was_published_yet(
+    hass: HomeAssistant,
+) -> None:
+    """With no previous snapshot the cached payload is all the entry has."""
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._cached_cloud_data = _cloud_payload()
+    assert coordinator.data is None
+    coordinator.local.async_set_update_error(UpdateFailed("local unavailable"))
+    try:
+        with patch.object(
+            DessMonitorDataUpdateCoordinator,
+            "_async_update_data",
+            new=AsyncMock(side_effect=UpdateFailed("cloud unavailable")),
+        ):
+            result = await coordinator._async_update_data()
+        points = {
+            point["title"]: point["val"] for point in result["CLOUD-SERIAL"]["data"]
+        }
+        assert points["Grid voltage"] == 228
+        assert points["Data Source"] == "Cached Cloud"
+    finally:
+        await coordinator.async_shutdown()
