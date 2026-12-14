@@ -181,9 +181,7 @@ async def test_the_frames_stay_out_of_an_ordinary_debug_log(caplog) -> None:
             server.send_command(b"QPIGS", device_code=2452, device_address=1)
         )
         header, _ = await _read_frame(reader)
-        writer.write(
-            _forward_response(header.transaction_id, b"SECRET-READING")
-        )
+        writer.write(_forward_response(header.transaction_id, b"SECRET-READING"))
         await writer.drain()
         assert await pending == b"SECRET-READING"
 
@@ -716,7 +714,9 @@ def test_one_collector_hangup_is_reported_plainly(caplog) -> None:
 
     server = CollectorServer.__new__(CollectorServer)
     server._immediate_disconnects = 0
-    with caplog.at_level(logging.DEBUG, logger="custom_components.dessmonitor.local.server"):
+    with caplog.at_level(
+        logging.DEBUG, logger="custom_components.dessmonitor.local.server"
+    ):
         server._report_collector_hangup(430.0)
 
     assert "waiting for it to call back" in caplog.text
@@ -800,6 +800,82 @@ async def test_a_payload_only_length_field_keeps_the_session(caplog) -> None:
 
         assert server.connected is True
         assert server.session_facts["length_field_counts_payload_only"] is True
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_an_unhandled_function_code_keeps_the_session(caplog) -> None:
+    """#98: this integration closed the session over a frame it did not know.
+
+    A collector speaks more of its own protocol than this reads - there is a
+    parameter channel it is never asked for - and the log in #98 ends every
+    session with "unsupported collector function code 0" a couple of seconds
+    after the address sweep, having answered every register at the address
+    where the inverter actually is. That close was ours.
+    """
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+
+        for _ in range(4):
+            writer.write(struct.pack(">HHHBB", 1, 1, 2, 1, 0))
+            await writer.drain()
+        await asyncio.sleep(0.05)
+        assert server.connected is True
+
+        # And the session still works afterwards.
+        request = asyncio.create_task(
+            server.send_command(b"read-only", device_code=2452, device_address=1)
+        )
+        header, _payload = await _read_frame(reader)
+        writer.write(
+            struct.pack(
+                ">HHHBB",
+                header.transaction_id,
+                header.device_code,
+                2,
+                header.device_address,
+                FC_FORWARD_TO_DEVICE,
+            )
+        )
+        await writer.drain()
+        assert await request == b""
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_a_stream_of_unhandled_function_codes_ends_the_session() -> None:
+    """Past a handful the likelier reading is that the frames are misaligned."""
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+
+        for _ in range(20):
+            writer.write(struct.pack(">HHHBB", 1, 1, 2, 1, 0))
+            await writer.drain()
+        await asyncio.sleep(0.1)
+
+        assert server.connected is False
     finally:
         writer.close()
         await writer.wait_closed()

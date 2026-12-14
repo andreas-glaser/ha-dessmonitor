@@ -23,6 +23,46 @@ local protocol - and none of it moves or renames an entity on any existing
 installation.
 
 ### Added
+- **Local mode publishes the DC link voltage on PI30 inverters** (#100, asked
+  for by @Neohova). The inverter has been sending it in every status reply
+  all along - it is field 8 of `QPIGS`, documented as plain volts with no
+  caveat - and the integration parsed it and threw it away, because no
+  canonical reading existed for it to resolve to when that parser was
+  written. Devcode 752 brought one in this release, so the figure now reaches
+  a sensor. The charge controller's own battery measurement is still dropped:
+  it has a key too, but a second battery voltage beside the inverter's own is
+  not interpretable without being told which is which, and nobody has asked
+  for it.
+
+  **This adds one sensor to every installation using local mode on a PI30
+  inverter.** Nothing else moves.
+
+- **A control reads the inverter's own value where the cloud has none** (#111,
+  reported by @albertdb, with a second account confirming it in #99). On a
+  hybrid entry with local control on, the control entities existed and writes
+  worked and they showed no value at all - and the value appeared when the
+  *cloud* next answered rather than when the inverter next reported. Three
+  things fill the cloud's value cache and none of them is the inverter, so an
+  entry whose cloud had not answered since it loaded could have the inverter
+  reporting all eleven of its settings with every control reading blank.
+
+  A control now falls back to the inverter's own read-back, in the platform's
+  own word for the setting, behind the same gates a sensor is published
+  behind since #93: local control on for the entry, the collector answering
+  now, a pairing this devcode's evidence supports, and exactly one platform
+  option code translating to the reported value. A quantity the platform
+  offers no options for is answered with the inverter's own figure.
+
+  Two things it deliberately does not do. It is consulted **only** where the
+  cloud has no value, so a control showing a value today goes on showing the
+  same one and the cloud's figure wins the moment it arrives. And the
+  read-back is **not** written into the cloud's value cache: that cache is
+  what the cloud's own retry budget and a download's `control_reads` section
+  are counted from, and filling it from the local link would end the retries
+  early and leave a download unable to tell "the cloud never answered" from
+  "the cloud answered". Entries without local control, which is the default,
+  are untouched.
+
 - **The local log can show the inverter frames** (#98, asked for by
   @TBRoach). `custom_components.dessmonitor.local.server.frames: debug`,
   named beside the integration's own logger, adds the payload of every
@@ -135,10 +175,152 @@ installation.
   were the two being answered two different ways in one module.
 
 ### Changed
+- **Upgrade note, devcode 752 only: `Inverter Output Power` is replaced by
+  `Output Power`.** This devcode gains support in this release, and until now
+  its owners had the plant summary's `outpower` - which reads `0.0000` on
+  that account while the inverter reports the real figure. The profile maps
+  that title onto the inverter's own `Output Active Power`, so the zero stops
+  publishing an entity beside the real one.
+
+  The two are not the same entity and the history is deliberately not carried
+  across: the summary field is in kilowatts and the reading is in watts, so
+  handing the old record over would leave a thousandth of every figure ever
+  recorded in the statistics and call it the same sensor. **What to expect:**
+  the old `Inverter Output Power` entity stops updating and can be deleted,
+  and a new `Output Power` entity appears carrying the figure the inverter
+  actually reports. Any dashboard or automation referencing the old entity
+  needs pointing at the new one. Nothing else on this devcode moves - its
+  `Energy Total` keeps its entity and its history, as described under Fixed.
+
+  No other devcode is affected. This is the single entity move in this
+  release, and it was found by the measurement step the release guide now
+  describes rather than by a reporter.
+
+- **Devcode 2334, 2428 and 2449's `Model` reading stays unmapped, and now says
+  why** (#116). Those three devcodes report the inverter's running state under
+  that title and it reaches no entity, which read as three devcodes publishing
+  nothing for a reading the vendor sends - the shape of an ordinary devcode
+  gap. Their own committed downloads say otherwise: each sends `Operating
+  mode` in the same payload, as "Battery" where `Model` says "Battery Mode",
+  and that title resolves to the canonical reading on its own. Those owners
+  have the sensor already.
+
+  Mapping `Model` beside it would give one key two readings in one payload,
+  so one of the two is dropped in silence and whichever won would decide the
+  wording every installation of three devcodes publishes. Devcode 6400 maps
+  the title because that collector sends no `Operating mode` at all. Each
+  profile now records this, and a test holds both halves so the next reading
+  of the same evidence does not reach the same wrong conclusion.
+
+- **The installation steps name the Marketplace as well as HACS.** Home
+  Assistant 2026.11 folded HACS into the core software as Marketplace, at
+  Settings > Marketplace; an existing HACS installation migrates by itself on
+  the first start after that update, and 2026.11 and newer no longer accept a
+  standalone HACS. Nothing about how this integration is distributed changed -
+  the catalog, this repository's `hacs.json` and the validation workflow are
+  all still what the Marketplace reads - but every instruction naming a panel
+  was written for the old one, including the release-candidate steps, which
+  send a tester to a three-dot menu that is no longer there. Both paths are
+  documented until 2026.10 is out of the field.
 - Skip empty sensor readings so a later matching point can supply a value.
   A numeric zero is still published; only an empty string is passed over.
 
 ### Fixed
+- **A collector frame this integration has no handler for no longer ends the
+  session** (#98). A collector speaks more of its own protocol than the
+  integration reads - there is a parameter channel it never asks for - and any
+  function code outside the two it does handle was refused, which closes the
+  connection. In @TBRoach's log that close is ours, not the collector's: every
+  session ends with "unsupported collector function code 0" a couple of
+  seconds after the address sweep, having answered every register at the
+  address where the inverter actually is.
+
+  Such a frame is now dropped and the session kept. Past eight in one session
+  it still ends, because the likelier reading by then is that the frame
+  boundaries are wrong and reading on from a desynchronised stream finds
+  nothing - which is a better message than the old one either way.
+
+- **A vendor field that is a number no longer takes an entry's devices with
+  it.** The device registry refuses a model or software version that is not a
+  string, and it raises rather than ignoring it, so one numeric value in a
+  device record would leave an entry with no devices and no entities at all.
+  This was reachable: some devcodes report their software version as a bare
+  number, which is why `Software version` is the declared exception among the
+  sensor value types, and the same payload feeds the registry. Every vendor
+  value reaching it is now coerced, and one that could not be a name - a
+  structure rather than a scalar - is dropped rather than rendered into one.
+
+- **A second PV string's power is no longer read out of the wrong field on
+  the PI30 firmware that answers `QPIGS2` with more than three.** That
+  inquiry has three documented and mutually incompatible layouts and the
+  field count is what tells them apart; only the first three fields were
+  read, whatever arrived after them. On the thirteen-field layout the third
+  field is the battery voltage measured by the *second* charge controller
+  rather than power, so a 48 V bank published about 54 W of PV2 charging
+  power - a plausible figure in a plausible range, which is why nothing ever
+  reported it. That layout's power is the fourth field, and its last field is
+  the array's total charging power, which is now published as well.
+
+  The eleven-field layout is a split-phase machine's second AC output and
+  contains no PV measurement at all; read as PV2 it gave 230 A, 50 V and
+  230 W, each inside its range cap. It is now refused with a message naming
+  the layout, because a wrong PV reading is worse than none. The
+  three-field Axpert MAX reply, which is the one most installations send,
+  is read exactly as before.
+
+- **A collector no longer loses its session to the address sweep that follows
+  a successful discovery** (#98, measured from @TBRoach's frame log on
+  rc.6). With the frames visible, that collector answered every question put
+  to inverter address 1 - the layout register, the whole 201..234 live block,
+  the serial block and both identity registers, each with a valid checksum -
+  and the integration correctly reported one inverter found on SMG/Modbus.
+  Then the sweep moved to address 2, where nothing is installed. The empty
+  reply that reports is retried once, and about two seconds after that second
+  query the collector closed the connection, in five sessions out of five. So
+  discovery succeeded and the session it needed to publish a reading was
+  already gone: the entry rediscovered the same inverter every minute and
+  published nothing, which is the "ended without a reading" loop in that log.
+
+  An address past a verified inverter is now asked once rather than twice,
+  and where the collector has answered the layout register for the inverter
+  it did find, an address that does not answer that register is taken as
+  silent instead of being tried against both live register maps. One query
+  where there were six. Firmware that has no layout register at all is
+  unaffected and its further slaves are still swept, which a test holds, so
+  nothing changes for a genuine multi-inverter installation.
+
+- **A devcode gaining support no longer costs its owners the history of the
+  sensors they already had** (found while measuring this release; it affects
+  devcodes 6400 and 752 here and has affected every devcode added before
+  them). An account whose devcode has no profile still publishes the plant
+  summary's own `energyToday`, `energyTotal` and `outpower` - correctly named,
+  on the energy dashboard, with months of statistics behind them. The moment a
+  profile exists those titles are mapped onto the canonical readings, which
+  changes each sensor's key and so its unique id: `<serial>_energytotal`
+  becomes `<serial>_energy_total`. Home Assistant has no record of that id, so
+  it registered a second entity and left the first behind as an orphan holding
+  every figure ever recorded against it. On an energy dashboard that reads as
+  a lifetime counter starting again from zero.
+
+  The registry record is now handed to the new key before the sensor platform
+  asks for one, so the entity keeps its id, its settings and its history and
+  nothing about the upgrade is visible. **The handover is refused unless
+  nothing the owner can see would change**: name, unit, device class and state
+  class must match on both keys. Devcode 752's `outpower` is why that rule
+  exists rather than a list of keys - its profile maps it to `Output Active
+  Power`, which is watts where the summary field is kilowatts, and carrying a
+  record across that would leave a thousandth of each recorded figure in the
+  statistics and call it the same sensor. That one is a real entity move and
+  is declared as such below.
+
+  It was invisible to the release check that exists to catch exactly this.
+  `tools/entity_inventory.py` builds each side from its own
+  `docs/evidence/`, so a devcode whose first download lands in the same
+  release was compared against nothing at all - the tool's own notes called
+  that a new devcode rather than a moved entity. It now takes `--evidence`,
+  which points both sides at one set of downloads and makes the
+  unsupported-to-supported transition measurable. That is how this was found.
+
 - **A reading no longer jumps back to what the cloud last answered with when
   neither transport is live** (#99, thanks to @DennisAppelman, who tracked it
   across a day of history and then automated the download that proved it). A
@@ -802,10 +984,13 @@ neither touches another devcode.
   temperature reaches. No new canonical sensor and no entity move.
 
   The plant summary's `outpower`, `energyToday` and `energyTotal` read
-  `0.0000` on this account and stay that way: unlike devcodes 567 and 659
-  this collector reports no power or energy figure of its own for them to be
-  mapped onto. The three control fields it advertises are the inverter's AC
-  power switch, so all three remain registered disabled.
+  `0.0000` on this account. `energyToday` stays that way, because this
+  collector reports no daily energy figure of its own for it to be mapped
+  onto. The other two are mapped onto the readings they duplicate, so the
+  zero stops publishing an entity beside the real one - and that is an entity
+  move for anyone already running this devcode, described under Changed
+  below. The three control fields it advertises are the inverter's AC power
+  switch, so all three remain registered disabled.
 
 ## [3.1.0] - 2026-11-24
 

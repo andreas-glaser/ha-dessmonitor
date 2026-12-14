@@ -30,10 +30,24 @@ comparison was done by hand:
   reads the evidence files, and an older one answers differently about values,
   which made 521 entities look changed when none had. What must not move is an
   entity's identity and metadata, and that is what the line carries.
-* It reads each checkout's own ``docs/evidence/``. A devcode whose evidence
-  file is new on the branch therefore shows up as added lines under a file
-  name the other side does not have, which is a new devcode rather than a
-  moved entity.
+* It reads each checkout's own ``docs/evidence/`` unless ``--evidence`` names
+  one directory for both. A devcode whose evidence file is new on the branch
+  otherwise shows up as added lines under a file name the other side does not
+  have, and nothing is compared at all.
+
+  That blind spot hid a real entity move for as long as the tool has existed.
+  A devcode without a profile still publishes the plant summary's own
+  ``energyToday``, ``energyTotal`` and ``outpower``; gaining a profile re-keys
+  those titles onto canonical readings and so changes their unique ids, which
+  orphans the entity and the statistics recorded against it. Pass
+  ``--evidence`` the newer checkout's directory to compare a newly supported
+  devcode against what its owners publish today:
+
+      git worktree add /tmp/last v3.1.0
+      .venv/bin/python tools/entity_inventory.py /tmp/last \\
+          --evidence docs/evidence > /tmp/last.txt
+      .venv/bin/python tools/entity_inventory.py . > /tmp/now.txt
+      diff /tmp/last.txt /tmp/now.txt
 """
 
 from __future__ import annotations
@@ -55,14 +69,18 @@ FIELDS = (
 )
 
 
-def inventory(root: Path) -> list[str]:
-    """Return one sorted line per entity this checkout would publish."""
+def inventory(root: Path, evidence: Path | None = None) -> list[str]:
+    """Return one sorted line per entity this checkout would publish.
+
+    ``evidence`` overrides which downloads are read, so an older checkout can
+    be asked what it publishes for a devcode it has no evidence of.
+    """
     sys.path.insert(0, str(root))
     from custom_components.dessmonitor.sensor import _build_sensor_entities
     from custom_components.dessmonitor.support_report import normalized_reports
 
     rows: set[str] = set()
-    for path in sorted(root.joinpath("docs/evidence").rglob("analysis_*.json")):
+    for path in sorted((evidence or root / "docs/evidence").rglob("analysis_*.json")):
         with path.open(encoding="utf-8") as handle:
             records = normalized_reports(json.load(handle))
         for record in records:
@@ -111,12 +129,25 @@ def inventory(root: Path) -> list[str]:
 
 def main() -> int:
     """Print the inventory for the checkout named on the command line."""
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+    argv = sys.argv[1:]
+    evidence: Path | None = None
+    if "--evidence" in argv:
+        index = argv.index("--evidence")
+        try:
+            evidence = Path(argv[index + 1]).resolve()
+        except IndexError:
+            print("--evidence needs a directory", file=sys.stderr)
+            return 2
+        del argv[index : index + 2]
+        if not evidence.is_dir():
+            print(f"{evidence} is not a directory", file=sys.stderr)
+            return 2
+    root = Path(argv[0] if argv else ".").resolve()
     if not root.joinpath("custom_components/dessmonitor").is_dir():
         print(f"{root} is not a checkout of this integration", file=sys.stderr)
         return 2
     print("# " + "|".join(FIELDS))
-    print("\n".join(inventory(root)))
+    print("\n".join(inventory(root, evidence)))
     return 0
 
 

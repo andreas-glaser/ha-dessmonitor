@@ -513,7 +513,9 @@ async def test_a_session_lost_on_the_next_address_keeps_the_inverter_found() -> 
         return wire(b"(" + responses.get(command, "NAK").encode("ascii"))
 
     result = await discover_pi30(
-        send, collector_product_number="TEST", configured_device_code=2452,
+        send,
+        collector_product_number="TEST",
+        configured_device_code=2452,
         max_address=4,
     )
 
@@ -521,7 +523,9 @@ async def test_a_session_lost_on_the_next_address_keeps_the_inverter_found() -> 
     assert max(seen) == 2
 
 
-async def test_a_pi30_session_lost_before_identification_is_reported_as_itself() -> None:
+async def test_a_pi30_session_lost_before_identification_is_reported_as_itself() -> (
+    None
+):
     """With nothing identified, the lost connection is raised unchanged."""
 
     async def send(payload, code, address):
@@ -529,6 +533,51 @@ async def test_a_pi30_session_lost_before_identification_is_reported_as_itself()
 
     with pytest.raises(ConnectionError):
         await discover_pi30(
-            send, collector_product_number="TEST", configured_device_code=2452,
+            send,
+            collector_product_number="TEST",
+            configured_device_code=2452,
             max_address=4,
         )
+
+
+def test_the_thirteen_field_pv2_layout_reads_power_from_its_own_field() -> None:
+    """The third field there is the second controller's battery voltage.
+
+    Reading the first three positions regardless of count published that
+    voltage as PV2 charging power - about 54 W on a 48 V bank, which is a
+    plausible-looking figure in a plausible range, so nothing reported it.
+    The same reply also carries the array's total.
+    """
+    payload = (
+        b"(06.6 283.1 54.0 01881 00000000 02.0 0480 04.4 190.2 54.0 0790 110 02671"
+    )
+    assert parse_pi30_response("QPIGS2", wire(payload)) == {
+        "PV2 Charger Current": 6.6,
+        "PV2 Voltage": 283.1,
+        "PV2 Charger Power": 1881.0,
+        "PV Total Charger Power": 2671.0,
+    }
+
+
+def test_the_second_ac_output_layout_publishes_no_pv_reading() -> None:
+    """Eleven fields are a split-phase machine's L2 measurements.
+
+    Read as PV2 they gave 230 A of current, 50 V and 230 W, each inside its
+    range cap. No reading at all is the honest answer.
+    """
+    payload = b"(230.0 50.0 0230 0220 002 00 00 0 0 0 0"
+    with pytest.raises(ProtocolError, match="no PV measurements"):
+        parse_pi30_response("QPIGS2", wire(payload))
+
+
+def test_the_dc_link_voltage_is_published() -> None:
+    """QPIGS field 8, asked for by a local-only owner in #100.
+
+    It was parsed and then discarded because no canonical reading existed to
+    resolve it to. One does now.
+    """
+    values = parse_pi30_response("QPIGS", wire(b"(" + STATUS.encode()))
+    assert values["BUS Voltage"] == 400.0
+    # The charge controller's own battery measurement stays out: a second
+    # battery voltage beside the inverter's is not interpretable unasked.
+    assert "Battery Voltage from SCC" not in values

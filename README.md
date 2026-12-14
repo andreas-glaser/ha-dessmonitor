@@ -69,17 +69,21 @@ Sensors, cloud controls, and local monitoring depend on the inverter and collect
 
 Requires **Home Assistant 2024.1.0 or newer**. Cloud and hybrid modes need an internet connection and a DessMonitor or ShineMonitor account that shows your inverter. Local-only mode needs compatible hardware and fixed private LAN addresses; see the [local setup requirements](docs/LOCAL_MODE.md#before-setup).
 
-### HACS (recommended)
+### Marketplace or HACS (recommended)
 
-With [HACS](https://www.hacs.xyz/) installed, use this button to open the repository:
+Home Assistant 2026.11 folded HACS into the core software as **Marketplace**, at Settings > Marketplace. An existing HACS installation migrates by itself on the first start after that update, and this integration is downloaded the same way from either.
+
+Use this button to open the repository:
 
 [![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=andreas-glaser&repository=ha-dessmonitor&category=Integration)
 
-Alternatively, add `https://github.com/andreas-glaser/ha-dessmonitor` as a custom repository in HACS with category **Integration**.
+Alternatively add `https://github.com/andreas-glaser/ha-dessmonitor` by hand, with category **Integration**: in Marketplace through **Add from link** in the upper right, or in HACS as a custom repository.
 
-1. Find **DessMonitor / ShineMonitor (Local & Cloud)** in HACS and download the latest stable release.
-2. Restart Home Assistant.
+1. Find **DessMonitor / ShineMonitor (Local & Cloud)** and download the latest stable release.
+2. Restart Home Assistant. Marketplace does not need a restart to install, but it does need one to load a new version of an integration.
 3. Continue with [Configuration](#configuration).
+
+Pressing **Update** installs the latest *stable* release. If you are testing a release candidate, see [the installation steps for one](docs/RELEASE_CANDIDATES.md#install-the-rc-manually) instead - an update overwrites it.
 
 ### Manual installation
 
