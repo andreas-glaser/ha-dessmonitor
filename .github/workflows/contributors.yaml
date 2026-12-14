@@ -1,0 +1,53 @@
+name: Contributors
+
+on:
+  schedule:
+    # Weekly is often enough: the list changes when a pull request merges or
+    # a release credits a new reporter, and neither is urgent.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  push:
+    branches:
+      # Work lands on dev here, and main carries the latest stable release
+      # only. A bot committing to main would put it ahead of dev and leave
+      # the next release merge to reconcile two generated blocks.
+      - dev
+    paths:
+      - CHANGELOG.md
+
+permissions:
+  contents: write
+
+concurrency:
+  group: contributors
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    name: Update the contributor lists
+    steps:
+      - name: "Checkout the repository"
+        uses: "actions/checkout@v7"
+
+      - name: "Set up Python"
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: "Render the contributor grids"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python tools/contributors.py
+
+      - name: "Commit, only if the lists moved"
+        run: |
+          if git diff --quiet -- README.md; then
+            echo "No change to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "docs: refresh the contributor lists"
+          git push
