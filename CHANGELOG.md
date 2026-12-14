@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Local mode publishes the DC link voltage on PI30 inverters** (#100, asked
+  for by @Neohova). The inverter has been sending it in every status reply
+  all along - it is field 8 of `QPIGS`, documented as plain volts with no
+  caveat - and the integration parsed it and threw it away, because no
+  canonical reading existed for it to resolve to when that parser was
+  written. Devcode 752 brought one in this release, so the figure now reaches
+  a sensor. The charge controller's own battery measurement is still dropped:
+  it has a key too, but a second battery voltage beside the inverter's own is
+  not interpretable without being told which is which, and nobody has asked
+  for it.
+
+  **This adds one sensor to every installation using local mode on a PI30
+  inverter.** Nothing else moves.
+
 - **A control reads the inverter's own value where the cloud has none** (#111,
   reported by @albertdb, with a second account confirming it in #99). On a
   hybrid entry with local control on, the control entities existed and writes

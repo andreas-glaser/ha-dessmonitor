@@ -97,8 +97,15 @@ def parse_pi30_response(command: str, frame: bytes) -> dict[str, Any]:
             values["PV Charge Power"] = _number(fields[19], 150_000)
             if re.fullmatch(r"[01]{3}", fields[20]) is None:
                 raise ProtocolError("invalid PI30 extended status flags")
-        # The bus and SCC battery readings have no canonical sensor here.
-        values.pop("BUS Voltage")
+        # The DC link, which the vendor documents as plain volts with no
+        # caveat and which a local-only owner asked for (#100). It had no
+        # canonical reading to resolve to when this was written; devcode 752
+        # brought one.
+        #
+        # The battery voltage the charge controller measures is still dropped.
+        # It resolves to a key of its own now as well, but a second battery
+        # voltage beside the inverter's own is a reading nobody has asked for
+        # and could not interpret without being told which is which.
         values.pop("Battery Voltage from SCC")
         return values
     if command == "QPIGS2":
