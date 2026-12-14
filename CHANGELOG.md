@@ -309,6 +309,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **A collector frame this integration has no handler for no longer ends the
+  session** (#98). A collector speaks more of its own protocol than the
+  integration reads - there is a parameter channel it never asks for - and any
+  function code outside the two it does handle was refused, which closes the
+  connection. In @TBRoach's log that close is ours, not the collector's: every
+  session ends with "unsupported collector function code 0" a couple of
+  seconds after the address sweep, having answered every register at the
+  address where the inverter actually is.
+
+  Such a frame is now dropped and the session kept. Past eight in one session
+  it still ends, because the likelier reading by then is that the frame
+  boundaries are wrong and reading on from a desynchronised stream finds
+  nothing - which is a better message than the old one either way.
+
+- **A vendor field that is a number no longer takes an entry's devices with
+  it.** The device registry refuses a model or software version that is not a
+  string, and it raises rather than ignoring it, so one numeric value in a
+  device record would leave an entry with no devices and no entities at all.
+  This was reachable: some devcodes report their software version as a bare
+  number, which is why `Software version` is the declared exception among the
+  sensor value types, and the same payload feeds the registry. Every vendor
+  value reaching it is now coerced, and one that could not be a name - a
+  structure rather than a scalar - is dropped rather than rendered into one.
+
 - **A second PV string's power is no longer read out of the wrong field on
   the PI30 firmware that answers `QPIGS2` with more than three.** That
   inquiry has three documented and mutually incompatible layouts and the
