@@ -274,6 +274,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **A second PV string's power is no longer read out of the wrong field on
+  the PI30 firmware that answers `QPIGS2` with more than three.** That
+  inquiry has three documented and mutually incompatible layouts and the
+  field count is what tells them apart; only the first three fields were
+  read, whatever arrived after them. On the thirteen-field layout the third
+  field is the battery voltage measured by the *second* charge controller
+  rather than power, so a 48 V bank published about 54 W of PV2 charging
+  power - a plausible figure in a plausible range, which is why nothing ever
+  reported it. That layout's power is the fourth field, and its last field is
+  the array's total charging power, which is now published as well.
+
+  The eleven-field layout is a split-phase machine's second AC output and
+  contains no PV measurement at all; read as PV2 it gave 230 A, 50 V and
+  230 W, each inside its range cap. It is now refused with a message naming
+  the layout, because a wrong PV reading is worse than none. The
+  three-field Axpert MAX reply, which is the one most installations send,
+  is read exactly as before.
+
 - **A collector no longer loses its session to the address sweep that follows
   a successful discovery** (#98, measured from @TBRoach's frame log on
   rc.6). With the frames visible, that collector answered every question put

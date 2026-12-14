@@ -102,19 +102,42 @@ def parse_pi30_response(command: str, frame: bytes) -> dict[str, Any]:
         values.pop("Battery Voltage from SCC")
         return values
     if command == "QPIGS2":
-        # Axpert MAX PI30: PV2 input current (A), voltage (V), charging power (W).
-        # The tested logger appends a trailing space to this response. Vendor
-        # fields after those three are ignored rather than rejected, as they
-        # are for QPIGS: rejecting them would park the inquiry in its failure
-        # backoff and publish no PV2 reading at all (#50).
+        # This inquiry has three documented and mutually incompatible layouts,
+        # and the field count is what separates them. Only the first three
+        # fields were read before, which is right for one of the three and
+        # publishes another reading's figure as PV2 power on the others -
+        # every wrong value landing inside the range caps below, so nothing
+        # said so.
+        #
+        # * 3 fields (Axpert MAX): PV2 current (A), voltage (V), charging
+        #   power (W). The tested logger appends a trailing space, and vendor
+        #   fields after the third are ignored rather than rejected, as they
+        #   are for QPIGS: rejecting them would park the inquiry in its
+        #   failure backoff and publish no PV2 reading at all (#50).
+        # * 13 fields: the third field is the battery voltage measured by the
+        #   second charge controller, not power - power is the fourth - and
+        #   the last field is the array's total charging power.
+        # * 11 fields: the second AC output's measurements on a split-phase
+        #   machine. None of it is PV, so there is nothing here to publish
+        #   and a wrong PV2 reading is worse than none.
         fields = data.split()
+        if len(fields) == 11:
+            raise ProtocolError(
+                "PI30 QPIGS2 answered with the 11-field second-AC-output "
+                "layout, which carries no PV measurements"
+            )
         if len(fields) < 3:
             raise ProtocolError("unsupported PI30 PV2 status field count")
-        return {
+        values = {
             "PV2 Charger Current": _number(fields[0], 1000),
             "PV2 Voltage": _number(fields[1], 1500),
-            "PV2 Charger Power": _number(fields[2], 150_000),
+            "PV2 Charger Power": _number(
+                fields[3] if len(fields) == 13 else fields[2], 150_000
+            ),
         }
+        if len(fields) == 13:
+            values["PV Total Charger Power"] = _number(fields[12], 150_000)
+        return values
     if re.fullmatch(r"QED[0-9]{8}", command):
         if re.fullmatch(r"[0-9]{8}", data) is None:
             raise ProtocolError("invalid PI30 daily PV energy")
