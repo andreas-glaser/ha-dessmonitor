@@ -8,6 +8,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A control reads the inverter's own value where the cloud has none** (#111,
+  reported by @albertdb, with a second account confirming it in #99). On a
+  hybrid entry with local control on, the control entities existed and writes
+  worked and they showed no value at all - and the value appeared when the
+  *cloud* next answered rather than when the inverter next reported. Three
+  things fill the cloud's value cache and none of them is the inverter, so an
+  entry whose cloud had not answered since it loaded could have the inverter
+  reporting all eleven of its settings with every control reading blank.
+
+  A control now falls back to the inverter's own read-back, in the platform's
+  own word for the setting, behind the same gates a sensor is published
+  behind since #93: local control on for the entry, the collector answering
+  now, a pairing this devcode's evidence supports, and exactly one platform
+  option code translating to the reported value. A quantity the platform
+  offers no options for is answered with the inverter's own figure.
+
+  Two things it deliberately does not do. It is consulted **only** where the
+  cloud has no value, so a control showing a value today goes on showing the
+  same one and the cloud's figure wins the moment it arrives. And the
+  read-back is **not** written into the cloud's value cache: that cache is
+  what the cloud's own retry budget and a download's `control_reads` section
+  are counted from, and filling it from the local link would end the retries
+  early and leave a download unable to tell "the cloud never answered" from
+  "the cloud answered". Entries without local control, which is the default,
+  are untouched.
+
 - **The local log can show the inverter frames** (#98, asked for by
   @TBRoach). `custom_components.dessmonitor.local.server.frames: debug`,
   named beside the integration's own logger, adds the payload of every

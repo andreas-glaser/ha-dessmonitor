@@ -130,7 +130,9 @@ def _cloud(*points: tuple[str, str]) -> dict:
         CLOUD_SERIAL: {
             "collector": {"pn": "COLLECTOR-1"},
             "device": {"devcode": DEVCODE, "devaddr": 1, "alias": "Main"},
-            "data": [{"title": title, "val": value, "unit": ""} for title, value in points],
+            "data": [
+                {"title": title, "val": value, "unit": ""} for title, value in points
+            ],
         }
     }
 
@@ -382,3 +384,93 @@ def test_the_ascii_digit_codes_pair_on_the_profile_declaration(
         )
         == expected
     )
+
+
+async def test_a_control_reads_the_inverter_when_the_cloud_never_answered(
+    hass: HomeAssistant,
+) -> None:
+    """#111: the entity existed, writes worked, and it showed nothing.
+
+    Three things fill the cloud's value cache and none of them is the
+    inverter, so on an entry whose cloud has not answered since it loaded
+    every control could read blank while the local link reported all of its
+    settings.
+    """
+    coordinator = _hybrid(hass)
+    coordinator.async_set_updated_data(_cloud())
+    _wire_local(coordinator, _snapshot(output_source_priority="1"))
+
+    assert coordinator.ctrl_value_cache.get(CLOUD_SERIAL, {}) == {}
+    assert (
+        coordinator.control_readback(CLOUD_SERIAL, "bse_output_source_priority")
+        == "Solar Utility Bat"
+    )
+
+
+async def test_a_read_back_is_not_recorded_as_a_cloud_value(
+    hass: HomeAssistant,
+) -> None:
+    """The cloud's own retry budget and ``control_reads`` read that cache.
+
+    Filling it from the local link would tell the integration it knows the
+    cloud's value when it does not, and a download could no longer tell "the
+    cloud never answered" from "the cloud answered".
+    """
+    coordinator = _hybrid(hass)
+    coordinator.async_set_updated_data(_cloud())
+    _wire_local(coordinator, _snapshot(output_source_priority="1"))
+
+    coordinator.control_readback(CLOUD_SERIAL, "bse_output_source_priority")
+
+    assert coordinator.ctrl_value_cache.get(CLOUD_SERIAL, {}) == {}
+
+
+async def test_a_quantity_is_answered_with_the_inverters_own_figure(
+    hass: HomeAssistant,
+) -> None:
+    """A setpoint the platform offers no options for still has a value."""
+    control = {
+        "Battery Bulk Voltage": {"id": "bat_charging_bulk_voltage", "type": "value"}
+    }
+    coordinator = _hybrid(hass, controls=control)
+    coordinator.async_set_updated_data(_cloud())
+    _wire_local(coordinator, _snapshot(battery_bulk_voltage="57.6"))
+
+    assert (
+        coordinator.control_readback(CLOUD_SERIAL, "bat_charging_bulk_voltage")
+        == "57.6"
+    )
+
+
+async def test_no_read_back_without_local_control(hass: HomeAssistant) -> None:
+    """Local control is off by default and nothing here may reach such an entry."""
+    coordinator = _hybrid(hass, control=False)
+    coordinator.async_set_updated_data(_cloud())
+    _wire_local(coordinator, _snapshot(output_source_priority="1"))
+
+    assert (
+        coordinator.control_readback(CLOUD_SERIAL, "bse_output_source_priority") is None
+    )
+
+
+async def test_no_read_back_from_a_collector_that_stopped_answering(
+    hass: HomeAssistant,
+) -> None:
+    """A stale figure must not stand in for a control value."""
+    coordinator = _hybrid(hass)
+    coordinator.async_set_updated_data(_cloud())
+    _wire_local(coordinator, _snapshot(output_source_priority="1"), healthy=False)
+
+    assert (
+        coordinator.control_readback(CLOUD_SERIAL, "bse_output_source_priority") is None
+    )
+
+
+async def test_an_unpaired_control_is_not_answered(hass: HomeAssistant) -> None:
+    """Without an evidence-backed pairing there is nothing to read back."""
+    control = {"Some Vendor Setting": {"id": "bse_unknown_thing", "type": "value"}}
+    coordinator = _hybrid(hass, controls=control)
+    coordinator.async_set_updated_data(_cloud())
+    _wire_local(coordinator, _snapshot())
+
+    assert coordinator.control_readback(CLOUD_SERIAL, "bse_unknown_thing") is None
