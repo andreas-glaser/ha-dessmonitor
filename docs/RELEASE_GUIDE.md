@@ -45,6 +45,28 @@
    own entry, its own upgrade note, and a release candidate first. The figures
    quoted in a release's own changelog entry come from this diff.
 
+   Two things to know before reading the output:
+
+   * **Pass `--evidence` when the release adds a devcode.** Each side
+     otherwise builds from its own `docs/evidence/`, so a devcode whose first
+     download lands in this release is compared against nothing at all - and
+     a devcode gaining a profile is exactly when its owners' existing
+     sensors get re-keyed. Point both sides at this checkout's downloads:
+
+     ```bash
+     .venv/bin/python tools/entity_inventory.py /tmp/${last_tag} \
+         --evidence docs/evidence > /tmp/before.txt
+     ```
+
+   * **A changed unique id is not always a moved entity.** The tool builds
+     entities, not registry records, so it cannot see
+     `summary_history.migrate_replaced_summary_sensors`, which hands the old
+     record to the new key where name, unit, device class and state class all
+     match. Check each changed unique id against that rule: where it holds,
+     the owner keeps the entity id and the history and the line is not an
+     upgrade note. Where it does not - a different unit, say - it is a real
+     move and needs one.
+
 3. **Update version files**
   - `custom_components/dessmonitor/manifest.json` → `"version": "X.Y.Z"`
   - `custom_components/dessmonitor/const.py` → `VERSION = "X.Y.Z"`
