@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from time import monotonic
 from types import SimpleNamespace
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from . import felicity
 from .diagnostics import ProbeDiagnostics, failure_reason
@@ -146,6 +146,25 @@ class LocalDriver(Protocol):
         self, send: SendCommand, device: LocalDevice, *, cycle: int
     ) -> dict[str, Any]:
         """Return one validated telemetry update."""
+
+
+@runtime_checkable
+class OptionalReadingsDriver(LocalDriver, Protocol):
+    """A driver with separately polled, expiring measurements."""
+
+    optional_titles: tuple[str, ...]
+
+    async def poll_optional(
+        self, send: SendCommand, device: LocalDevice, *, cycle: int, allow_read: bool
+    ) -> bool: ...
+
+    def retained_readings(
+        self, device: LocalDevice
+    ) -> tuple[dict[str, Any], dict[str, str]]: ...
+
+    def next_optional_expiry(self, device: LocalDevice) -> float | None: ...
+
+    def restore_optional(self, device: LocalDevice, previous: LocalDevice) -> None: ...
 
 
 class P17Driver:
@@ -501,6 +520,7 @@ class FelicityDriver:
     key = felicity.DRIVER_KEY
     settings: SettingsBackend | None = None
     _slow_poll_cycles = 6
+    _optional_retention_seconds = 60
     optional_titles = ("BMS State of Charge", "Load Percent")
 
     # One read of the documented block is the whole sample, and the sample is
@@ -642,14 +662,20 @@ class FelicityDriver:
             and route(device) == route(previous)
         )
 
+    def restore_optional(self, device: LocalDevice, previous: LocalDevice) -> None:
+        """Carry eligible timestamps and deadlines onto the same verified route."""
+        if not self.same_route(device, previous):
+            return
+        values, timestamps = self.retained_readings(previous)
+        device.values.update(values)
+        device.metadata["sample_timestamps"] = timestamps
+        device.metadata["optional_deadlines"] = {
+            title: previous.metadata["optional_deadlines"][title]
+            for title in timestamps
+        }
+
     async def poll_optional(
-        self,
-        send: SendCommand,
-        device: LocalDevice,
-        *,
-        cycle: int,
-        allow_read: bool,
-        poll_interval: int,
+        self, send: SendCommand, device: LocalDevice, *, cycle: int, allow_read: bool
     ) -> bool:
         """Refresh one slower reading after publishing the ordinary sample."""
         if device.firmware != "1.401":
@@ -680,7 +706,7 @@ class FelicityDriver:
         device.values[title] = value
         device.metadata["sample_timestamps"][title] = dt_util.utcnow().isoformat()
         device.metadata.setdefault("optional_deadlines", {})[title] = (
-            monotonic() + 2 * self._slow_poll_cycles * poll_interval
+            monotonic() + self._optional_retention_seconds
         )
         return True
 

@@ -250,9 +250,7 @@ async def test_recorded_optional_samples_follow_slow_cadence(optional_device):
         for title in ("BMS State of Charge", "Load Percent"):
             if title in previous:
                 assert timestamps[title] == previous[title]
-        changed = await driver.poll_optional(
-            send, device, cycle=cycle, poll_interval=5, allow_read=True
-        )
+        changed = await driver.poll_optional(send, device, cycle=cycle, allow_read=True)
         assert changed == (cycle in (1, 4, 7, 10))
         assert (
             device.values["BMS State of Charge"]
@@ -297,9 +295,7 @@ async def test_only_confirmed_disconnected_battery_withdraws_soc(
     optional_send = AsyncMock(
         return_value=build_read_holding_response(1, [65453, 1, 87])
     )
-    assert await driver.poll_optional(
-        optional_send, device, cycle=1, poll_interval=5, allow_read=True
-    )
+    assert await driver.poll_optional(optional_send, device, cycle=1, allow_read=True)
 
     async def send(request, *route):
         if request == build_read_holding_request(1, 0x1104, 1):
@@ -315,7 +311,7 @@ async def test_only_confirmed_disconnected_battery_withdraws_soc(
         device.values = await driver.poll(send, device, cycle=7)
     assert device.values.get("BMS State of Charge") == (87 if word == 0x8000 else None)
     assert not await driver.poll_optional(
-        optional_send, device, cycle=7, poll_interval=5, allow_read=True
+        optional_send, device, cycle=7, allow_read=True
     )
     optional_send.assert_awaited_once()
 
@@ -326,7 +322,7 @@ async def test_unverified_firmware_never_reads_optional_registers(optional_devic
     send = AsyncMock()
     for cycle in (1, 4):
         assert not await driver.poll_optional(
-            send, device, cycle=cycle, poll_interval=5, allow_read=True
+            send, device, cycle=cycle, allow_read=True
         )
     send.assert_not_awaited()
 
@@ -347,18 +343,14 @@ async def test_unverified_firmware_never_reads_optional_registers(optional_devic
 async def test_optional_failure_retains_fresh_reading(optional_device, response):
     driver, device, _ = optional_device
     send = AsyncMock(return_value=build_read_holding_response(1, [9]))
-    assert await driver.poll_optional(
-        send, device, cycle=4, poll_interval=5, allow_read=True
-    )
+    assert await driver.poll_optional(send, device, cycle=4, allow_read=True)
     old = device.values.copy()
     timestamps = device.metadata["sample_timestamps"].copy()
     if isinstance(response, Exception):
         send.side_effect = response
     else:
         send.return_value = response
-    assert not await driver.poll_optional(
-        send, device, cycle=10, poll_interval=5, allow_read=True
-    )
+    assert not await driver.poll_optional(send, device, cycle=10, allow_read=True)
     assert device.values == old
     assert device.metadata["sample_timestamps"] == timestamps
     assert send.await_count == 2
@@ -520,7 +512,8 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
 async def test_poll_loop_withdraws_failed_sample_and_cancels():
     coordinator = MagicMock()
     coordinator._server.connected = True
-    coordinator.driver_key = felicity.DRIVER_KEY
+    coordinator._driver = FelicityDriver()
+    coordinator.last_update_success = True
     coordinator._poll_interval = 0
     coordinator._coordinator_data.return_value = {}
     coordinator._poll_once = AsyncMock(return_value=False)
@@ -528,7 +521,11 @@ async def test_poll_loop_withdraws_failed_sample_and_cancels():
     with pytest.raises(asyncio.CancelledError):
         await DessMonitorLocalCoordinator._poll_loop(coordinator)
     assert coordinator.data == {}
-    coordinator.async_update_listeners.assert_called_once_with()
+    coordinator.async_set_update_error.assert_called_once()
+    assert (
+        str(coordinator.async_set_update_error.call_args.args[0]) == "Local poll failed"
+    )
+    coordinator.async_update_listeners.assert_not_called()
     coordinator.async_set_updated_data.assert_not_called()
     assert [
         call.kwargs["cycle"] for call in coordinator._poll_once.await_args_list
@@ -847,9 +844,7 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
 
     async def optional(cycle, words):
         send = AsyncMock(return_value=build_read_holding_response(1, words))
-        assert await driver.poll_optional(
-            send, device, cycle=cycle, poll_interval=5, allow_read=True
-        )
+        assert await driver.poll_optional(send, device, cycle=cycle, allow_read=True)
         await publish_local()
 
     entered, release = asyncio.Event(), asyncio.Event()
@@ -887,7 +882,6 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
                         AsyncMock(return_value=b""),
                         device,
                         cycle=cycle,
-                        poll_interval=5,
                         allow_read=True,
                     )
                 assert soc.native_value == initial_soc
@@ -918,6 +912,7 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
                 await local._async_collector_disconnected()
             flush_local_push()
             assert not local.last_update_success
+            assert not hybrid.local_overlay_active
             assert freshness.native_value == last_received
             aggregate = {p["title"]: p["val"] for p in hybrid.data["CLOUD-SN"]["data"]}
             assert aggregate["Data Source"] == "Cached Cloud"
@@ -1016,9 +1011,7 @@ async def test_rediscovery_only_retains_readings_on_same_verified_route(
     assert await local._poll_once(cycle=1)
     for cycle, words in ((1, [65201, 1, 55]), (4, [12])):
         send = AsyncMock(return_value=build_read_holding_response(1, words))
-        assert await driver.poll_optional(
-            send, device, cycle=cycle, poll_interval=5, allow_read=True
-        )
+        assert await driver.poll_optional(send, device, cycle=cycle, allow_read=True)
     start = now
     original_timestamp = start.isoformat()
     local.async_set_updated_data(local._coordinator_data())
@@ -1077,9 +1070,7 @@ async def test_rediscovery_only_retains_readings_on_same_verified_route(
         # A new valid measurement establishes its own deadline.
         assert await local._poll_once(cycle=13)
         send = AsyncMock(return_value=build_read_holding_response(1, [65201, 1, 54]))
-        assert await driver.poll_optional(
-            send, rediscovered, cycle=13, poll_interval=5, allow_read=True
-        )
+        assert await driver.poll_optional(send, rediscovered, cycle=13, allow_read=True)
         assert (
             rediscovered.metadata["sample_timestamps"]["BMS State of Charge"]
             == now.isoformat()
@@ -1087,9 +1078,7 @@ async def test_rediscovery_only_retains_readings_on_same_verified_route(
 
         # A valid frame reporting no pack invalidates the retained SOC immediately.
         send.return_value = build_read_holding_response(1, [65201, 0, 54])
-        assert await driver.poll_optional(
-            send, rediscovered, cycle=19, poll_interval=5, allow_read=True
-        )
+        assert await driver.poll_optional(send, rediscovered, cycle=19, allow_read=True)
         await local._async_collector_disconnected()
         assert local.hybrid_data() == {}
         assert "BMS State of Charge" not in rediscovered.metadata["sample_timestamps"]
@@ -1116,9 +1105,7 @@ async def test_confirmed_disconnect_invalidates_soc_before_core_poll_ends(
 ):
     driver, device, core_send = optional_device
     send = AsyncMock(return_value=build_read_holding_response(1, [65201, 1, 0]))
-    assert await driver.poll_optional(
-        send, device, cycle=1, poll_interval=5, allow_read=True
-    )
+    assert await driver.poll_optional(send, device, cycle=1, allow_read=True)
 
     async def interrupted(request, *route):
         if request == build_read_holding_request(1, 0x1104, 1):
@@ -1155,18 +1142,14 @@ async def test_expiry_uses_receipt_clock_and_shutdown_cancels_timer(
     local._polled_serials = {device.serial}
     send = AsyncMock(return_value=build_read_holding_response(1, [65201, 1, 54]))
     try:
-        assert await driver.poll_optional(
-            send, device, cycle=1, poll_interval=5, allow_read=True
-        )
+        assert await driver.poll_optional(send, device, cycle=1, allow_read=True)
         local._schedule_optional_expiry()
         old_timer = local._optional_expiry_handle
         assert old_timer is not None
         ticks += 30
         now += timedelta(seconds=30)
         send.return_value = build_read_holding_response(1, [65201, 1, 0])
-        assert await driver.poll_optional(
-            send, device, cycle=7, poll_interval=5, allow_read=True
-        )
+        assert await driver.poll_optional(send, device, cycle=7, allow_read=True)
         local._schedule_optional_expiry()
         new_timer = local._optional_expiry_handle
         assert new_timer is not None
@@ -1218,6 +1201,7 @@ def test_retained_only_snapshot_requires_unique_verified_cloud_route(ambiguous):
             "device": {
                 "devaddr": 2 if ambiguous == "address" else 1,
                 "local_protocol": felicity.DRIVER_KEY,
+                "devcode": 2490,
                 "local_address_verified": ambiguous != "unverified",
             },
             "data": [{"title": "BMS State of Charge", "val": 55}],

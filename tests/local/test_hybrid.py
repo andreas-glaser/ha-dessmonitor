@@ -1117,5 +1117,47 @@ async def test_a_local_push_during_a_cloud_outage_holds_readings_too(
         }
         assert points["Grid voltage"] == 999
         assert points["Data Source"] == "Cached Cloud"
+
+
+async def test_outage_hold_cannot_restore_withdrawn_readings(
+    hass: HomeAssistant,
+) -> None:
+    """A cloud refresh racing expiry cannot restore optional or failed core data."""
+    coordinator = _hybrid_coordinator(hass)
+    cached = _cloud_payload()
+    cached_points = cached["CLOUD-SERIAL"]["data"]
+    cached_points.extend(
+        [
+            {"title": "BMS State of Charge", "val": 37, "unit": "%"},
+            {"title": "Timestamp", "val": "2026-12-12 06:59:46", "unit": ""},
+        ]
+    )
+    coordinator._cached_cloud_data = cached
+    published = copy.deepcopy(cached)
+    published["CLOUD-SERIAL"]["clears_local_on_failure"] = True
+    for point in published["CLOUD-SERIAL"]["data"]:
+        if point["title"] in ("BMS State of Charge", "Grid voltage"):
+            point.update(val=55, sample_source="Local", sample_timestamp="local-stamp")
+    coordinator.data = published
+    coordinator.local.async_set_update_error(UpdateFailed("local reconnecting"))
+
+    try:
+        with patch.object(
+            DessMonitorDataUpdateCoordinator,
+            "_async_update_data",
+            new=AsyncMock(side_effect=UpdateFailed("ERR_SYSTEM_EXCEPTION")),
+        ):
+            result = await coordinator._async_update_data()
+
+        payload = result["CLOUD-SERIAL"]
+        points = {point["title"]: point for point in payload["data"]}
+        assert payload["skip_reading_freshness"]
+        assert points["Data Source"]["val"] == "Cached Cloud"
+        assert points["BMS State of Charge"]["val"] == 37
+        assert points["Grid voltage"]["val"] == 228
+        assert points["BMS State of Charge"]["sample_source"] == "Cached Cloud"
+        assert (
+            points["BMS State of Charge"]["sample_timestamp"] == "2026-12-12 06:59:46"
+        )
     finally:
         await coordinator.async_shutdown()

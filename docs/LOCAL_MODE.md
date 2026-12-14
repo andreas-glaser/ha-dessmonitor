@@ -248,9 +248,12 @@ first.
   inverter address that matches uniquely on both sides. Valid local readings
   take precedence; missing readings fall back to cloud, including cached
   cloud when the vendor is unavailable. Cached measurements keep their
-  original timestamps and may be stale. Energy remains cloud-sourced. On firmware 1.401, the existing
-  status word supplies the power-flow fields. Staggered optional reads supply
-  BMS SOC and Load Percentage with independent measurement timestamps.
+  original timestamps and may be stale. Energy remains cloud-sourced. The existing
+  status word also supplies seven power-flow and connection fields. On firmware
+  1.401, staggered reads supply BMS SOC and Load Percentage approximately every
+  30 seconds each at the default poll interval. A verified route may retain these
+  values for up to 60 seconds from measurement through a local interruption.
+  They keep their original timestamps and do not report the local link as healthy.
   Sustained polling and SmartESS coexistence were observed on a later
   production build that includes this driver. Natural grid restoration
   remains unverified. Only one local callback owner should use the

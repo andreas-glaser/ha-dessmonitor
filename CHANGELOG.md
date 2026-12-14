@@ -12,53 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Power-flow status uses the existing status word. Verified firmware 1.401
   also supplies local BMS SOC and Load Percentage on staggered read-only
   polls. Hybrid mode retains eligible optional readings across a verified
-  reconnect with their original timestamps. Energy counters remain cloud-sourced.
-
-- **Read-only local and hybrid monitoring for Felicity Solar IVEM5048**
-  (by @mmchokor). The Eybond Wi-Fi Plug Pro-03 route was verified on CPU1
-  firmware 1.401 using Modbus function 03. Hybrid mode keeps existing cloud
-  entity identities and prefers valid local grid, battery, output and PV
-  readings. BMS state of charge and energy counters remain cloud-sourced.
-
-- **Local mode publishes the DC link voltage on PI30 inverters** (#100, asked
-  for by @Neohova). The inverter has been sending it in every status reply
-  all along - it is field 8 of `QPIGS`, documented as plain volts with no
-  caveat - and the integration parsed it and threw it away, because no
-  canonical reading existed for it to resolve to when that parser was
-  written. Devcode 752 brought one in this release, so the figure now reaches
-  a sensor. The charge controller's own battery measurement is still dropped:
-  it has a key too, but a second battery voltage beside the inverter's own is
-  not interpretable without being told which is which, and nobody has asked
-  for it.
-
-  **This adds one sensor to every installation using local mode on a PI30
-  inverter.** Nothing else moves.
-
-- **A control reads the inverter's own value where the cloud has none** (#111,
-  reported by @albertdb, with a second account confirming it in #99). On a
-  hybrid entry with local control on, the control entities existed and writes
-  worked and they showed no value at all - and the value appeared when the
-  *cloud* next answered rather than when the inverter next reported. Three
-  things fill the cloud's value cache and none of them is the inverter, so an
-  entry whose cloud had not answered since it loaded could have the inverter
-  reporting all eleven of its settings with every control reading blank.
-
-  A control now falls back to the inverter's own read-back, in the platform's
-  own word for the setting, behind the same gates a sensor is published
-  behind since #93: local control on for the entry, the collector answering
-  now, a pairing this devcode's evidence supports, and exactly one platform
-  option code translating to the reported value. A quantity the platform
-  offers no options for is answered with the inverter's own figure.
-
-  Two things it deliberately does not do. It is consulted **only** where the
-  cloud has no value, so a control showing a value today goes on showing the
-  same one and the cloud's figure wins the moment it arrives. And the
-  read-back is **not** written into the cloud's value cache: that cache is
-  what the cloud's own retry budget and a download's `control_reads` section
-  are counted from, and filling it from the local link would end the retries
-  early and leave a download unable to tell "the cloud never answered" from
-  "the cloud answered". Entries without local control, which is the default,
-  are untouched.
+  reconnect for up to 60 seconds from measurement, with their original timestamps.
+  Energy counters remain cloud-sourced.
 
 - **A hybrid entry can set the tunnel code override** (#98, found with
   @TBRoach). The field existed only for local entries. It is now on the local
