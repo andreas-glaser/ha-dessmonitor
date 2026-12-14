@@ -640,6 +640,55 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 point["val"] = label
         return merged
 
+    def control_readback(self, sn: str, param_id: str) -> str | None:
+        """Return the inverter's own value for a cloud control, or None.
+
+        A control entity reads the cloud's value cache, which three things
+        fill: telemetry that happens to carry a setpoint, the explicit
+        ``queryDeviceCtrlValue`` reads, and a write Home Assistant has just
+        made. None of those is the inverter, so on an entry whose cloud has
+        not answered since it loaded - ``cloud_revision`` 0 - every control
+        could read blank while the local link reported all of its settings
+        and writes to them worked (#111).
+
+        This is consulted only where the cloud has no value for that field,
+        and what it answers is deliberately **not** written into
+        ``ctrl_value_cache``. That cache is also where ``control_reads``
+        counts what the cloud still owes: filling it from the local link
+        would end the cloud's own retry budget early and leave a diagnostics
+        download unable to tell "the cloud never answered" from "the cloud
+        answered". The cloud's value wins the moment it arrives, which is
+        also what makes this safe - a control showing a value today goes on
+        showing it.
+
+        The gates are the same ones ``_overlay_local_settings`` publishes a
+        sensor behind: local control on for the entry, the collector
+        answering now, a pairing this devcode's evidence supports, and for an
+        option-backed control exactly one platform code translating to the
+        reported value. A quantity the platform offers no options for is
+        answered with the inverter's own figure, since there is no
+        vocabulary to translate and the figure is what a number entity
+        shows.
+        """
+        if not any(local.control_enabled for local in self.locals):
+            return None
+        payload = (self.data or {}).get(sn)
+        if not isinstance(payload, dict):
+            return None
+        devcode = payload.get("device", {}).get("devcode")
+        if self._cloud_control_options(sn, param_id):
+            return self._reported_option_label(sn, payload, param_id, devcode)
+        for local, _serial, snapshot, key in self._paired_local_settings(
+            sn, payload, param_id, devcode
+        ):
+            if not local.last_update_success:
+                continue
+            reported = snapshot.values.get(key)
+            if reported is None:
+                continue
+            return str(reported)
+        return None
+
     def _reported_option_label(
         self, sn: str, cloud_payload: dict[str, Any], param_id: str, devcode: Any
     ) -> str | None:
