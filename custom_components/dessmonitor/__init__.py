@@ -77,6 +77,7 @@ from .device_support import (
     needs_parameter_fetch,
 )
 from .sensor_titles import lifetime_key_for, reading_float, sensor_display_name
+from .summary_history import migrate_replaced_summary_sensors
 from .support_report import PARTIAL as SUPPORT_PARTIAL
 from .support_report import SUPPORTED as SUPPORT_SUPPORTED
 from .support_report import UNSUPPORTED as SUPPORT_UNSUPPORTED
@@ -272,6 +273,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+
+    # Before the sensor platform registers anything: a devcode that has gained
+    # a profile since this entry last ran publishes the collector's own figure
+    # for a reading the plant summary used to supply, under a different key.
+    # The record has to be handed over before the new entity asks for one.
+    migrate_replaced_summary_sensors(hass, entry, coordinator)
 
     _LOGGER.debug("Setting up platforms: %s", PLATFORMS)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

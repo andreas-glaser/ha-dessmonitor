@@ -232,6 +232,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **A devcode gaining support no longer costs its owners the history of the
+  sensors they already had** (found while measuring this release; it affects
+  devcodes 6400 and 752 here and has affected every devcode added before
+  them). An account whose devcode has no profile still publishes the plant
+  summary's own `energyToday`, `energyTotal` and `outpower` - correctly named,
+  on the energy dashboard, with months of statistics behind them. The moment a
+  profile exists those titles are mapped onto the canonical readings, which
+  changes each sensor's key and so its unique id: `<serial>_energytotal`
+  becomes `<serial>_energy_total`. Home Assistant has no record of that id, so
+  it registered a second entity and left the first behind as an orphan holding
+  every figure ever recorded against it. On an energy dashboard that reads as
+  a lifetime counter starting again from zero.
+
+  The registry record is now handed to the new key before the sensor platform
+  asks for one, so the entity keeps its id, its settings and its history and
+  nothing about the upgrade is visible. **The handover is refused unless
+  nothing the owner can see would change**: name, unit, device class and state
+  class must match on both keys. Devcode 752's `outpower` is why that rule
+  exists rather than a list of keys - its profile maps it to `Output Active
+  Power`, which is watts where the summary field is kilowatts, and carrying a
+  record across that would leave a thousandth of each recorded figure in the
+  statistics and call it the same sensor. That one is a real entity move and
+  is declared as such below.
+
+  It was invisible to the release check that exists to catch exactly this.
+  `tools/entity_inventory.py` builds each side from its own
+  `docs/evidence/`, so a devcode whose first download lands in the same
+  release was compared against nothing at all - the tool's own notes called
+  that a new devcode rather than a moved entity. It now takes `--evidence`,
+  which points both sides at one set of downloads and makes the
+  unsupported-to-supported transition measurable. That is how this was found.
+
 - **A reading no longer jumps back to what the cloud last answered with when
   neither transport is live** (#99, thanks to @DennisAppelman, who tracked it
   across a day of history and then automated the download that proved it). A
