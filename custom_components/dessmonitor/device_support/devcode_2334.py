@@ -26,7 +26,13 @@ DEVICE_INFO = {
     "name": "Eybond Data Collector (devcode 2334)",
     "description": "Eybond data collector/gateway",
     "manufacturer": "Eybond",
-    "known_inverters": ["EASUN 6.2KW Hybrid Solar Inverter"],
+    # One devcode, more than one machine. The 3.5 kW unit is @banyaigabor-web's
+    # in #114, which is the account the local-control pairings below were read
+    # from and verified on.
+    "known_inverters": [
+        "EASUN 6.2KW Hybrid Solar Inverter",
+        "EASUN 3.5KW 24V Hybrid Solar Inverter",
+    ],
     "supported_features": [
         "real_time_monitoring",
         "energy_tracking",
