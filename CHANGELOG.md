@@ -187,6 +187,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through keeps its closed list, and a test now holds it there.
 
 ### Changed
+- **Devcode 2334, 2428 and 2449's `Model` reading stays unmapped, and now says
+  why** (#116). Those three devcodes report the inverter's running state under
+  that title and it reaches no entity, which read as three devcodes publishing
+  nothing for a reading the vendor sends - the shape of an ordinary devcode
+  gap. Their own committed downloads say otherwise: each sends `Operating
+  mode` in the same payload, as "Battery" where `Model` says "Battery Mode",
+  and that title resolves to the canonical reading on its own. Those owners
+  have the sensor already.
+
+  Mapping `Model` beside it would give one key two readings in one payload,
+  so one of the two is dropped in silence and whichever won would decide the
+  wording every installation of three devcodes publishes. Devcode 6400 maps
+  the title because that collector sends no `Operating mode` at all. Each
+  profile now records this, and a test holds both halves so the next reading
+  of the same evidence does not reach the same wrong conclusion.
+
 - **The installation steps name the Marketplace as well as HACS.** Home
   Assistant 2026.11 folded HACS into the core software as Marketplace, at
   Settings > Marketplace; an existing HACS installation migrates by itself on

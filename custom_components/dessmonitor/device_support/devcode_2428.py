@@ -4,6 +4,16 @@ PI30-family hybrid inverter. The evidence for the local-control pairings below
 is ``docs/evidence/devcodes/analysis_2428.json``, the reporter's own
 diagnostics download on 3.2.0-rc.2 with local control enabled and the cloud
 answering (#99).
+
+``Model`` is reported and deliberately not mapped. It carries the running
+state - "Battery Mode", "Line Mode" - and so does ``Operating mode``, which
+this collector sends in the same payload as "Battery" or "Line" and which
+resolves to the canonical reading on its own. Routing ``Model`` there as well
+would give one key two readings, so one of the two is dropped in silence and
+whichever wins decides the state every installation of this devcode publishes
+(#116). Devcode 6400 maps it because that collector sends no ``Operating
+mode`` title at all. The title carries no unit, so it holds no support card
+open and costs an owner nothing where it is.
 """
 
 from __future__ import annotations
