@@ -232,6 +232,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **A collector no longer loses its session to the address sweep that follows
+  a successful discovery** (#98, measured from @TBRoach's frame log on
+  rc.6). With the frames visible, that collector answered every question put
+  to inverter address 1 - the layout register, the whole 201..234 live block,
+  the serial block and both identity registers, each with a valid checksum -
+  and the integration correctly reported one inverter found on SMG/Modbus.
+  Then the sweep moved to address 2, where nothing is installed. The empty
+  reply that reports is retried once, and about two seconds after that second
+  query the collector closed the connection, in five sessions out of five. So
+  discovery succeeded and the session it needed to publish a reading was
+  already gone: the entry rediscovered the same inverter every minute and
+  published nothing, which is the "ended without a reading" loop in that log.
+
+  An address past a verified inverter is now asked once rather than twice,
+  and where the collector has answered the layout register for the inverter
+  it did find, an address that does not answer that register is taken as
+  silent instead of being tried against both live register maps. One query
+  where there were six. Firmware that has no layout register at all is
+  unaffected and its further slaves are still swept, which a test holds, so
+  nothing changes for a genuine multi-inverter installation.
+
 - **A devcode gaining support no longer costs its owners the history of the
   sensors they already had** (found while measuring this release; it affects
   devcodes 6400 and 752 here and has affected every devcode added before
