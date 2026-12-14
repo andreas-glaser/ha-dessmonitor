@@ -568,3 +568,16 @@ def test_the_second_ac_output_layout_publishes_no_pv_reading() -> None:
     payload = b"(230.0 50.0 0230 0220 002 00 00 0 0 0 0"
     with pytest.raises(ProtocolError, match="no PV measurements"):
         parse_pi30_response("QPIGS2", wire(payload))
+
+
+def test_the_dc_link_voltage_is_published() -> None:
+    """QPIGS field 8, asked for by a local-only owner in #100.
+
+    It was parsed and then discarded because no canonical reading existed to
+    resolve it to. One does now.
+    """
+    values = parse_pi30_response("QPIGS", wire(b"(" + STATUS.encode()))
+    assert values["BUS Voltage"] == 400.0
+    # The charge controller's own battery measurement stays out: a second
+    # battery voltage beside the inverter's is not interpretable unasked.
+    assert "Battery Voltage from SCC" not in values
