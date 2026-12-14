@@ -54,6 +54,14 @@ _IMMEDIATE_DISCONNECT_SECONDS = 2.0
 
 # How many in a row before the cause is named. One is ordinary; a run is not.
 _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS = 3
+# How many frames with an unhandled collector function code one session may
+# carry. A collector speaks more of its own protocol than this integration
+# implements - there is a parameter channel it never asks for - and ending
+# the session over one such frame cost the collector in #98 the telemetry of
+# an inverter discovery had just identified. Beyond a handful, though, the
+# likelier reading is that the frame boundaries are wrong, and continuing to
+# read a desynchronised stream finds nothing.
+_UNKNOWN_FUNCTION_CODES_PER_SESSION = 8
 
 CollectorReadyCallback = Callable[
     ["CollectorIdentity"], Coroutine[object, object, None]
@@ -214,6 +222,10 @@ class CollectorConnection:
     # inverter payload alone. It names the firmware convention behind an empty
     # reply, which used to end the session (#98).
     length_field_counts_payload_only: bool = False
+    # Frames carrying a collector function code this integration has no
+    # handler for. A few are dropped and the session is kept; a stream of
+    # them means the frame boundaries are wrong and the session ends.
+    unknown_function_codes: int = 0
 
 
 class CollectorServer:
@@ -645,8 +657,25 @@ class CollectorServer:
             elif header.function_code == FC_FORWARD_TO_DEVICE:
                 self._handle_forward_response(connection, header, payload)
             else:
-                raise ProtocolError(
-                    f"unsupported collector function code {header.function_code}"
+                connection.unknown_function_codes += 1
+                if (
+                    connection.unknown_function_codes
+                    > _UNKNOWN_FUNCTION_CODES_PER_SESSION
+                ):
+                    raise ProtocolError(
+                        "collector sent "
+                        f"{connection.unknown_function_codes} frames with an "
+                        "unsupported function code, the last of them "
+                        f"{header.function_code}; the frame boundaries are "
+                        "no longer trustworthy"
+                    )
+                _LOGGER.debug(
+                    "Local collector [%s] sent function code %d, which this "
+                    "integration has no handler for; dropping the frame and "
+                    "keeping the session (%d so far)",
+                    connection.connection_id,
+                    header.function_code,
+                    connection.unknown_function_codes,
                 )
 
     async def _handle_heartbeat(

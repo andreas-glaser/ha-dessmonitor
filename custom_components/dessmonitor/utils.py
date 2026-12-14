@@ -45,10 +45,27 @@ def create_device_info(
         identifiers={(DOMAIN, device_sn)},
         name=device_name,
         manufacturer="Local inverter" if is_local else "DessMonitor",
-        model=device_meta.get("model", "Energy Storage Inverter"),
-        sw_version=firmware,
+        # The device registry refuses a field that is not a string and takes
+        # the whole entry down with it, so every value the vendor supplies is
+        # coerced rather than trusted. A numeric one is not hypothetical here:
+        # some devcodes report their software version as a bare number, which
+        # is why `Software version` is a declared exception in the sensor value
+        # types, and the same payload feeds this.
+        model=_text(device_meta.get("model")) or "Energy Storage Inverter",
+        sw_version=_text(firmware),
         serial_number=device_sn,
     )
+
+
+def _text(value: Any) -> str | None:
+    """Return a device-registry-safe string for a value the vendor supplied."""
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return str(value)
+    return None
 
 
 def entity_unique_id_suffix(name: str) -> str:
