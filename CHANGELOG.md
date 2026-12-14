@@ -187,6 +187,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through keeps its closed list, and a test now holds it there.
 
 ### Changed
+- **The installation steps name the Marketplace as well as HACS.** Home
+  Assistant 2026.11 folded HACS into the core software as Marketplace, at
+  Settings > Marketplace; an existing HACS installation migrates by itself on
+  the first start after that update, and 2026.11 and newer no longer accept a
+  standalone HACS. Nothing about how this integration is distributed changed -
+  the catalog, this repository's `hacs.json` and the validation workflow are
+  all still what the Marketplace reads - but every instruction naming a panel
+  was written for the old one, including the release-candidate steps, which
+  send a tester to a three-dot menu that is no longer there. Both paths are
+  documented until 2026.10 is out of the field.
 - Skip empty sensor readings so a later matching point can supply a value.
   A numeric zero is still published; only an empty string is passed over.
 
