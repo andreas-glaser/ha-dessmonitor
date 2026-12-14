@@ -113,14 +113,14 @@
 
 8. **GitHub Actions auto-creates release**
   - Workflow triggers on tag push
-  - Creates ZIP package for HACS
+  - Creates the ZIP package the Marketplace and HACS download
   - Publishes GitHub release
 
 9. **Update GitHub release notes**
   ```bash
   gh release edit vX.Y.Z --notes "<copy of changelog entry>"
   ```
-  - Ensure the release body includes highlights; HACS surfaces this text in the “Read release announcement” link.
+  - Ensure the release body includes highlights; the Marketplace and HACS both surface this text from the GitHub release.
   - If editing via the web UI, copy the `CHANGELOG.md` section so users see the summary.
 
 10. **Verify GitHub Actions**

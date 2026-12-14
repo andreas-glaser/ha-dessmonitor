@@ -64,7 +64,7 @@ body:
     id: version
     attributes:
       label: Integration version
-      description: Settings > Devices & services > DessMonitor, or the HACS listing.
+      description: Settings > Devices & services > DessMonitor, or the Marketplace listing (HACS on Home Assistant 2026.10 and older).
       placeholder: "2.6.0"
     validations:
       required: true

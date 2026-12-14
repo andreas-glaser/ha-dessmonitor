@@ -95,31 +95,56 @@ releases and names `ha-dessmonitor.zip` as the installable asset.
 - Installing or changing an integration version requires a Home Assistant
   restart.
 
-### Install the RC manually in HACS
+### Install the RC manually
+
+Home Assistant 2026.11 folded HACS into the core software as **Marketplace**,
+so where the steps below are carried out depends on the tester's version. The
+sequence is the same either way, and the Pre-release switch is the same entity
+on both.
+
+**On Home Assistant 2026.11 or newer (Marketplace):**
+
+1. Create a Home Assistant backup.
+2. Open **Settings > Devices & services > Marketplace**, open the
+   **DessMonitor** repository's device page, enable its **Pre-release** entity
+   - it is disabled by default - and turn the switch on.
+3. On the repository page, open the three-dot menu in the upper right and
+   select **Install another version**. The dialog lists the available
+   versions; with the Pre-release switch on, `vX.Y.Z-rc.N` is among them.
+4. Restart Home Assistant and test the release notes.
+
+**On Home Assistant 2026.10 or older (HACS):**
 
 1. Create a Home Assistant backup.
 2. Open **Settings > Devices & services > Entities**, include disabled
-   entities, and enable the DessMonitor **Pre-release** switch entity.
-3. Turn on that switch.
-4. Open **HACS**, find **DessMonitor** in the list, and select **Update
+   entities, and enable the DessMonitor **Pre-release** switch entity. Turn it
+   on.
+3. Open **HACS**, find **DessMonitor** in the list, and select **Update
    information** from the three-dot menu on *that* row. This is the menu in
    HACS, not the one on the integration entry under Settings > Devices &
    services, which offers reconfiguration instead and has cost a tester an
    afternoon (#98).
-5. Select **Redownload** from the same menu. Newer HACS versions label this
+4. Select **Redownload** from the same menu. Newer HACS versions label this
    **Install another version** and list the releases directly; older ones use
    **Download** for a first installation.
-6. Expand **Need a different version?** - some HACS versions label this
+5. Expand **Need a different version?** - some HACS versions label this
    **Show beta versions** - select `vX.Y.Z-rc.N`, and download it. Where the
    menu offered **Install another version**, the list is already on screen.
-7. Restart Home Assistant and test the release notes.
+6. Restart Home Assistant and test the release notes.
 
 The tester may turn the Pre-release switch off after installation to stop
 future RCs from being preferred. This does not remove the installed RC.
 
-To return to stable, repeat **Redownload**, select the latest stable version,
-and restart Home Assistant. Restore the backup if a release note specifically
-requires it.
+To return to stable, repeat the version selection, choose the latest stable
+version, and restart Home Assistant. Restore the backup if a release note
+specifically requires it.
+
+**Naming an RC's install steps in a thread.** Link the heading on the tag the
+RC ships from, not on `dev`: a reporter following a `dev` link may read steps
+for a later candidate than the one being asked about. The corollary is that a
+tagged copy of this page cannot be corrected afterwards, so when these steps
+change, the threads already pointed at an older tag need the new steps written
+out in the reply.
 
 ## Finish the stable release
 
