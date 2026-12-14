@@ -227,6 +227,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through keeps its closed list, and a test now holds it there.
 
 ### Changed
+- **Upgrade note, devcode 752 only: `Inverter Output Power` is replaced by
+  `Output Power`.** This devcode gains support in this release, and until now
+  its owners had the plant summary's `outpower` - which reads `0.0000` on
+  that account while the inverter reports the real figure. The profile maps
+  that title onto the inverter's own `Output Active Power`, so the zero stops
+  publishing an entity beside the real one.
+
+  The two are not the same entity and the history is deliberately not carried
+  across: the summary field is in kilowatts and the reading is in watts, so
+  handing the old record over would leave a thousandth of every figure ever
+  recorded in the statistics and call it the same sensor. **What to expect:**
+  the old `Inverter Output Power` entity stops updating and can be deleted,
+  and a new `Output Power` entity appears carrying the figure the inverter
+  actually reports. Any dashboard or automation referencing the old entity
+  needs pointing at the new one. Nothing else on this devcode moves - its
+  `Energy Total` keeps its entity and its history, as described under Fixed.
+
+  No other devcode is affected. This is the single entity move in this
+  release, and it was found by the measurement step the release guide now
+  describes rather than by a reporter.
+
 - **Devcode 2334, 2428 and 2449's `Model` reading stays unmapped, and now says
   why** (#116). Those three devcodes report the inverter's running state under
   that title and it reaches no entity, which read as three devcodes publishing
@@ -776,10 +797,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   temperature reaches. No new canonical sensor and no entity move.
 
   The plant summary's `outpower`, `energyToday` and `energyTotal` read
-  `0.0000` on this account and stay that way: unlike devcodes 567 and 659
-  this collector reports no power or energy figure of its own for them to be
-  mapped onto. The three control fields it advertises are the inverter's AC
-  power switch, so all three remain registered disabled.
+  `0.0000` on this account. `energyToday` stays that way, because this
+  collector reports no daily energy figure of its own for it to be mapped
+  onto. The other two are mapped onto the readings they duplicate, so the
+  zero stops publishing an entity beside the real one - and that is an entity
+  move for anyone already running this devcode, described under Changed
+  below. The three control fields it advertises are the inverter's AC power
+  switch, so all three remain registered disabled.
 
 ## [3.1.0] - 2026-11-24
 
