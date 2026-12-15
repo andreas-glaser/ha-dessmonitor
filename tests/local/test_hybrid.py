@@ -8,6 +8,7 @@ from binascii import crc_hqx
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
@@ -19,11 +20,12 @@ from custom_components.dessmonitor.const import (
     CONF_LOCAL_TCP_PORT,
     CONF_LOCAL_UDP_PORT,
 )
-from custom_components.dessmonitor.local import hybrid
+from custom_components.dessmonitor.local import felicity, hybrid
 from custom_components.dessmonitor.local.hybrid import (
     DessMonitorHybridCoordinator,
     merge_cloud_and_local,
 )
+from custom_components.dessmonitor.sensor import _build_sensor_entities
 
 
 def _cloud_payload() -> dict:
@@ -296,7 +298,9 @@ def test_partial_local_availability_falls_back_per_collector() -> None:
     assert second["Grid voltage"] == 229
 
 
-def _hybrid_coordinator(hass: HomeAssistant) -> DessMonitorHybridCoordinator:
+def _hybrid_coordinator(
+    hass: HomeAssistant, *collector_ips: str
+) -> DessMonitorHybridCoordinator:
     """Create a hybrid coordinator without opening sockets."""
     api = MagicMock()
     api.token = "token"
@@ -309,6 +313,9 @@ def _hybrid_coordinator(hass: HomeAssistant) -> DessMonitorHybridCoordinator:
         {
             CONF_LOCAL_LISTEN_IP: "127.0.0.1",
             CONF_LOCAL_COLLECTOR_IP: "127.0.0.2",
+            **(
+                {CONF_LOCAL_COLLECTOR_IPS: list(collector_ips)} if collector_ips else {}
+            ),
             CONF_LOCAL_TCP_PORT: 0,
             CONF_LOCAL_UDP_PORT: 9,
         },
@@ -1159,5 +1166,150 @@ async def test_outage_hold_cannot_restore_withdrawn_readings(
         assert (
             points["BMS State of Charge"]["sample_timestamp"] == "2026-12-12 06:59:46"
         )
+    finally:
+        await coordinator.async_shutdown()
+
+
+def _felicity_pair():
+    stamp = "2026-01-01T00:00:00+00:00"
+    cloud = {
+        "FELICITY-CLOUD": {
+            "collector": {"pn": "COLLECTOR-2"},
+            "device": {"devcode": 2490, "devaddr": 1},
+            "data": [
+                {"title": "Timestamp", "val": stamp},
+                {"title": "BMS State of Charge", "val": 37},
+            ],
+        }
+    }
+    local = {
+        "FELICITY-LOCAL": {
+            "collector": {"pn": "COLLECTOR-2"},
+            "device": {
+                "devcode": 2490,
+                "devaddr": 1,
+                "local_protocol": felicity.DRIVER_KEY,
+                "local_address_verified": True,
+            },
+            "data": [
+                {"title": "Timestamp", "val": "2026-01-01T00:00:05+00:00"},
+                {
+                    "title": "BMS State of Charge",
+                    "val": 55,
+                    "sample_source": "Local",
+                    "sample_timestamp": "2026-01-01T00:00:05+00:00",
+                },
+            ],
+        }
+    }
+    return cloud, local
+
+
+def _reading(payloads, serial, title):
+    return next(point for point in payloads[serial]["data"] if point["title"] == title)
+
+
+async def test_retained_only_route_does_not_disable_another_collectors_outage_hold(
+    hass,
+):
+    coordinator = _hybrid_coordinator(hass, "127.0.0.2", "127.0.0.3")
+    assert len(coordinator.locals) == 2
+    cloud, local = _felicity_pair()
+    cached = _cloud_payload() | cloud
+    coordinator._cached_cloud_data = cached
+    coordinator.data = copy.deepcopy(cached)
+    _reading(coordinator.data, "CLOUD-SERIAL", "Grid voltage")["val"] = 230
+    coordinator.locals[0].async_set_update_error(
+        UpdateFailed("Other collector disconnected")
+    )
+    coordinator.locals[1].async_set_update_error(UpdateFailed("Felicity disconnected"))
+    local["FELICITY-LOCAL"]["retained_only"] = True
+    try:
+        with (
+            patch.object(coordinator.locals[1], "hybrid_data", side_effect=[local, {}]),
+            patch.object(
+                DessMonitorDataUpdateCoordinator,
+                "_async_update_data",
+                new=AsyncMock(side_effect=UpdateFailed("cloud unavailable")),
+            ),
+        ):
+            coordinator.data = await coordinator._async_update_data()
+            assert (
+                _reading(coordinator.data, "CLOUD-SERIAL", "Grid voltage")["val"] == 230
+            )
+            retained = _reading(
+                coordinator.data, "FELICITY-CLOUD", "BMS State of Charge"
+            )
+            assert retained["val"] == 55
+            assert retained["sample_timestamp"] == "2026-01-01T00:00:05+00:00"
+            assert (
+                _reading(coordinator.data, "FELICITY-CLOUD", "Data Source")["val"]
+                == "Cached Cloud"
+            )
+            coordinator._publish_local_update()
+            assert (
+                _reading(coordinator.data, "CLOUD-SERIAL", "Grid voltage")["val"] == 230
+            )
+            assert (
+                _reading(coordinator.data, "FELICITY-CLOUD", "BMS State of Charge")[
+                    "val"
+                ]
+                == 37
+            )
+    finally:
+        await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize("new_sample", [False, True])
+async def test_cloud_snapshot_advances_freshness_only_when_new_after_local_loss(
+    hass, new_sample
+):
+    coordinator = _hybrid_coordinator(hass)
+    cloud, local = _felicity_pair()
+    coordinator._cached_cloud_data = cloud
+    coordinator.data = cloud
+    freshness = next(
+        sensor
+        for sensor in _build_sensor_entities(coordinator, set())
+        if sensor.unique_id == "FELICITY-CLOUD_last_reading_received"
+    )
+    snapshot = copy.deepcopy(cloud)
+    cloud_stamp = (
+        "2026-01-01T00:01:00+00:00" if new_sample else "2026-01-01T00:00:00+00:00"
+    )
+    _reading(snapshot, "FELICITY-CLOUD", "Timestamp")["val"] = cloud_stamp
+
+    async def fetch():
+        coordinator._cached_cloud_data = snapshot
+        return snapshot
+
+    try:
+        with patch.object(coordinator.local, "hybrid_data", return_value=local):
+            coordinator._publish_local_update()
+            freshness._note_reported_stamp()
+            local_received = freshness.native_value
+            local_stamp = freshness.extra_state_attributes["payload_timestamp"]
+            assert local_stamp == "2026-01-01T00:00:05+00:00"
+            local["FELICITY-LOCAL"]["retained_only"] = True
+            coordinator._publish_local_update()
+            assert (
+                _reading(coordinator.data, "FELICITY-CLOUD", "Data Source")["val"]
+                == "Cloud"
+            )
+            freshness._note_reported_stamp()
+            assert freshness.native_value == local_received
+            assert freshness.extra_state_attributes["payload_timestamp"] == local_stamp
+            with patch.object(
+                DessMonitorDataUpdateCoordinator,
+                "_async_update_data",
+                side_effect=fetch,
+            ):
+                coordinator.data = await coordinator._async_update_data()
+            freshness._note_reported_stamp()
+            assert freshness.extra_state_attributes["payload_timestamp"] == (
+                cloud_stamp if new_sample else local_stamp
+            )
+            if not new_sample:
+                assert freshness.native_value == local_received
     finally:
         await coordinator.async_shutdown()

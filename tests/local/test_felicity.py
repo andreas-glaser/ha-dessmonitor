@@ -1218,3 +1218,129 @@ def test_retained_only_snapshot_requires_unique_verified_cloud_route(ambiguous):
     assert all(
         point["val"] != 55 for payload in merged.values() for point in payload["data"]
     )
+
+
+@pytest.mark.parametrize(
+    "local_title,cloud_title,local_value,cloud_value",
+    [
+        ("BMS State of Charge", "BMSSoc", 0, 37),
+        ("Load Percent", "Load percentage", 0, 12),
+        (
+            "Battery Status",
+            "Battery connect",
+            "Battery connected",
+            "Battery disconnected",
+        ),
+        ("Battery Flow", "Batter flow", "Battery discharging", "Battery charging"),
+        ("PV Status", "PV input connect", "PV input normal", "PV input abnormal"),
+        (
+            "Load Connection Permission",
+            "Load connect",
+            "Load connect allowable",
+            "Load connect unallowed",
+        ),
+        ("Load Status", "Load flow", "Load connected", "No power flow"),
+        ("Line Flow", "Line flow", "Draw power from Line", "No power flow"),
+        ("PV MPPT Flow", "PV MPPT flow", "PV MPPT working", "No power flow"),
+    ],
+)
+def test_expanded_telemetry_aliases_follow_both_sources(
+    hass, local_title, cloud_title, local_value, cloud_value
+):
+    stamp_cloud = "2026-01-01T00:00:00+00:00"
+    stamp_local = "2026-01-01T00:00:05+00:00"
+    cloud = {
+        "CLOUD": {
+            "collector": {"pn": "TEST"},
+            "device": {"devaddr": 1, "devcode": 2490},
+            "data": [
+                {"title": "Timestamp", "val": stamp_cloud},
+                {
+                    "title": cloud_title,
+                    "val": cloud_value,
+                    "sample_timestamp": stamp_cloud,
+                    "sample_source": "Cloud",
+                },
+            ],
+        }
+    }
+    local = {
+        "LOCAL": {
+            "collector": {"pn": "TEST"},
+            "device": {
+                "devaddr": 1,
+                "devcode": 2490,
+                "local_protocol": felicity.DRIVER_KEY,
+                "local_address_verified": True,
+            },
+            "data": [
+                {
+                    "title": local_title,
+                    "val": local_value,
+                    "sample_timestamp": stamp_local,
+                    "sample_source": "Local",
+                }
+            ],
+        }
+    }
+    from_local = merge_cloud_and_local(cloud, local, local_available=True)
+    cloud = merge_cloud_and_local(cloud, {}, local_available=False)
+    local_coordinator = MagicMock(hass=hass, data=from_local)
+    cloud_coordinator = MagicMock(hass=hass, data=cloud)
+    local_entities = {
+        s.unique_id: s for s in _build_sensor_entities(local_coordinator, set())
+    }
+    cloud_entities = {
+        s.unique_id: s for s in _build_sensor_entities(cloud_coordinator, set())
+    }
+    assert local_entities.keys() == cloud_entities.keys()
+    identity = next(
+        key
+        for key in cloud_entities
+        if not key.endswith(("last_reading_received", "data_source"))
+    )
+    for data, value, source, stamp in (
+        (from_local, local_value, "Local", stamp_local),
+        (cloud, cloud_value, "Cloud", stamp_cloud),
+        (from_local, local_value, "Local", stamp_local),
+    ):
+        local_coordinator.data = cloud_coordinator.data = data
+        for entity in (local_entities[identity], cloud_entities[identity]):
+            assert entity.native_value == value
+            assert entity.extra_state_attributes["reading_source"] == source
+            assert entity.extra_state_attributes["last_updated"] == stamp
+
+
+@pytest.mark.parametrize(
+    "interval,gap", [(2, 0), (5, 0), (10, 0), (30, 120), (60, 300)]
+)
+async def test_optional_cadence_has_a_fixed_retention_ceiling(
+    optional_device, monkeypatch, interval, gap
+):
+    driver, device, _ = optional_device
+    instant = 0.0
+    monkeypatch.setattr(
+        "custom_components.dessmonitor.local.drivers.monotonic", lambda: instant
+    )
+    title = "BMS State of Charge"
+    send = AsyncMock(return_value=build_read_holding_response(1, [0, 1, 0]))
+    for cycle in range(1, 8):
+        instant = float((cycle - 1) * interval)
+        if cycle == 4:
+            send.return_value = build_read_holding_response(1, [9])
+        if cycle == 7:
+            send.return_value = build_read_holding_response(1, [0, 1, 0])
+            assert (title in driver.retained_readings(device)[0]) == (instant < 60)
+            assert max(0, instant - 60) == gap
+        assert await driver.poll_optional(
+            send, device, cycle=cycle, allow_read=True
+        ) == (cycle in {1, 4, 7})
+
+    assert send.await_count == 3
+    refresh = instant
+    instant = refresh + 60 - 0.001
+    assert driver.retained_readings(device)[0][title] == 0
+    instant = refresh + 60
+    assert title not in driver.retained_readings(device)[0]
+    instant = refresh + 60 + 0.001
+    assert title not in driver.retained_readings(device)[0]

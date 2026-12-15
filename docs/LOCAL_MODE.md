@@ -254,6 +254,14 @@ first.
   30 seconds each at the default poll interval. A verified route may retain these
   values for up to 60 seconds from measurement through a local interruption.
   They keep their original timestamps and do not report the local link as healthy.
+  Each optional reading is requested once per six scheduled core polls. With core intervals of 2, 5, 10, 30, or 60 seconds, the nominal
+  intervals for each optional reading are 12, 30, 60, 180, and 360 seconds.
+  The fixed 60-second ceiling leaves no delay margin at 10 seconds and
+  nominal gaps of 120 and 300 seconds at 30 and 60 seconds. Cloud fallback
+  can occur during these gaps even when the local link is healthy.
+  Use the default five-second core interval for margin between optional
+  requests. Eliminating the gaps at slower configurations would require
+  more requests or allowing older measurements.
   Sustained polling and SmartESS coexistence were observed on a later
   production build that includes this driver. Natural grid restoration
   remains unverified. Only one local callback owner should use the

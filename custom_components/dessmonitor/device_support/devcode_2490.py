@@ -102,6 +102,13 @@ DEVCODE_CONFIG = {
         "PV Power": ("PV Power", "PV input power"),
         "PV Voltage": ("PV Voltage", "PV input voltage"),
         "Software version": ("Software version", "CPU1 F/W Version"),
+        "BMS State of Charge": ("BMS State of Charge", "BMSSoc"),
+        "Load Percent": ("Load Percent", "Load percentage"),
+        "Battery Status": ("Battery Status", "Battery connect"),
+        "Battery Flow": ("Battery Flow", "Batter flow"),
+        "PV Status": ("PV Status", "PV input connect"),
+        "Load Connection Permission": ("Load Connection Permission", "Load connect"),
+        "Load Status": ("Load Status", "Load flow"),
     },
     "value_transformations": {
         "Grid Frequency": _grid_frequency,
