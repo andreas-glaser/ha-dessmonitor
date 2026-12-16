@@ -259,13 +259,13 @@ measurement that settled a question.
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/albertdb"><img src="https://github.com/albertdb.png?size=64" width="64" height="64" alt="albertdb" /><br /><sub>albertdb</sub></a></td>
     <td align="center"><a href="https://github.com/Neohova"><img src="https://github.com/Neohova.png?size=64" width="64" height="64" alt="Neohova" /><br /><sub>Neohova</sub></a></td>
+    <td align="center"><a href="https://github.com/albertdb"><img src="https://github.com/albertdb.png?size=64" width="64" height="64" alt="albertdb" /><br /><sub>albertdb</sub></a></td>
     <td align="center"><a href="https://github.com/TBRoach"><img src="https://github.com/TBRoach.png?size=64" width="64" height="64" alt="TBRoach" /><br /><sub>TBRoach</sub></a></td>
     <td align="center"><a href="https://github.com/nasko77"><img src="https://github.com/nasko77.png?size=64" width="64" height="64" alt="nasko77" /><br /><sub>nasko77</sub></a></td>
     <td align="center"><a href="https://github.com/banyaigabor-web"><img src="https://github.com/banyaigabor-web.png?size=64" width="64" height="64" alt="banyaigabor-web" /><br /><sub>banyaigabor-web</sub></a></td>
-    <td align="center"><a href="https://github.com/DennisAppelman"><img src="https://github.com/DennisAppelman.png?size=64" width="64" height="64" alt="DennisAppelman" /><br /><sub>DennisAppelman</sub></a></td>
     <td align="center"><a href="https://github.com/ebolysoft-sl"><img src="https://github.com/ebolysoft-sl.png?size=64" width="64" height="64" alt="ebolysoft-sl" /><br /><sub>ebolysoft-sl</sub></a></td>
+    <td align="center"><a href="https://github.com/DennisAppelman"><img src="https://github.com/DennisAppelman.png?size=64" width="64" height="64" alt="DennisAppelman" /><br /><sub>DennisAppelman</sub></a></td>
     <td align="center"><a href="https://github.com/Vovchykd"><img src="https://github.com/Vovchykd.png?size=64" width="64" height="64" alt="Vovchykd" /><br /><sub>Vovchykd</sub></a></td>
     <td align="center"><a href="https://github.com/yurkila"><img src="https://github.com/yurkila.png?size=64" width="64" height="64" alt="yurkila" /><br /><sub>yurkila</sub></a></td>
     <td align="center"><a href="https://github.com/DmitryKudashev"><img src="https://github.com/DmitryKudashev.png?size=64" width="64" height="64" alt="DmitryKudashev" /><br /><sub>DmitryKudashev</sub></a></td>
