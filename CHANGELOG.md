@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A hybrid entry can set the tunnel code override** (#98, found with
+  @TBRoach). The field existed only for local entries. It is now on the local
+  options form of a hybrid entry too, showing the saved value, so nothing
+  changes unless it is edited.
 - **Local mode publishes the DC link voltage on PI30 inverters** (#100, asked
   for by @Neohova). The inverter has been sending it in every status reply
   all along - it is field 8 of `QPIGS`, documented as plain volts with no
