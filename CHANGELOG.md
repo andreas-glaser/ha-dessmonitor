@@ -309,6 +309,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **A verified local write is no longer undone by an older cloud reading**
+  (#111, reported by @DennisAppelman). On a hybrid entry with local control, a
+  select could show the written option for about a minute and then fall back to
+  the previous one, because a cloud snapshot measured before the write arrived
+  after it. The written value now stays until the inverter itself reports
+  something else. Selects and numbers are both covered.
 - **A collector frame this integration has no handler for no longer ends the
   session** (#98). A collector speaks more of its own protocol than the
   integration reads - there is a parameter channel it never asks for - and any
