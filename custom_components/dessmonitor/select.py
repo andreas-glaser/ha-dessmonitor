@@ -247,6 +247,9 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
         if stamp != self._last_cloud_sample:
             self._last_cloud_sample = stamp
             value = first_control_value(points, *self._value_titles) or value
+        confirmed = getattr(coordinator, "confirmed_write", None)
+        if confirmed is not None:
+            value = control_value(confirmed(self._device_sn, self._param_id)) or value
         # Only where the cloud has nothing: the inverter's own read-back, in
         # the platform's spelling, which a hybrid entry with local control on
         # can answer when the cloud has not (#111). It is deliberately not
