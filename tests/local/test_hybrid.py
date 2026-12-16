@@ -1006,3 +1006,28 @@ async def test_a_retained_snapshot_is_published_when_nothing_was_published_yet(
         assert points["Data Source"] == "Cached Cloud"
     finally:
         await coordinator.async_shutdown()
+
+
+async def test_a_local_push_during_a_cloud_outage_holds_readings_too(
+    hass: HomeAssistant,
+) -> None:
+    """A dropped local link notifies listeners without any cloud refresh."""
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._cached_cloud_data = _cloud_payload()
+    published = _cloud_payload()
+    for point in published["CLOUD-SERIAL"]["data"]:
+        if point["title"] == "Grid voltage":
+            point["val"] = 999
+    coordinator.data = published
+    coordinator._cloud_stale = True
+    coordinator.local.async_set_update_error(UpdateFailed("local reconnecting"))
+    try:
+        coordinator._publish_local_update()
+        points = {
+            point["title"]: point["val"]
+            for point in coordinator.data["CLOUD-SERIAL"]["data"]
+        }
+        assert points["Grid voltage"] == 999
+        assert points["Data Source"] == "Cached Cloud"
+    finally:
+        await coordinator.async_shutdown()

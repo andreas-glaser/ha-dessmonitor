@@ -294,6 +294,13 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         self._value_is_readback = False
         coordinator = cast(DessMonitorDataUpdateCoordinator, self.coordinator)
         stamp, points = cloud_control_snapshot(coordinator, self._device_sn)
+        confirmed = getattr(coordinator, "confirmed_write", None)
+        if confirmed is not None:
+            written = control_value(confirmed(self._device_sn, self._param_id))
+            if written is not None:
+                self._last_cloud_sample = stamp
+                self._last_raw_value = written
+                return self._coerce_value(written)
         if stamp != self._last_cloud_sample:
             self._last_cloud_sample = stamp
             raw = find_control_value(points, self._api_name, self._param_name)

@@ -33,10 +33,12 @@ from custom_components.dessmonitor.const import (
     CONF_LOCAL_UDP_PORT,
     LOCAL_CONTROL_ENABLED,
 )
+from custom_components.dessmonitor.control_values import ControlWriteResult
 from custom_components.dessmonitor.local.hybrid import DessMonitorHybridCoordinator
 from custom_components.dessmonitor.local.pi30_settings import settings_for
 from custom_components.dessmonitor.local.settings import cloud_option_for
 from custom_components.dessmonitor.local.writer import SettingsSnapshot
+from custom_components.dessmonitor.select import DessMonitorSelect
 
 CLOUD_SERIAL = "CLOUD-SERIAL"
 LOCAL_SERIAL = "LOCAL-SERIAL"
@@ -474,3 +476,66 @@ async def test_an_unpaired_control_is_not_answered(hass: HomeAssistant) -> None:
     _wire_local(coordinator, _snapshot())
 
     assert coordinator.control_readback(CLOUD_SERIAL, "bse_unknown_thing") is None
+
+
+def _priority_select(coordinator) -> DessMonitorSelect:
+    select = DessMonitorSelect(
+        coordinator,
+        CLOUD_SERIAL,
+        {"alias": "Main", "devcode": DEVCODE},
+        {"pn": "COLLECTOR-1"},
+        "Output Source Priority",
+        "bse_output_source_priority",
+        OUTPUT_PRIORITY_CONTROL["options"],
+        "Utility Solar Bat",
+    )
+    select.async_write_ha_state = MagicMock()
+    return select
+
+
+def _cloud_sample(stamp: str, priority: str) -> dict:
+    return _cloud(("Timestamp", stamp), ("Output Source Priority", priority))
+
+
+async def test_an_older_cloud_sample_does_not_undo_a_confirmed_write(
+    hass: HomeAssistant,
+) -> None:
+    """The write verified, then an hour-old cloud snapshot arrived (#111)."""
+    coordinator = _hybrid(hass)
+    coordinator.async_set_updated_data(
+        _cloud_sample("2026-12-15 21:00:00", "Solar Utility Bat")
+    )
+    local = _wire_local(coordinator, _snapshot(output_source_priority="1"))
+
+    async def _write(serial, key, value, *, control_name):
+        local._settings[serial] = _snapshot(output_source_priority=value)
+        return ControlWriteResult(value=value, transport="local", verified=True)
+
+    local.async_set_control_value = _write
+    select = _priority_select(coordinator)
+
+    await select.async_select_option("Utility Solar Bat")
+    coordinator._cached_cloud_data = _cloud_sample(
+        "2026-12-15 21:22:22", "Solar Utility Bat"
+    )
+    coordinator._sync_control_values_from_cloud(CLOUD_SERIAL)
+    select._handle_coordinator_update()
+
+    assert select.current_option == "Utility Solar Bat"
+    assert coordinator.ctrl_value_cache[CLOUD_SERIAL] == {
+        "bse_output_source_priority": "12336"
+    }
+
+    # A collector that goes quiet is not evidence of a change.
+    local.last_update_success = False
+    select._handle_coordinator_update()
+    assert select.current_option == "Utility Solar Bat"
+
+    # The inverter reporting something else is.
+    local.last_update_success = True
+    local._settings[LOCAL_SERIAL] = _snapshot(output_source_priority="1")
+    coordinator._cached_cloud_data = _cloud_sample(
+        "2026-12-15 21:30:00", "Solar Utility Bat"
+    )
+    select._handle_coordinator_update()
+    assert select.current_option == "Solar Utility Bat"

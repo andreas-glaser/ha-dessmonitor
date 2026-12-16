@@ -111,6 +111,9 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         self._shutdown = False
         self._cloud_stale = False
         self._local_push_handle: asyncio.TimerHandle | None = None
+        self._confirmed_writes: dict[
+            tuple[str, str], tuple[str, DessMonitorLocalCoordinator, str, str, str]
+        ] = {}
         self._cumulative_high: dict[tuple[str, str], tuple[float, Any]] = {}
         self._qed_readings: dict[str, tuple[str, float]] = {}
         self._qed_cloud_day: str | None = None
@@ -436,6 +439,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         to the cloud, which is what this installation did before local control
         existed.
         """
+        self._confirmed_writes.pop((sn, param_id), None)
         route = self._local_control_route(sn, param_id, value)
         if route is not None:
             local, local_serial, key, local_value = route
@@ -467,10 +471,45 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 # left (#96). The local value is recorded separately, by the
                 # local coordinator, under the local command's own name.
                 self.record_control_write(sn, param_id, value)
+                self._confirmed_writes[(sn, param_id)] = (
+                    value,
+                    local,
+                    local_serial,
+                    key,
+                    result.value,
+                )
                 return result
         return await super().async_set_control_value(
             sn, param_id, value, control_name=control_name
         )
+
+    def confirmed_write(self, sn: str, param_id: str) -> str | None:
+        """Return a verified local write the inverter has not since left.
+
+        A cloud snapshot can predate the write and arrive after it, so it is
+        not evidence that the setting changed back (#111). Only the inverter
+        reporting something else ends the hold; a silent collector does not.
+        """
+        write = self._confirmed_writes.get((sn, param_id))
+        if write is None:
+            return None
+        value, local, local_serial, key, reported = write
+        snapshot = local.settings_snapshot(local_serial)
+        current = None if snapshot is None else snapshot.values.get(key)
+        if local.last_update_success and current not in (None, reported):
+            del self._confirmed_writes[(sn, param_id)]
+            return None
+        return value
+
+    def _sync_control_values_from_cloud(self, sn: str) -> None:
+        """Refresh settings from the cloud without undoing a verified write."""
+        super()._sync_control_values_from_cloud(sn)
+        for serial, param_id in list(self._confirmed_writes):
+            if serial != sn:
+                continue
+            value = self.confirmed_write(serial, param_id)
+            if value is not None:
+                self.ctrl_value_cache.setdefault(serial, {})[param_id] = value
 
     def _local_control_route(
         self, sn: str, param_id: str, value: str
@@ -767,6 +806,8 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             cloud_source="Cached Cloud" if self._cloud_stale else "Cloud",
             stale_serials=self.stale_cloud_serials,
         )
+        if self._cloud_stale and not local_data:
+            merged = self._hold_published_readings(merged)
         if not merged:
             # A local failure also notifies this listener. With no cloud
             # snapshot to fall back on, publishing an empty one as a success
