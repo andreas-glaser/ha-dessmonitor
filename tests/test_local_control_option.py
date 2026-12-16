@@ -18,6 +18,7 @@ from custom_components.dessmonitor.const import (
     CONF_LOCAL_COLLECTOR_IPS,
     CONF_LOCAL_CONTROL,
     CONF_LOCAL_DEVICE_ADDRESS,
+    CONF_LOCAL_DEVICE_CODE,
     CONF_LOCAL_LISTEN_IP,
     CONF_LOCAL_MODE,
     CONF_LOCAL_POLL_INTERVAL,
@@ -181,3 +182,43 @@ async def test_local_setup_does_not_ask_about_writing_settings(
 
     assert local["type"] is FlowResultType.FORM
     assert CONF_LOCAL_CONTROL not in local["data_schema"].schema
+
+
+@pytest.mark.usefixtures("mock_setup_entry")
+async def test_a_hybrid_entry_can_set_the_tunnel_code(hass: HomeAssistant) -> None:
+    """An SMG collector reporting code 0 needs the override to be reachable (#98)."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_USERNAME: "owner", CONF_PASSWORD: "secret"},
+        options={
+            CONF_LOCAL_MODE: LOCAL_MODE_PREFER_LOCAL,
+            CONF_LOCAL_LISTEN_IP: "192.168.10.2",
+            CONF_LOCAL_COLLECTOR_IPS: ["192.168.10.50"],
+        },
+    )
+    entry.add_to_hass(hass)
+
+    async def _save(changes: dict) -> dict:
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        local = await hass.config_entries.options.async_configure(
+            form["flow_id"],
+            {
+                CONF_UPDATE_INTERVAL: str(DEFAULT_UPDATE_INTERVAL),
+                CONF_LOCAL_MODE: LOCAL_MODE_PREFER_LOCAL,
+            },
+        )
+        done = await hass.config_entries.options.async_configure(
+            local["flow_id"],
+            {
+                CONF_LOCAL_LISTEN_IP: "192.168.10.2",
+                CONF_LOCAL_COLLECTOR_IPS: "192.168.10.50",
+                CONF_LOCAL_REDIRECT_CONFIRMED: True,
+                **changes,
+            },
+        )
+        hass.config_entries.async_update_entry(entry, options=done["data"])
+        return done["data"]
+
+    assert (await _save({}))[CONF_LOCAL_DEVICE_CODE] == 0
+    assert (await _save({CONF_LOCAL_DEVICE_CODE: 1}))[CONF_LOCAL_DEVICE_CODE] == 1
+    assert (await _save({}))[CONF_LOCAL_DEVICE_CODE] == 1
