@@ -323,6 +323,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the previous one, because a cloud snapshot measured before the write arrived
   after it. The written value now stays until the inverter itself reports
   something else. Selects and numbers are both covered.
+- Hybrid PI30 daily PV energy ignores undated cloud totals for known QED
+  devices. A prior-day cloud total can no longer be saved as today's local
+  reading. The existing entity is updated by the next valid QED reply.
 - **A collector frame this integration has no handler for no longer ends the
   session** (#98). A collector speaks more of its own protocol than the
   integration reads - there is a parameter channel it never asks for - and any

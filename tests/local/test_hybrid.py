@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 from binascii import crc_hqx
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
@@ -821,16 +821,17 @@ async def test_qed_uses_existing_daily_entity_and_holds_only_for_its_day(
     today = datetime(2026, 12, 6, 13)
     device["data"][-1]["val"] = "2026-12-06T12:00:00+00:00"
     cloud_reading["val"] = 25
-    assert merged_daily({})["val"] == 0.025
+    assert merged_daily({})["val"] == 0.0
 
 
-async def test_live_cloud_fallback_at_midnight_ignores_old_cache(hass, monkeypatch):
+async def test_live_undated_cloud_after_midnight_cannot_block_first_qed(
+    hass, monkeypatch
+):
     coordinator = _hybrid_coordinator(hass)
     coordinator._qed_store = MagicMock()
-    today = datetime(2026, 12, 6, 13)
+    today = datetime(2026, 12, 6, 0, 0, 11)
     monkeypatch.setattr(hybrid.dt_util, "now", lambda: today)
     coordinator._qed_readings["CLOUD-SERIAL"] = ("2026-12-05", 23.6)
-    coordinator._qed_cloud_day = "2026-12-05"
     cloud = _cloud_payload()
     local = _local_payload()
     raw = {"title": "energyToday", "val": "23.6", "unit": "kWh"}
@@ -849,16 +850,30 @@ async def test_live_cloud_fallback_at_midnight_ignores_old_cache(hass, monkeypat
         )
 
     try:
+        with patch.object(
+            DessMonitorDataUpdateCoordinator,
+            "_async_update_data",
+            new=AsyncMock(return_value=cloud),
+        ):
+            refreshed = await coordinator._async_update_data()
+        assert (
+            next(
+                point["val"]
+                for point in refreshed["CLOUD-SERIAL"]["data"]
+                if point["title"] == "energyToday"
+            )
+            is None
+        )
+
         # A local publication cannot turn cached cloud into a fresh response.
         assert daily()["val"] is None
-        coordinator._qed_cloud_day = "2026-12-06"
         assert daily(stale_serials={"CLOUD-SERIAL"})["val"] is None
         assert daily(cloud_source="Cached Cloud")["val"] is None
         raw["val"] = "0.0"
-        assert daily() == raw
-        assert daily(cloud_source="Cached Cloud")["val"] == 0.0
+        assert daily()["val"] is None
+        assert daily(cloud_source="Cached Cloud")["val"] is None
         raw["val"] = "18.4"
-        assert daily() == raw
+        assert daily()["val"] is None
         local_reading = {
             "title": "Energy Today",
             "val": 23.6,
@@ -866,12 +881,83 @@ async def test_live_cloud_fallback_at_midnight_ignores_old_cache(hass, monkeypat
             "qed_day": "2026-12-05",
         }
         local["LOCAL-SERIAL"]["data"].append(local_reading)
-        assert daily(local) == raw
+        assert daily(local)["val"] is None
         local_reading.update(qed_day="2026-12-06", val=17.9)
-        assert daily(local)["val"] == 18.4
+        assert daily(local)["val"] == 17.9
         local_reading["val"] = 19.0
         assert daily(local)["val"] == 19.0
         assert daily(cloud_source="Cached Cloud")["val"] == 19.0
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_device_without_qed_keeps_undated_cloud_daily_energy(hass, monkeypatch):
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._qed_store = MagicMock()
+    monkeypatch.setattr(hybrid.dt_util, "now", lambda: datetime(2026, 12, 6, 0, 0, 11))
+    cloud, local = _cloud_payload(), _local_payload()
+    daily = {"title": "energyToday", "val": "23.6", "unit": "kWh"}
+    cloud["CLOUD-SERIAL"]["data"].append(daily)
+
+    try:
+        # The local device answers normal polls, but has never reported QED.
+        with patch.object(coordinator, "_current_local_data", return_value=local):
+            with patch.object(
+                DessMonitorDataUpdateCoordinator,
+                "_async_update_data",
+                new=AsyncMock(return_value=cloud),
+            ):
+                refreshed = await coordinator._async_update_data()
+
+        assert daily in refreshed["CLOUD-SERIAL"]["data"]
+        fallback = coordinator._merge(
+            cloud, {}, local_available=False, cloud_source="Cached Cloud"
+        )
+        assert daily in fallback["CLOUD-SERIAL"]["data"]
+        assert not coordinator._qed_readings
+        coordinator._qed_store.async_delay_save.assert_not_called()
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_qed_dated_cloud_fallback_is_not_persisted_as_local(hass, monkeypatch):
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._qed_store = MagicMock()
+    monkeypatch.setattr(
+        hybrid.dt_util, "now", lambda: datetime(2026, 12, 6, 13, tzinfo=timezone.utc)
+    )
+    coordinator._legacy_qed_devices.add("CLOUD-SERIAL")
+    cloud, local = _cloud_payload(), _local_payload()
+    stamp = {"title": "Timestamp", "val": "2026-12-06T14:00:00+00:00"}
+    cloud["CLOUD-SERIAL"]["device"]["devcode"] = 2449
+    cloud["CLOUD-SERIAL"]["data"].extend(
+        [stamp, {"title": "Today generation", "val": 4600, "unit": "Wh"}]
+    )
+    local["LOCAL-SERIAL"]["data"].append(
+        {"title": "Energy Today", "val": 4.5, "unit": "kWh", "qed_day": "2026-12-06"}
+    )
+
+    def daily(local_data, **kwargs):
+        merged = coordinator._merge(
+            cloud, local_data, local_available=bool(local_data), **kwargs
+        )
+        return next(
+            point["val"]
+            for point in merged["CLOUD-SERIAL"]["data"]
+            if point["title"] == "Today generation"
+        )
+
+    try:
+        assert daily({}) is None  # Future timestamp
+        stamp["val"] = "2026-12-06 12:00:00"
+        assert daily({}) is None  # Unknown device timezone
+        stamp["val"] = "2026-12-06T12:00:00+00:00"
+        assert daily({}, stale_serials={"CLOUD-SERIAL"}) is None
+        assert daily({}) == 4.6
+        assert daily(local) == 4.6
+        assert coordinator._qed_readings == {"CLOUD-SERIAL": ("2026-12-06", 4.5)}
+        save = coordinator._qed_store.async_delay_save.call_args.args[0]
+        assert save() == {"CLOUD-SERIAL": ["2026-12-06", 4.5, "local_qed"]}
     finally:
         await coordinator.async_shutdown()
 
@@ -909,7 +995,8 @@ async def test_qed_store_skips_invalid_records_at_startup(hass):
     coordinator._qed_store = MagicMock()
     coordinator._qed_store.async_load = AsyncMock(
         return_value={
-            "ok": ["2026-12-05", 23.6],
+            "ok": ["2026-12-05", 23.6, "local_qed"],
+            "legacy": ["2026-12-05", 23.899],
             "long": ["2026-12-05", 23.6, 42],
             "short": ["2026-12-05"],
             "bad_day": ["2026-99-05", 1],
@@ -921,6 +1008,7 @@ async def test_qed_store_skips_invalid_records_at_startup(hass):
     try:
         await coordinator.async_setup_local()
         assert coordinator._qed_readings == {"ok": ("2026-12-05", 23.6)}
+        assert coordinator._legacy_qed_devices == {"legacy"}
         coordinator.local.async_setup.assert_awaited_once()
     finally:
         await coordinator.async_shutdown()
