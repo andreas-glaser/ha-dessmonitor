@@ -309,6 +309,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **A local disconnect during a cloud outage no longer republishes old
+  readings** (#99). The hold added for this covered the cloud refresh but not
+  the update a dropped local link sends on its own, so State of Charge and the
+  other readings could still step back to the last cloud snapshot.
 - **A verified local write is no longer undone by an older cloud reading**
   (#111, reported by @DennisAppelman). On a hybrid entry with local control, a
   select could show the written option for about a minute and then fall back to

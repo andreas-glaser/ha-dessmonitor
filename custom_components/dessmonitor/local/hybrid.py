@@ -806,6 +806,8 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             cloud_source="Cached Cloud" if self._cloud_stale else "Cloud",
             stale_serials=self.stale_cloud_serials,
         )
+        if self._cloud_stale and not local_data:
+            merged = self._hold_published_readings(merged)
         if not merged:
             # A local failure also notifies this listener. With no cloud
             # snapshot to fall back on, publishing an empty one as a success
