@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0-rc.9] - 2026-12-16
+
+### Added
+- **A hybrid entry can set the tunnel code override** (#98, found with
+  @TBRoach). The field existed only for local entries. It is now on the local
+  options form of a hybrid entry too, showing the saved value, so nothing
+  changes unless it is edited.
+
 ## [3.2.0-rc.8] - 2026-12-16
 
 ### Fixed
