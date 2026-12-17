@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0-rc.10] - 2026-12-17
+
+### Fixed
+- **Hybrid PI30 Energy Today no longer keeps yesterday's total after midnight**
+  (#117, found and fixed by @gander88). An undated cloud daily total could
+  seed the new day on a device with confirmed QED support and override the
+  first local reading. Such totals are now ignored on known QED devices. The
+  existing entity keeps its ID, units and history, and may read unknown after
+  midnight until the next valid QED reply. Devices that have never answered
+  QED keep their cloud fallback.
+- **`local-probe` runs again without Home Assistant** (#111, found by
+  @albertdb and @DennisAppelman). The PI30 daily energy reading imported Home
+  Assistant's clock into a module the command-line tool loads on its own, so
+  the probe stopped with `ModuleNotFoundError` on any machine that was not
+  running Home Assistant. The integration itself is unaffected.
+
 ## [3.2.0-rc.9] - 2026-12-16
 
 ### Added
