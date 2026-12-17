@@ -1564,10 +1564,17 @@ async def test_slow_core_cloud_outage_preserves_optional_history(
         assert freshness.native_value == before_disconnect
         assert (soc.native_value, load.native_value) == (0, 0)
 
-        # Compare only explicit UTC time. Unknown or older data stays held.
-        cloud["CLOUD-SN"]["data"][1]["sample_timestamp"] = epoch.isoformat()
-        publish()
-        assert soc.native_value == 0
+        # Repeated refreshes and an older cloud candidate keep measurement age.
+        for stamp in (None, epoch.isoformat()):
+            candidate = cloud["CLOUD-SN"]["data"][1]
+            candidate.pop("sample_timestamp", None)
+            if stamp is not None:
+                candidate["sample_timestamp"] = stamp
+            publish()
+            for entity in (soc, load):
+                assert entity.native_value == 0
+                assert entity.extra_state_attributes["reading_source"] == "Held Local"
+                assert entity.extra_state_attributes["last_updated"] == original
         cloud["CLOUD-SN"]["data"][1]["sample_timestamp"] = (
             epoch + timedelta(seconds=3 * interval)
         ).isoformat()
@@ -1587,7 +1594,10 @@ async def test_slow_core_cloud_outage_preserves_optional_history(
         publish()
         assert "BMS State of Charge" not in device.metadata["optional_history"]
         assert load.extra_state_attributes["reading_source"] == "Local"
-        assert load.extra_state_attributes["last_updated"] != original
+        assert load.native_value == 0
+        assert load.extra_state_attributes["last_updated"] == (
+            epoch + timedelta(seconds=tick)
+        ).isoformat()
         tick = 8 * interval
         invalidate = False
         assert await driver.poll_optional(

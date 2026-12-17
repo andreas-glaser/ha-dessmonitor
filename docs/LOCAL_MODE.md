@@ -269,6 +269,9 @@ first.
   sample `Held Local` instead of substituting a cloud reading that is older
   or cannot be shown to be newer. The held value keeps the original timestamp
   and does not advance device freshness or report a healthy transport.
+  During a prolonged cloud outage, templates can use the entity's
+  `reading_source` attribute (`Held Local`) and its `last_updated` measurement
+  timestamp to apply an age limit appropriate for the automation.
   A valid cloud reading can take over only when its own offset-aware
   measurement timestamp is demonstrably newer. An aggregate snapshot time
   does not establish that order. Missing, invalid or older aliases leave the
