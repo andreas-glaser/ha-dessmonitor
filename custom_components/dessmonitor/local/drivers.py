@@ -17,11 +17,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
 from time import monotonic
+from types import SimpleNamespace
 from typing import Any, Protocol
-
-from homeassistant.util import dt as dt_util
 
 from . import felicity
 from .diagnostics import ProbeDiagnostics, failure_reason
@@ -45,6 +44,16 @@ SendCommand = Callable[[bytes, int, int], Awaitable[bytes]]
 
 P17_PROTOCOL = "p17"
 _LOGGER = logging.getLogger(__name__)
+
+try:
+    from homeassistant.util import dt as dt_util
+except ImportError:
+    # tools/cli loads this package without Home Assistant. Inside Home Assistant
+    # its configured time zone decides the QED day, so it is never replaced.
+    dt_util = SimpleNamespace(  # type: ignore[assignment]
+        now=lambda: datetime.now().astimezone(),
+        utcnow=lambda: datetime.now(timezone.utc),
+    )
 
 
 @dataclass(slots=True)

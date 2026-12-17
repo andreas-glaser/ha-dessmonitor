@@ -313,6 +313,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **`local-probe` runs again without Home Assistant** (#111, found by
+  @albertdb and @DennisAppelman). The PI30 daily energy reading imported
+  Home Assistant's clock into a module the command-line tool loads on its own,
+  so the probe stopped with `ModuleNotFoundError` on any machine that was not
+  running Home Assistant. The import now falls back to the system clock only
+  where Home Assistant is absent, and a test loads every module the tool needs
+  with Home Assistant blocked. The integration itself is unaffected.
 - **A local disconnect during a cloud outage no longer republishes old
   readings** (#99). The hold added for this covered the cloud refresh but not
   the update a dropped local link sends on its own, so State of Charge and the

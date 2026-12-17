@@ -6,6 +6,8 @@ import asyncio
 import importlib.util
 import json
 import stat
+import subprocess
+import sys
 from binascii import crc_hqx
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -301,3 +303,37 @@ def test_an_unanswered_inquiry_is_reported_as_such() -> None:
     assert entry["outcome"] == "timeout"
     assert entry["command"] == "QPIGS2"
     assert "response_hex" not in entry
+
+
+def test_probe_loads_every_protocol_module_without_home_assistant() -> None:
+    """The CLI runs where Home Assistant is not installed, and this suite is not."""
+    script = (
+        "import importlib.util, sys\n"
+        "sys.modules['homeassistant'] = None\n"
+        "spec = importlib.util.spec_from_file_location('probe', sys.argv[1])\n"
+        "probe = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(probe)\n"
+        "for name in sys.argv[2:]:\n"
+        "    probe._load_local_module(name)\n"
+    )
+    root = Path(__file__).parents[2]
+    modules = [
+        "announcer",
+        "diagnostics",
+        "discovery",
+        "drivers",
+        "pi30",
+        "profile",
+        "protocol",
+        "scanner",
+        "server",
+    ]
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(root / "tools/cli/local_probe.py")]
+        + modules,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
