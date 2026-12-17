@@ -116,9 +116,9 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         ] = {}
         self._cumulative_high: dict[tuple[str, str], tuple[float, Any]] = {}
         self._qed_readings: dict[str, tuple[str, float]] = {}
-        self._qed_cloud_day: str | None = None
+        self._legacy_qed_devices: set[str] = set()
         self._qed_cloud_high: dict[str, tuple[str, float]] = {}
-        self._qed_store: Store[dict[str, list[str | float]]] = Store(
+        self._qed_store: Store[dict[str, list[str | float | None]]] = Store(
             hass, 1, f"{DOMAIN}_{entry_id}_qed"
         )
 
@@ -133,7 +133,28 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         except Exception as err:  # pylint: disable=broad-except
             _LOGGER.warning("Unable to load cached PI30 daily energy: %s", err)
         else:
-            self._qed_readings = _load_qed_readings(stored)
+            if isinstance(stored, dict):
+                # Old stores could save a cloud value as if it came from QED.
+                # Keep the device identity, but require a new local reading.
+                legacy = {
+                    serial: record
+                    for serial, record in stored.items()
+                    if isinstance(record, list) and len(record) == 2
+                }
+                self._legacy_qed_devices = set(_load_qed_readings(legacy)) | {
+                    serial
+                    for serial, record in stored.items()
+                    if record == [None, None, "qed_capable"]
+                }
+                self._qed_readings = _load_qed_readings(
+                    {
+                        serial: record[:2]
+                        for serial, record in stored.items()
+                        if isinstance(record, list)
+                        and len(record) == 3
+                        and record[2] == "local_qed"
+                    }
+                )
         for local in self.locals:
             try:
                 await local.async_setup()
@@ -217,7 +238,6 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             raise
 
         self._cloud_stale = False
-        self._qed_cloud_day = dt_util.now().date().isoformat()
         self._initial_refresh_completed = True
         # Discovery/disconnection can finish while the cloud request awaits IO.
         # Do not overwrite a newer local push with the pre-request snapshot.
@@ -253,7 +273,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         stale_serials: Container[str],
         cloud_cached: bool,
     ) -> None:
-        """Keep verified local totals and allow live cloud before today's QED."""
+        """Keep local readings separate from a dated cloud fallback."""
         today = dt_util.now().date().isoformat()
         changed = False
         for serial, payload in merged.items():
@@ -275,58 +295,55 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 ),
                 None,
             )
-            if held is None and local is None:
+            if (
+                held is None
+                and local is None
+                and serial not in self._legacy_qed_devices
+            ):
                 continue
 
-            cloud_high = self._qed_cloud_high.get(serial)
-            cloud_floor = (
-                cloud_high[1]
-                if cloud_high is not None and cloud_high[0] == today
-                else None
-            )
-            cloud_payload = cloud_data.get(serial, {})
-            value = local
-            if value is None:
-                value = _dated_cloud_energy(cloud_payload, today)
-            if local is not None or (held is not None and held[0] == today):
-                # If an undated live cloud value was already shown today,
-                # a lower QED must not look like a second midnight reset.
-                if cloud_floor is not None and (value is None or value < cloud_floor):
-                    value = cloud_floor
-                if value is not None and (
-                    held is None or held[0] != today or value > held[1]
-                ):
-                    held = (today, value)
-                    self._qed_readings[serial] = held
-                    changed = True
-                value = held[1] if held is not None else value
-            elif value is None and (
-                not cloud_cached
-                and serial not in stale_serials
-                and self._qed_cloud_day == today
+            local_high = held[1] if held is not None and held[0] == today else None
+            if (
+                local is not None
+                and local >= 0
+                and (local_high is None or local > local_high)
             ):
-                # A successful cloud refresh still deserves to publish when
-                # no local value was verified today. Do not treat it as QED.
-                value = _cloud_energy(cloud_payload)
-                if value is None or cloud_floor is None or value >= cloud_floor:
-                    if value is not None:
-                        self._qed_cloud_high[serial] = (today, value)
-                    continue
-                value = cloud_floor
-            elif value is not None:
-                if cloud_floor is not None:
-                    value = max(value, cloud_floor)
-                self._qed_cloud_high[serial] = (today, value)
-            else:
-                value = cloud_floor
+                local_high = local
+                self._qed_readings[serial] = (today, local)
+                self._legacy_qed_devices.discard(serial)
+                changed = True
+
+            if local_high is None and not cloud_cached and serial not in stale_serials:
+                fallback = _dated_cloud_energy(cloud_data.get(serial, {}), today)
+                if fallback is not None:
+                    previous = self._qed_cloud_high.get(serial)
+                    if (
+                        previous is None
+                        or previous[0] != today
+                        or fallback > previous[1]
+                    ):
+                        self._qed_cloud_high[serial] = (today, fallback)
+
+            cloud_high = self._qed_cloud_high.get(serial)
+            value = local_high
+            if cloud_high is not None and cloud_high[0] == today:
+                # A published, dated fallback must not manufacture a reset
+                # during handover. Never store it as a local measurement.
+                value = cloud_high[1] if value is None else max(value, cloud_high[1])
 
             for point in daily_points:
                 point.update(val=value, unit="kWh")
         if changed:
             self._qed_store.async_delay_save(
                 lambda: {
-                    serial: [day, value]
-                    for serial, (day, value) in self._qed_readings.items()
+                    **{
+                        serial: [None, None, "qed_capable"]
+                        for serial in self._legacy_qed_devices
+                    },
+                    **{
+                        serial: [day, value, "local_qed"]
+                        for serial, (day, value) in self._qed_readings.items()
+                    },
                 },
                 10,
             )
@@ -374,7 +391,19 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 if not isinstance(point, dict):
                     continue
                 title = point.get("title")
-                if title in _UNHELD_TITLES or title not in held:
+                if (
+                    title in _UNHELD_TITLES
+                    or title not in held
+                    or (
+                        (
+                            serial in self._qed_readings
+                            or serial in self._legacy_qed_devices
+                        )
+                        and _is_daily_energy(
+                            payload.get("device", {}).get("devcode"), title
+                        )
+                    )
+                ):
                     continue
                 previous_point = held[title]
                 point["val"] = previous_point.get("val")
@@ -403,9 +432,9 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             devcode = payload.get("device", {}).get("devcode")
             for point in payload.get("data", []):
                 # QED has an explicit calendar day and its own reset logic.
-                if serial in self._qed_readings and _is_daily_energy(
-                    devcode, point.get("title")
-                ):
+                if (
+                    serial in self._qed_readings or serial in self._legacy_qed_devices
+                ) and _is_daily_energy(devcode, point.get("title")):
                     continue
                 key = cumulative_key_for(devcode, point.get("title"))
                 if key is None:
@@ -934,7 +963,11 @@ def _dated_cloud_energy(payload: dict[str, Any], today: str) -> float | None:
     # plant summary is fetched separately and never inherits this timestamp.
     if timestamp is None or timestamp.tzinfo is None:
         return None
-    if dt_util.as_local(timestamp).date().isoformat() != today:
+    if (
+        dt_util.as_local(timestamp).date().isoformat() != today
+        or timestamp.date().isoformat() != today
+        or timestamp > dt_util.as_utc(dt_util.now())
+    ):
         return None
     return _cloud_energy(payload, include_summary=False)
 
