@@ -820,8 +820,10 @@ class DessMonitorLastReadingSensor(DessMonitorSensor):
         self._seen_at = dt_util.utcnow()
 
     def _reported_stamp(self) -> str | None:
-        """Return the vendor timestamp in this device's current payload."""
+        """Return a timestamp eligible to advance the freshness diagnostic."""
         payload = self._get_device_payload() or {}
+        if payload.get("skip_reading_freshness"):
+            return None
         for point in payload.get("data", []):
             if not isinstance(point, dict):
                 continue

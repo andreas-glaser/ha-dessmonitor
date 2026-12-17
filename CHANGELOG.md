@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [3.2.0-rc.9] - 2026-12-16
 
 ### Added
+- **Expanded local telemetry for Felicity Solar IVEM5048** (by @mmchokor).
+  Power-flow status uses the existing status word. Verified firmware 1.401
+  also supplies local BMS SOC and Load Percentage on staggered read-only
+  polls. Hybrid mode retains eligible optional readings across a verified
+  reconnect with their original timestamps. Optional readings use elapsed-time
+  polling and can remain visible as Held Local after expiry during a cloud
+  outage. Energy counters remain cloud-sourced.
+
 - **A hybrid entry can set the tunnel code override** (#98, found with
   @TBRoach). The field existed only for local entries. It is now on the local
   options form of a hybrid entry too, showing the saved value, so nothing

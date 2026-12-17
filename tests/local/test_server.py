@@ -657,6 +657,8 @@ async def test_a_timeout_does_not_release_a_link_the_collector_still_holds() -> 
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(_read_frame(reader), 0.1)
 
+        assert server.session_facts["confirmed_late"]
+        assert server._connection.abandoned == {second_header.transaction_id: (2452, 1)}
         writer.write(_forward_reply(second_header.transaction_id, b"LATE-2"))
         await writer.drain()
         with pytest.raises(TimeoutError):
@@ -666,9 +668,196 @@ async def test_a_timeout_does_not_release_a_link_the_collector_still_holds() -> 
         writer.write(_forward_reply(third_header.transaction_id, b"ANSWER-3"))
         await writer.drain()
         assert await third == b"ANSWER-3"
+        assert server.session_facts["confirmed_late"]
+        assert not server._connection.abandoned
     finally:
         writer.close()
         await writer.wait_closed()
+        await server.stop()
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        "timeout",
+        "after_grace",
+        "timeout_during_drain",
+        "cancel_during_drain",
+        "cancel_waiting",
+        "cancel_reader_first",
+        "cancel_after_match",
+    ],
+)
+async def test_abandoned_reply_requires_matching_metadata(monkeypatch, end):
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer(
+        "127.0.0.1",
+        0,
+        "127.0.0.1",
+        on_ready=on_ready,
+        request_timeout=(
+            0.03 if end in ("timeout", "after_grace", "timeout_during_drain") else 3
+        ),
+        abandoned_reply_grace=0.02,
+    )
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await ready.wait()
+        connection = server._connection
+        assert connection is not None
+        if end in ("cancel_during_drain", "timeout_during_drain"):
+            monkeypatch.setattr(connection.writer, "drain", asyncio.Event().wait)
+        task = asyncio.create_task(
+            server.send_command(b"query", device_code=2452, device_address=1)
+        )
+        request, _ = await _read_frame(reader)
+        tx = request.transaction_id
+        matching = decode_header(
+            encode_header(tx, 2452, HEADER_SIZE, 1, FC_FORWARD_TO_DEVICE)
+        )
+        if end == "after_grace":
+            unknown = decode_header(
+                encode_header(65535, 2452, HEADER_SIZE, 1, FC_FORWARD_TO_DEVICE)
+            )
+            server._handle_forward_response(connection, unknown, b"unknown")
+        if end == "cancel_after_match":
+            server._handle_forward_response(connection, matching, b"completed")
+        timed_out = end in ("timeout", "after_grace", "timeout_during_drain")
+        if not timed_out:
+            task.cancel()
+        if end == "cancel_reader_first":
+            server._handle_forward_response(connection, matching, b"racing reply")
+        with pytest.raises(TimeoutError if timed_out else asyncio.CancelledError):
+            await task
+        assert not connection.pending
+        if end in ("cancel_reader_first", "cancel_after_match"):
+            assert connection.confirmed_late is (end == "cancel_reader_first")
+            assert not connection.abandoned
+            return
+        assert connection.abandoned == {tx: (2452, 1)}
+        mismatch = decode_header(
+            encode_header(tx, 2452, HEADER_SIZE, 2, FC_FORWARD_TO_DEVICE)
+        )
+        server._handle_forward_response(connection, mismatch, b"wrong address")
+        assert connection.answers_late and not connection.confirmed_late
+        assert tx in connection.abandoned
+        server._handle_forward_response(connection, matching, b"late")
+        server._handle_forward_response(connection, matching, b"duplicate")
+        assert connection.confirmed_late
+        assert not connection.abandoned
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_reused_heartbeat_id_and_close_discard_abandonment(monkeypatch):
+    server, peer = await _connected_server()
+    try:
+        connection = server._connection
+        assert connection is not None
+        connection.abandoned.update({1: (2452, 1), 2: (2452, 1)})
+        monkeypatch.setattr(server, "_transaction_id", 65535)
+        assert await server.async_probe_liveness()
+        assert connection.abandoned == {2: (2452, 1)}
+        await server.disconnect()
+        assert not connection.abandoned
+        assert not connection.pending
+    finally:
+        await peer.close()
+        await server.stop()
+
+
+async def test_cancellation_without_transport_write_cannot_leave_evidence(monkeypatch):
+    server, peer = await _connected_server()
+    try:
+        connection = server._connection
+        assert connection is not None
+        async with server._send_lock:
+            blocked = asyncio.create_task(
+                server.send_command(b"query", device_code=2452, device_address=1)
+            )
+            await asyncio.sleep(0)
+            blocked.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await blocked
+        assert not connection.pending and not connection.abandoned
+
+        def cancel_before_write(_frame):
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(connection.writer, "write", cancel_before_write)
+        with pytest.raises(asyncio.CancelledError):
+            await server.send_command(b"query", device_code=2452, device_address=1)
+        assert not connection.pending and not connection.abandoned
+    finally:
+        await peer.close()
+        await server.stop()
+
+
+async def test_abandoned_cleanup_cannot_change_replacement_connection(monkeypatch):
+    ready = asyncio.Queue()
+
+    async def on_ready(identity):
+        ready.put_nowait(identity)
+
+    server = CollectorServer(
+        "127.0.0.1", 0, "127.0.0.1", on_ready=on_ready, request_timeout=0.03
+    )
+    cleaning = asyncio.Event()
+    resume = asyncio.Event()
+    draining = server._await_abandoned_reply
+
+    async def paused_cleanup(connection, transaction):
+        cleaning.set()
+        await resume.wait()
+        await draining(connection, transaction)
+
+    monkeypatch.setattr(server, "_await_abandoned_reply", paused_cleanup)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    replacement_writer = None
+    task = None
+    try:
+        await _identify(reader, writer)
+        await ready.get()
+        old = server._connection
+        assert old is not None
+        task = asyncio.create_task(
+            server.send_command(b"query", device_code=2452, device_address=1)
+        )
+        request, _ = await _read_frame(reader)
+        await cleaning.wait()
+        assert request.transaction_id in old.abandoned
+        await server.disconnect()
+        reader, replacement_writer = await asyncio.open_connection(
+            "127.0.0.1", server.listening_port
+        )
+        await _identify(reader, replacement_writer)
+        await ready.get()
+        new = server._connection
+        assert new is not None and new is not old
+        resume.set()
+        with pytest.raises(TimeoutError):
+            await task
+        assert not old.abandoned and not old.pending
+        assert not new.abandoned and not new.pending
+        assert not new.confirmed_late
+    finally:
+        resume.set()
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+        writer.close()
+        await writer.wait_closed()
+        if replacement_writer is not None:
+            replacement_writer.close()
+            await replacement_writer.wait_closed()
         await server.stop()
 
 

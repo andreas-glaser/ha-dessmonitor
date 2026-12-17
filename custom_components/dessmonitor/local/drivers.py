@@ -14,13 +14,14 @@ been obtained; see ``modbus.py``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from time import monotonic
 from types import SimpleNamespace
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from . import felicity
 from .diagnostics import ProbeDiagnostics, failure_reason
@@ -145,6 +146,25 @@ class LocalDriver(Protocol):
         self, send: SendCommand, device: LocalDevice, *, cycle: int
     ) -> dict[str, Any]:
         """Return one validated telemetry update."""
+
+
+@runtime_checkable
+class OptionalReadingsDriver(LocalDriver, Protocol):
+    """A driver with separately polled, expiring measurements."""
+
+    optional_titles: tuple[str, ...]
+
+    async def poll_optional(
+        self, send: SendCommand, device: LocalDevice, *, now: float, poll_interval: int
+    ) -> bool: ...
+
+    def retained_readings(
+        self, device: LocalDevice
+    ) -> tuple[dict[str, Any], dict[str, str]]: ...
+
+    def next_optional_expiry(self, device: LocalDevice) -> float | None: ...
+
+    def restore_optional(self, device: LocalDevice, previous: LocalDevice) -> None: ...
 
 
 class P17Driver:
@@ -499,6 +519,7 @@ class FelicityDriver:
 
     key = felicity.DRIVER_KEY
     settings: SettingsBackend | None = None
+    optional_titles = ("BMS State of Charge", "Load Percent")
 
     # One read of the documented block is the whole sample, and the sample is
     # only true while the link is up: every figure is read live off the
@@ -551,12 +572,156 @@ class FelicityDriver:
         )
 
     async def poll(
-        self, send: SendCommand, device: LocalDevice, *, cycle: int
+        self,
+        send: SendCommand,
+        device: LocalDevice,
+        *,
+        cycle: int,
     ) -> dict[str, Any]:
-        values = await felicity.read_telemetry(send)
+        timestamps: dict[str, str] = {}
+
+        def discard_soc() -> None:
+            self._discard_optional(device, "BMS State of Charge")
+
+        try:
+            values = await felicity.read_telemetry(
+                send,
+                timestamps=timestamps,
+                on_battery_disconnected=discard_soc,
+            )
+        except (OSError, ProtocolError, asyncio.CancelledError):
+            # Withdraw core data even when the session ends mid-sample.
+            device.values, device.metadata["sample_timestamps"] = (
+                self.retained_readings(device)
+            )
+            raise
+        retained, retained_timestamps = self.retained_readings(device)
+        values.update(retained)
+        timestamps.update(retained_timestamps)
         if device.firmware:
             values["Software version"] = device.firmware
+            timestamps["Software version"] = device.metadata[
+                "firmware_sample_timestamp"
+            ]
+        device.metadata["sample_timestamps"] = timestamps
         return values
+
+    @staticmethod
+    def _discard_optional(device: LocalDevice, title: str) -> bool:
+        device.metadata.get("sample_timestamps", {}).pop(title, None)
+        device.metadata.get("optional_deadlines", {}).pop(title, None)
+        held = device.metadata.get("optional_history", {}).pop(title, None)
+        return device.values.pop(title, None) is not None or held is not None
+
+    def retained_readings(
+        self, device: LocalDevice
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """Project optional readings that are still within their receipt deadlines."""
+        values: dict[str, Any] = {}
+        timestamps: dict[str, str] = {}
+        measured = device.metadata.get("sample_timestamps", {})
+        deadlines = device.metadata.get("optional_deadlines", {})
+        now = monotonic()
+        for title in self.optional_titles:
+            if (
+                title in measured
+                and title in device.values
+                and deadlines.get(title, 0) > now
+            ):
+                values[title] = device.values[title]
+                timestamps[title] = measured[title]
+        return values, timestamps
+
+    def next_optional_expiry(self, device: LocalDevice) -> float | None:
+        _, timestamps = self.retained_readings(device)
+        if not timestamps:
+            return None
+        deadlines = device.metadata["optional_deadlines"]
+        return min(deadlines[title] for title in timestamps)
+
+    @staticmethod
+    def same_route(device: LocalDevice, previous: LocalDevice) -> bool:
+        """Match the verified Felicity route within the same identified collector."""
+
+        def route(value: LocalDevice) -> tuple[str, str, str, str, int, int, int, int]:
+            return (
+                value.serial,
+                value.driver_key,
+                value.model,
+                value.firmware,
+                value.transport_device_code,
+                value.entity_device_code,
+                value.collector_address,
+                value.device_address,
+            )
+
+        return (
+            device.address_verified
+            and previous.address_verified
+            and route(device) == route(previous)
+        )
+
+    def restore_optional(self, device: LocalDevice, previous: LocalDevice) -> None:
+        """Carry eligible timestamps and deadlines onto the same verified route."""
+        if not self.same_route(device, previous):
+            return
+        values, timestamps = self.retained_readings(previous)
+        device.metadata["optional_history"] = previous.metadata.get(
+            "optional_history", {}
+        ).copy()
+        if due := previous.metadata.get("optional_due"):
+            device.metadata["optional_due"] = due.copy()
+        device.values.update(values)
+        device.metadata["sample_timestamps"] = timestamps
+        device.metadata["optional_deadlines"] = {
+            title: previous.metadata["optional_deadlines"][title]
+            for title in timestamps
+        }
+
+    async def poll_optional(
+        self, send: SendCommand, device: LocalDevice, *, now: float, poll_interval: int
+    ) -> bool:
+        """Read each due register once on the existing serialized core loop."""
+        if device.firmware != "1.401":
+            return False
+        # Round to a reachable core opportunity. At slow intervals both reads
+        # fit the same opportunity, in series.
+        period = ((30 + poll_interval - 1) // poll_interval) * poll_interval
+        if not (due := device.metadata.get("optional_due")):
+            due = {
+                self.optional_titles[0]: now,
+                self.optional_titles[1]: now + (15 if poll_interval < 30 else 0),
+            }
+            device.metadata["optional_due"] = due
+        changed = False
+        for title, read in zip(
+            self.optional_titles, (felicity.read_bms_soc, felicity.read_load_percent)
+        ):
+            if now < due[title]:
+                continue
+            if (
+                title == "BMS State of Charge"
+                and device.values.get("Battery Status") != "Battery connected"
+            ):
+                continue
+            due[title] = now + period
+            try:
+                value = await read(send)
+            except (OSError, ProtocolError):
+                _LOGGER.debug("Felicity optional %s read failed", title)
+                continue
+            if value is None:
+                changed = self._discard_optional(device, title) or changed
+                continue
+            stamp = dt_util.utcnow().isoformat()
+            device.values[title] = value
+            device.metadata["sample_timestamps"][title] = stamp
+            device.metadata.setdefault("optional_deadlines", {})[title] = (
+                monotonic() + 4 * period
+            )
+            device.metadata.setdefault("optional_history", {})[title] = (value, stamp)
+            changed = True
+        return changed
 
 
 DRIVERS: tuple[LocalDriver, ...] = (
