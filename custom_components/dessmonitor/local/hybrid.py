@@ -7,7 +7,7 @@ import copy
 import logging
 from collections import Counter
 from collections.abc import Container, Iterator
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -27,13 +27,16 @@ from ..device_support import (
 )
 from ..device_support.device_registry import (
     apply_devcode_transformations,
+    get_devcode_config,
     map_control_field,
 )
 from ..sensor_titles import (
     cumulative_key_for,
     mapped_reading_title,
+    normalize_sensor_title,
     reading_float,
     sensor_display_name,
+    sensor_unit,
 )
 from .coordinator import DessMonitorLocalCoordinator
 from .drivers import ReadingPolicy, driver_for
@@ -187,6 +190,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Refresh cloud state, then overlay healthy local measurements."""
+        previous_cloud_data = self._cached_cloud_data
         try:
             if not self.api.token or not self.api.secret:
                 if not await self.api.load_saved_token():
@@ -200,30 +204,22 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             # the freshest local state instead of the pre-request snapshot.
             local_data = self._current_local_data()
             local_available = bool(local_data)
-            if local_available:
-                _LOGGER.warning(
-                    "DessMonitor cloud refresh failed; continuing with local telemetry: %s",
-                    err,
-                )
+            if local_available or self._cached_cloud_data:
+                if _has_live_local_data(local_data):
+                    _LOGGER.warning(
+                        "DessMonitor cloud refresh failed; continuing with local telemetry: %s",
+                        err,
+                    )
+                else:
+                    _LOGGER.warning(
+                        "Both live transports are unavailable; using retained readings"
+                    )
                 self._initial_refresh_completed = True
                 return self._merge(
                     self._cached_cloud_data,
                     local_data,
-                    local_available=True,
+                    local_available=local_available,
                     cloud_source="Cached Cloud",
-                )
-            if self._cached_cloud_data:
-                _LOGGER.warning(
-                    "Both live transports are unavailable; retaining the last cloud snapshot"
-                )
-                self._initial_refresh_completed = True
-                return self._hold_published_readings(
-                    self._merge(
-                        self._cached_cloud_data,
-                        local_data,
-                        local_available=False,
-                        cloud_source="Cached Cloud",
-                    )
                 )
             if not self._initial_refresh_completed:
                 _LOGGER.warning(
@@ -247,23 +243,63 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             local_data,
             local_available=bool(local_data),
             stale_serials=self.stale_cloud_serials,
+            previous_cloud_data=previous_cloud_data,
         )
 
     def _merge(
         self,
         cloud_data: dict[str, Any] | None,
         local_data: dict[str, Any],
+        *,
+        previous_cloud_data: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        """Overlay local telemetry and settings, then arbitrate the totals."""
+        """Overlay eligible telemetry and preserve the outage hold."""
         merged = merge_cloud_and_local(cloud_data, local_data, **kwargs)
+        for serial, payload in merged.items():
+            previous = (self.data or {}).get(serial, {})
+            route = _collector_route(payload)
+            if (
+                previous.get("clears_local_on_failure")
+                and route is not None
+                and _collector_route(previous) == route
+                and str(previous.get("device", {}).get("devcode"))
+                == str(payload.get("device", {}).get("devcode"))
+            ):
+                payload["clears_local_on_failure"] = True
+            if not payload.get("clears_local_on_failure"):
+                continue
+            source = next(
+                (
+                    point.get("val")
+                    for point in payload.get("data", [])
+                    if point.get("title") == "Data Source"
+                ),
+                None,
+            )
+            if source in ("Cloud", "Cached Cloud"):
+                points = payload["data"]
+                if source == "Cached Cloud" or (
+                    previous_cloud_data is not None
+                    and _snapshot_timestamp(points)
+                    == _snapshot_timestamp(
+                        previous_cloud_data.get(serial, {}).get("data", [])
+                    )
+                ):
+                    payload["skip_reading_freshness"] = True
+                payload["data"] = _with_cloud_provenance(points, source)
         self._prefer_qed(
             merged,
             cloud_data or {},
             stale_serials=kwargs.get("stale_serials", ()),
             cloud_cached=kwargs.get("cloud_source") == "Cached Cloud",
         )
-        return self._hold_cumulative_totals(self._overlay_local_settings(merged))
+        merged = self._hold_cumulative_totals(self._overlay_local_settings(merged))
+        if kwargs.get("cloud_source") == "Cached Cloud" and not _has_live_local_data(
+            local_data
+        ):
+            return self._hold_published_readings(merged)
+        return merged
 
     def _prefer_qed(
         self,
@@ -403,9 +439,15 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                             payload.get("device", {}).get("devcode"), title
                         )
                     )
+                    or point.get("sample_source") in ("Local", "Held Local")
+                    or point.get("optional_cloud_selected")
                 ):
                     continue
                 previous_point = held[title]
+                if previous.get("clears_local_on_failure") and previous_point.get(
+                    "sample_source"
+                ) in ("Local", "Held Local"):
+                    continue
                 point["val"] = previous_point.get("val")
                 for key in ("sample_timestamp", "sample_source"):
                     point.pop(key, None)
@@ -834,9 +876,8 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             local_available=bool(local_data),
             cloud_source="Cached Cloud" if self._cloud_stale else "Cloud",
             stale_serials=self.stale_cloud_serials,
+            previous_cloud_data=self._cached_cloud_data,
         )
-        if self._cloud_stale and not local_data:
-            merged = self._hold_published_readings(merged)
         if not merged:
             # A local failure also notifies this listener. With no cloud
             # snapshot to fall back on, publishing an empty one as a success
@@ -854,22 +895,25 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
 
     @property
     def local_overlay_active(self) -> bool:
-        """Whether a healthy local snapshot is being overlaid right now."""
-        return bool(self._current_local_data())
+        """Whether a live local snapshot is eligible for overlay."""
+        return _has_live_local_data(self._current_local_data())
 
     def _current_local_data(self) -> dict[str, Any]:
-        """Combine only healthy local snapshots without losing duplicate serials."""
+        """Combine eligible local readings without losing duplicate serials."""
         combined: dict[str, Any] = {}
         for local in self.locals:
-            if not local.last_update_success or not isinstance(local.data, dict):
-                continue
-            for serial, payload in local.data.items():
+            for serial, payload in local.hybrid_data().items():
                 key = serial
                 if key in combined:
                     collector_pn = str(payload.get("collector", {}).get("pn", "local"))
                     key = f"{serial}@{collector_pn}"
                 combined[key] = payload
         return combined
+
+
+def _has_live_local_data(local_data: dict[str, Any]) -> bool:
+    """Distinguish live readings from still-eligible retained measurements."""
+    return any(not payload.get("retained_only") for payload in local_data.values())
 
 
 def _controls_by_option_label(controls: dict[str, Any]) -> dict[str, str]:
@@ -1003,6 +1047,90 @@ def _is_daily_energy(raw_device_code: Any, title: Any) -> bool:
     ) == sensor_display_name(PV_ENERGY_TODAY, raw_device_code)
 
 
+def _snapshot_timestamp(points: list[dict[str, Any]]) -> Any:
+    """Return the aggregate measurement timestamp carried by a snapshot."""
+    return next(
+        (point.get("val") for point in points if point.get("title") == "Timestamp"),
+        None,
+    )
+
+
+def _with_cloud_provenance(
+    points: list[dict[str, Any]], source: str
+) -> list[dict[str, Any]]:
+    """Supply the cloud snapshot's metadata where it has no per-point metadata."""
+    timestamp = _snapshot_timestamp(points)
+    return [
+        {
+            **point,
+            "sample_source": point.get("sample_source", source),
+            "sample_timestamp": point.get("sample_timestamp", timestamp),
+        }
+        for point in points
+    ]
+
+
+def _original_cloud_sample_time(point: dict[str, Any]) -> datetime | None:
+    stamp = point.get("sample_timestamp")
+    if not isinstance(stamp, str):
+        return None
+    try:
+        measured = datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    return measured if measured.tzinfo is not None else None
+
+
+def _hold_optional_cloud_points(
+    points: list[dict[str, Any]], held: dict[str, Any], devcode: Any
+) -> list[dict[str, Any]]:
+    """Resolve each expired optional key against original cloud candidates."""
+    if not held:
+        return points
+    devcode = int(devcode)
+    profile = get_devcode_config(devcode) or {}
+    aliases = profile.get("sensor_source_aliases", {})
+    titles = {
+        normalize_sensor_title(alias): title
+        for title in held
+        for alias in (title, *aliases.get(title, ()))
+    }
+    now = dt_util.utcnow()
+    newest = {
+        title: datetime.fromisoformat(stamp) for title, (_, stamp) in held.items()
+    }
+    selected = {
+        title: {
+            "title": title,
+            "val": value,
+            "unit": sensor_unit(title),
+            "sample_timestamp": stamp,
+            "sample_source": "Held Local",
+        }
+        for title, (value, stamp) in held.items()
+    }
+    result = []
+    for point in points:
+        raw_title = point.get("title")
+        title = (
+            titles.get(normalize_sensor_title(raw_title))
+            if isinstance(raw_title, str)
+            else None
+        )
+        if title is None:
+            result.append(point)
+            continue
+        measured = _original_cloud_sample_time(point)
+        if measured is None or not newest[title] < measured <= now:
+            continue
+        normalized = apply_devcode_transformations(devcode, {**point, "title": title})
+        if reading_float(normalized.get("val")) is None:
+            continue
+        newest[title] = measured
+        selected[title] = {**point, "title": title, "optional_cloud_selected": True}
+    return result + list(selected.values())
+
+
 def merge_cloud_and_local(
     cloud_data: dict[str, Any] | None,
     local_data: dict[str, Any] | None,
@@ -1052,24 +1180,16 @@ def merge_cloud_and_local(
                 # The local side dates every point it returns, so the cloud's
                 # own points are dated too: a merge of dated and undated
                 # readings could not say which transport an entity is holding.
-                timestamp = next(
-                    (
-                        point.get("val")
-                        for point in cloud_points
-                        if point.get("title") == "Timestamp"
-                    ),
-                    None,
+                cloud_points = _hold_optional_cloud_points(
+                    cloud_points,
+                    local_payload.get("held_optional", {}),
+                    cloud_payload.get("device", {}).get("devcode"),
                 )
-                cloud_points = [
-                    {
-                        **point,
-                        "sample_source": point.get(
-                            "sample_source", source_for(cloud_serial)
-                        ),
-                        "sample_timestamp": point.get("sample_timestamp", timestamp),
-                    }
-                    for point in cloud_points
-                ]
+                cloud_points = _with_cloud_provenance(
+                    cloud_points, source_for(cloud_serial)
+                )
+            if policy.clears_on_failure and policy.sample_provenance:
+                cloud_payload["clears_local_on_failure"] = True
             if policy.omits_undetermined_readings:
                 # A register this driver could not determine is absent rather
                 # than empty, so the cloud's own figure shows through.
@@ -1078,11 +1198,20 @@ def merge_cloud_and_local(
                     for point in local_points
                     if point.get("val") not in (None, "", "Unknown")
                 ]
+            device_source = "Local"
+            if local_payload.get("retained_only"):
+                # Retained optional values keep their own source and timestamp.
+                # The device-level indicators describe the cloud snapshot.
+                local_points = [
+                    point for point in local_points if point.get("title") != "Timestamp"
+                ]
+                device_source = source_for(cloud_serial)
             matched_local.add(local_serial)
             cloud_payload["data"] = _merge_data_points(
                 cloud_points,
                 local_points,
                 cloud_payload.get("device", {}).get("devcode"),
+                device_source=device_source,
             )
 
         _report_unpaired_local(merged, local_devices, matched_local)
@@ -1306,6 +1435,8 @@ def _merge_data_points(
     cloud_points: list[dict[str, Any]],
     local_points: list[dict[str, Any]],
     raw_device_code: Any,
+    *,
+    device_source: str = "Local",
 ) -> list[dict[str, Any]]:
     """Prefer normalized local values while retaining cloud-only measurements."""
     try:
@@ -1354,4 +1485,4 @@ def _merge_data_points(
         for key, point in local_by_key.items()
         if key not in overlaid
     )
-    return result + [{"title": "Data Source", "val": "Local", "unit": ""}]
+    return result + [{"title": "Data Source", "val": device_source, "unit": ""}]

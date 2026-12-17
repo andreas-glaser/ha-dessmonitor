@@ -248,8 +248,38 @@ first.
   inverter address that matches uniquely on both sides. Valid local readings
   take precedence; missing readings fall back to cloud, including cached
   cloud when the vendor is unavailable. Cached measurements keep their
-  original timestamps and may be stale. BMS SOC and energy remain
-  cloud-sourced.
+  original timestamps and may be stale. Energy remains cloud-sourced. The existing
+  status word also supplies seven power-flow and connection fields. On firmware
+  1.401, BMS SOC and Load Percentage use monotonic scheduling in the same
+  serialized polling loop. Each is attempted about every 30 seconds at core
+  intervals from 2 to 30 seconds, and about every 60 seconds at the 60-second
+  core interval. Short intervals stagger the reads by roughly half a period.
+  At 30 and 60 seconds both due registers are read sequentially in the same
+  core interval. The two additional read-only requests per period are
+  independent of the number of core polls.
+
+  Successful optional samples remain locally eligible for four periods
+  (120 or 240 seconds), measured from receipt. This leaves room for two
+  missed opportunities plus time for recovery. Brief failures preserve
+  the original timestamp and deadline. Confirmed invalid readings clear
+  the affected measurement. A reconnect can carry measurements only across
+  the same verified route.
+
+  After local eligibility ends, hybrid mode can label the last valid optional
+  sample `Held Local` instead of substituting a cloud reading that is older
+  or cannot be shown to be newer. The held value keeps the original timestamp
+  and does not advance device freshness or report a healthy transport.
+  During a prolonged cloud outage, templates can use the entity's
+  `reading_source` attribute (`Held Local`) and its `last_updated` measurement
+  timestamp to apply an age limit appropriate for the automation.
+  A valid cloud reading can take over only when its own offset-aware
+  measurement timestamp is demonstrably newer. An aggregate snapshot time
+  does not establish that order. Missing, invalid or older aliases leave the
+  held value in place. If several aliases qualify, the newest reading supplies
+  both the value and its timestamp. At startup, before a local measurement
+  exists, ordinary cloud fallback applies. A fresh local reading replaces the
+  hold. Confirmed invalidation and a mismatched route prevent holding.
+
   Sustained polling and SmartESS coexistence were observed on a later
   production build that includes this driver. Natural grid restoration
   remains unverified. Only one local callback owner should use the
