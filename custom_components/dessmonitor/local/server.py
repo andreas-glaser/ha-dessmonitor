@@ -198,6 +198,8 @@ class PendingRequest:
     # waiter gave up: a request timeout cancels the future, so it cannot say
     # whether the collector eventually finished.
     answered: asyncio.Event = field(default_factory=asyncio.Event)
+    sent: bool = False
+    matched_response: bool = False
 
 
 @dataclass(slots=True)
@@ -215,9 +217,11 @@ class CollectorConnection:
     ready_notified: bool = False
     closed_locally: bool = False
     pending: dict[int, PendingRequest] = field(default_factory=dict)
-    # Set once this collector has answered a query we had already given up on,
-    # which proves its own reply budget outlasts our request timeout.
+    # Keep the upstream conservative drain for any unmatched traffic.
     answers_late: bool = False
+    # Optional reads require evidence of a late reply to this connection's work.
+    confirmed_late: bool = False
+    abandoned: dict[int, tuple[int, int]] = field(default_factory=dict)
     # Set once this collector has sent a header whose length field counts the
     # inverter payload alone. It names the firmware convention behind an empty
     # reply, which used to end the session (#98).
@@ -312,6 +316,7 @@ class CollectorServer:
                 "session_seconds": round(now - connection.started),
                 "seconds_since_heartbeat": round(now - connection.last_heartbeat),
                 "answers_late": connection.answers_late,
+                "confirmed_late": connection.confirmed_late,
                 "length_field_counts_payload_only": (
                     connection.length_field_counts_payload_only
                 ),
@@ -384,9 +389,8 @@ class CollectorServer:
             )
             loop = asyncio.get_running_loop()
             future: asyncio.Future[bytes] = loop.create_future()
-            connection.pending[transaction_id] = PendingRequest(
-                future, device_code, device_address
-            )
+            pending = PendingRequest(future, device_code, device_address)
+            connection.pending[transaction_id] = pending
 
             try:
                 async with asyncio.timeout(self.request_timeout):
@@ -408,9 +412,21 @@ class CollectorServer:
                             describe_payload(payload),
                         )
                     connection.writer.write(frame)
+                    pending.sent = True
                     await connection.writer.drain()
                     return await future
-            except TimeoutError:
+            except (TimeoutError, asyncio.CancelledError) as err:
+                # Record before the grace wait or pending cleanup. A reply can
+                # already have been handled while cancellation was being delivered.
+                if (
+                    pending.sent
+                    and not pending.matched_response
+                    and self._connection is connection
+                    and not connection.closed_locally
+                ):
+                    connection.abandoned[transaction_id] = (device_code, device_address)
+                if isinstance(err, asyncio.CancelledError):
+                    raise
                 _LOGGER.debug(
                     "Local request timed out (device code %d, address %d)",
                     device_code,
@@ -485,6 +501,8 @@ class CollectorServer:
     def _next_transaction_id(self) -> int:
         """Return a non-zero, wrapping 16-bit transaction identifier."""
         self._transaction_id = self._transaction_id % 0xFFFF + 1
+        if self._connection is not None:
+            self._connection.abandoned.pop(self._transaction_id, None)
         return self._transaction_id
 
     async def _handle_connection(
@@ -722,17 +740,26 @@ class CollectorServer:
         """Resolve only a response that matches the pending request metadata."""
         pending = connection.pending.get(header.transaction_id)
         active_transaction = next(iter(connection.pending), 0)
+        metadata = (header.device_code, header.device_address)
+        matches_pending = False
         if pending is not None:
             pending.answered.set()
+            matches_pending = metadata == (pending.device_code, pending.device_address)
+            if matches_pending and pending.sent:
+                # The reply can reach the reader before a cancelled waiter
+                # resumes and records the abandoned transaction.
+                if pending.future.cancelled() and not pending.matched_response:
+                    connection.confirmed_late = True
+                pending.matched_response = True
+        if connection.abandoned.get(header.transaction_id) == metadata:
+            del connection.abandoned[header.transaction_id]
+            connection.confirmed_late = True
+            connection.answers_late = True
+
         if pending is None or pending.future.done():
-            # The collector finished a query this side had already abandoned,
-            # which proves its reply budget outlasts our request timeout.
             connection.answers_late = True
             outcome = "unmatched_transaction"
-        elif (
-            header.device_code != pending.device_code
-            or header.device_address != pending.device_address
-        ):
+        elif not matches_pending:
             outcome = "metadata_mismatch"
         else:
             outcome = "matched"
@@ -827,6 +854,7 @@ class CollectorServer:
             if not pending.future.done():
                 pending.future.set_exception(ConnectionError("collector disconnected"))
         connection.pending.clear()
+        connection.abandoned.clear()
         for waiter in tuple(connection.heartbeat_waiters):
             if not waiter.done():
                 waiter.set_exception(ConnectionError("collector disconnected"))

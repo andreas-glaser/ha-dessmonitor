@@ -250,7 +250,9 @@ async def test_recorded_optional_samples_follow_slow_cadence(optional_device):
         for title in ("BMS State of Charge", "Load Percent"):
             if title in previous:
                 assert timestamps[title] == previous[title]
-        changed = await driver.poll_optional(send, device, cycle=cycle, allow_read=True)
+        changed = await driver.poll_optional(
+            send, device, now=(cycle - 1) * 5, poll_interval=5
+        )
         assert changed == (cycle in (1, 4, 7, 10))
         assert (
             device.values["BMS State of Charge"]
@@ -295,7 +297,9 @@ async def test_only_confirmed_disconnected_battery_withdraws_soc(
     optional_send = AsyncMock(
         return_value=build_read_holding_response(1, [65453, 1, 87])
     )
-    assert await driver.poll_optional(optional_send, device, cycle=1, allow_read=True)
+    assert await driver.poll_optional(
+        optional_send, device, now=(1 - 1) * 5, poll_interval=5
+    )
 
     async def send(request, *route):
         if request == build_read_holding_request(1, 0x1104, 1):
@@ -311,9 +315,12 @@ async def test_only_confirmed_disconnected_battery_withdraws_soc(
         device.values = await driver.poll(send, device, cycle=7)
     assert device.values.get("BMS State of Charge") == (87 if word == 0x8000 else None)
     assert not await driver.poll_optional(
-        optional_send, device, cycle=7, allow_read=True
+        optional_send, device, now=30, poll_interval=5
     )
-    optional_send.assert_awaited_once()
+    assert [call.args[0] for call in optional_send.await_args_list] == [
+        build_read_holding_request(1, 0x1130, 3),
+        build_read_holding_request(1, 0x1120, 1),
+    ]
 
 
 async def test_unverified_firmware_never_reads_optional_registers(optional_device):
@@ -322,7 +329,7 @@ async def test_unverified_firmware_never_reads_optional_registers(optional_devic
     send = AsyncMock()
     for cycle in (1, 4):
         assert not await driver.poll_optional(
-            send, device, cycle=cycle, allow_read=True
+            send, device, now=(cycle - 1) * 5, poll_interval=5
         )
     send.assert_not_awaited()
 
@@ -343,14 +350,17 @@ async def test_unverified_firmware_never_reads_optional_registers(optional_devic
 async def test_optional_failure_retains_fresh_reading(optional_device, response):
     driver, device, _ = optional_device
     send = AsyncMock(return_value=build_read_holding_response(1, [9]))
-    assert await driver.poll_optional(send, device, cycle=4, allow_read=True)
+    device.metadata["optional_due"] = {"BMS State of Charge": 60, "Load Percent": 15}
+    assert await driver.poll_optional(send, device, now=(4 - 1) * 5, poll_interval=5)
     old = device.values.copy()
     timestamps = device.metadata["sample_timestamps"].copy()
     if isinstance(response, Exception):
         send.side_effect = response
     else:
         send.return_value = response
-    assert not await driver.poll_optional(send, device, cycle=10, allow_read=True)
+    assert not await driver.poll_optional(
+        send, device, now=(10 - 1) * 5, poll_interval=5
+    )
     assert device.values == old
     assert device.metadata["sample_timestamps"] == timestamps
     assert send.await_count == 2
@@ -753,6 +763,7 @@ async def test_core_sample_is_published_before_optional_read(
             assert any(p["title"] == "PV Power" and p["val"] == 782 for p in points)
             core_points.update({p["title"]: p for p in points})
             coordinator._server.connected = False
+            coordinator._polled_serials.clear()
             if timeout:
                 raise TimeoutError
             return build_read_holding_response(1, [65453, 1, 87])
@@ -768,13 +779,90 @@ async def test_core_sample_is_published_before_optional_read(
     points = {p["title"]: p for p in coordinator.data[device.serial]["data"]}
     assert points["PV Power"] == core_points["PV Power"]
     assert points["Timestamp"] == core_points["Timestamp"]
-    if timeout:
-        assert "BMS State of Charge" not in points
-    else:
-        assert points["BMS State of Charge"]["val"] == 87
-        assert points["BMS State of Charge"]["sample_timestamp"] == (
-            device.metadata["sample_timestamps"]["BMS State of Charge"]
+    assert "BMS State of Charge" not in points
+    assert not device.metadata.get("optional_history")
+
+
+@pytest.mark.parametrize("empty_schedule", [False, True])
+async def test_reconnect_before_first_optional_poll(
+    hass, optional_device, monkeypatch, empty_schedule
+):
+    driver, device, core_send = optional_device
+    local = DessMonitorLocalCoordinator(
+        hass,
+        {
+            "local_listen_ip": "127.0.0.1",
+            "local_collector_ip": "127.0.0.1",
+            "local_poll_interval": 30,
+        },
+    )
+    identity = CollectorIdentity("TEST-PN", "127.0.0.1", 258)
+    local._identity = identity
+    local._announcer.start = AsyncMock()
+    local._announcer.stop = AsyncMock()
+    local._server = MagicMock(
+        connected=True, session_facts={"connected": True}, disconnect=AsyncMock()
+    )
+    tick = 0
+    epoch = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        "homeassistant.util.dt.utcnow", lambda: epoch + timedelta(seconds=tick)
+    )
+    for module in ("coordinator", "drivers"):
+        monkeypatch.setattr(
+            f"custom_components.dessmonitor.local.{module}.monotonic", lambda: tick
         )
+    soc = build_read_holding_request(1, 0x1130, 3)
+    load = build_read_holding_request(1, 0x1120, 1)
+    attempted = []
+
+    async def send(request, code, address):
+        if request in (soc, load):
+            points = local.data[device.serial]["data"]
+            assert any(point["title"] == "PV Power" for point in points)
+            attempted.append((tick, request))
+            return build_read_holding_response(
+                1, [65453, 1, 55] if request == soc else [9]
+            )
+        return await core_send(request, code, address)
+
+    async def sleep(delay):
+        nonlocal tick
+        assert delay == 30
+        tick += 30
+        if tick == 60:
+            local._server.connected = False
+
+    local._send_command = send
+    rediscovered = replace(
+        device, values={}, metadata={"firmware_sample_timestamp": epoch.isoformat()}
+    )
+    discover = AsyncMock(side_effect=[(driver, (device,)), (driver, (rediscovered,))])
+    with patch(
+        "custom_components.dessmonitor.local.coordinator.discover_supported_devices",
+        new=discover,
+    ):
+        try:
+            await local._discover(identity)
+            if empty_schedule:
+                device.metadata["optional_due"] = {}
+            await local._async_collector_disconnected()
+            with (
+                patch.object(asyncio.get_running_loop(), "time", new=lambda: tick),
+                patch.object(asyncio, "sleep", new=sleep),
+            ):
+                await local._async_collector_ready(identity)
+                await local._session_task
+        finally:
+            local._cancel_optional_expiry()
+
+    local._server.disconnect.assert_not_awaited()
+    assert local.last_update_success
+    assert attempted == [(t, request) for t in (0, 30) for request in (soc, load)]
+    values, stamps = driver.retained_readings(rediscovered)
+    assert values == {"BMS State of Charge": 55, "Load Percent": 9}
+    assert set(stamps.values()) == {(epoch + timedelta(seconds=30)).isoformat()}
+    assert set(rediscovered.metadata["optional_deadlines"].values()) == {150}
 
 
 @pytest.mark.parametrize("session_failure", [None, "silent_tunnel", "disconnect"])
@@ -844,7 +932,9 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
 
     async def optional(cycle, words):
         send = AsyncMock(return_value=build_read_holding_response(1, words))
-        assert await driver.poll_optional(send, device, cycle=cycle, allow_read=True)
+        assert await driver.poll_optional(
+            send, device, now=(cycle - 1) * 5, poll_interval=5
+        )
         await publish_local()
 
     entered, release = asyncio.Event(), asyncio.Event()
@@ -881,8 +971,8 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
                     assert not await driver.poll_optional(
                         AsyncMock(return_value=b""),
                         device,
-                        cycle=cycle,
-                        allow_read=True,
+                        now=(cycle - 1) * 5,
+                        poll_interval=5,
                     )
                 assert soc.native_value == initial_soc
                 assert soc.extra_state_attributes["last_updated"] == soc_stamp
@@ -946,22 +1036,27 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
             await local._async_collector_disconnected()
             flush_local_push()
             assert soc.native_value == 55
-            now += timedelta(seconds=60)
+            now += timedelta(seconds=120)
             deadline.cancel()
             local._expire_optional_readings()
             flush_local_push()
             assert not local.last_update_success
-            assert soc.native_value == 37
-            assert soc.extra_state_attributes["last_updated"] == stamp
-            assert load.native_value == 12
+            assert soc.native_value == 55
+            assert soc.extra_state_attributes["reading_source"] == "Held Local"
+            assert load.native_value == 9
+            assert load.extra_state_attributes["reading_source"] == "Held Local"
             assert freshness.native_value == last_received
             return
+        # Miss the two scheduled slots independently, as the real loop does.
+        assert not await driver.poll_optional(
+            AsyncMock(return_value=b""), device, now=45, poll_interval=5
+        )
         now += timedelta(seconds=25)
         assert await local._poll_once(cycle=13)
         await publish_local()
-        assert soc.native_value == 37
-        assert soc.extra_state_attributes["reading_source"] == "Cached Cloud"
-        assert soc.extra_state_attributes["last_updated"] == stamp
+        assert soc.native_value == initial_soc
+        assert soc.extra_state_attributes["reading_source"] == "Local"
+        assert soc.extra_state_attributes["last_updated"] == soc_stamp
         assert load.native_value == 9
         await optional(13, [65201, 1, 83])
         assert soc.native_value == 83
@@ -970,7 +1065,7 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
         now += timedelta(seconds=15)
         assert await local._poll_once(cycle=16)
         await publish_local()
-        assert load.native_value == 12
+        assert load.native_value == 9
         await optional(16, [0])
         assert load.native_value == 0
         await optional(19, [0, 0, 87])
@@ -1011,7 +1106,9 @@ async def test_rediscovery_only_retains_readings_on_same_verified_route(
     assert await local._poll_once(cycle=1)
     for cycle, words in ((1, [65201, 1, 55]), (4, [12])):
         send = AsyncMock(return_value=build_read_holding_response(1, words))
-        assert await driver.poll_optional(send, device, cycle=cycle, allow_read=True)
+        assert await driver.poll_optional(
+            send, device, now=(cycle - 1) * 5, poll_interval=5
+        )
     start = now
     original_timestamp = start.isoformat()
     local.async_set_updated_data(local._coordinator_data())
@@ -1060,8 +1157,11 @@ async def test_rediscovery_only_retains_readings_on_same_verified_route(
             assert local._optional_expiry_handle is expiry
             now += timedelta(seconds=5)
         await local._async_collector_disconnected()
-        now = start + timedelta(seconds=60)
-        assert local.hybrid_data() == {}
+        now = start + timedelta(seconds=120)
+        assert local.hybrid_data()[device.serial]["held_optional"] == {
+            "BMS State of Charge": (55, original_timestamp),
+            "Load Percent": (12, original_timestamp),
+        }
         expiry.cancel()
         local._expire_optional_readings()
         assert local._optional_expiry_handle is None
@@ -1070,7 +1170,9 @@ async def test_rediscovery_only_retains_readings_on_same_verified_route(
         # A new valid measurement establishes its own deadline.
         assert await local._poll_once(cycle=13)
         send = AsyncMock(return_value=build_read_holding_response(1, [65201, 1, 54]))
-        assert await driver.poll_optional(send, rediscovered, cycle=13, allow_read=True)
+        assert await driver.poll_optional(
+            send, rediscovered, now=(13 - 1) * 5, poll_interval=5
+        )
         assert (
             rediscovered.metadata["sample_timestamps"]["BMS State of Charge"]
             == now.isoformat()
@@ -1078,9 +1180,14 @@ async def test_rediscovery_only_retains_readings_on_same_verified_route(
 
         # A valid frame reporting no pack invalidates the retained SOC immediately.
         send.return_value = build_read_holding_response(1, [65201, 0, 54])
-        assert await driver.poll_optional(send, rediscovered, cycle=19, allow_read=True)
+        assert await driver.poll_optional(
+            send, rediscovered, now=(19 - 1) * 5, poll_interval=5
+        )
         await local._async_collector_disconnected()
-        assert local.hybrid_data() == {}
+        assert (
+            "BMS State of Charge"
+            not in local.hybrid_data()[device.serial]["held_optional"]
+        )
         assert "BMS State of Charge" not in rediscovered.metadata["sample_timestamps"]
         replacement = replace(
             rediscovered,
@@ -1105,7 +1212,7 @@ async def test_confirmed_disconnect_invalidates_soc_before_core_poll_ends(
 ):
     driver, device, core_send = optional_device
     send = AsyncMock(return_value=build_read_holding_response(1, [65201, 1, 0]))
-    assert await driver.poll_optional(send, device, cycle=1, allow_read=True)
+    assert await driver.poll_optional(send, device, now=(1 - 1) * 5, poll_interval=5)
 
     async def interrupted(request, *route):
         if request == build_read_holding_request(1, 0x1104, 1):
@@ -1142,21 +1249,25 @@ async def test_expiry_uses_receipt_clock_and_shutdown_cancels_timer(
     local._polled_serials = {device.serial}
     send = AsyncMock(return_value=build_read_holding_response(1, [65201, 1, 54]))
     try:
-        assert await driver.poll_optional(send, device, cycle=1, allow_read=True)
+        assert await driver.poll_optional(
+            send, device, now=(1 - 1) * 5, poll_interval=5
+        )
         local._schedule_optional_expiry()
         old_timer = local._optional_expiry_handle
         assert old_timer is not None
         ticks += 30
         now += timedelta(seconds=30)
         send.return_value = build_read_holding_response(1, [65201, 1, 0])
-        assert await driver.poll_optional(send, device, cycle=7, allow_read=True)
+        assert await driver.poll_optional(
+            send, device, now=(7 - 1) * 5, poll_interval=5
+        )
         local._schedule_optional_expiry()
         new_timer = local._optional_expiry_handle
         assert new_timer is not None
         assert old_timer.cancelled()
 
         # Evaluate an expiry wake-up at the old deadline with a backwards wall clock.
-        ticks = 160
+        ticks = 220
         now -= timedelta(hours=1)
         local._expire_optional_readings()
         assert new_timer.cancelled()
@@ -1166,7 +1277,7 @@ async def test_expiry_uses_receipt_clock_and_shutdown_cancels_timer(
         assert (
             next(p["val"] for p in points if p["title"] == "BMS State of Charge") == 0
         )
-        ticks = 190
+        ticks = 250
         # Publication filters at the deadline, even before the timer is serviced.
         monkeypatch.setattr(
             DessMonitorLocalCoordinator, "connected", property(lambda _: True)
@@ -1187,7 +1298,10 @@ async def test_expiry_uses_receipt_clock_and_shutdown_cancels_timer(
 @pytest.mark.parametrize(
     "ambiguous", ["address", "collector", "cloud", "local", "unverified"]
 )
-def test_retained_only_snapshot_requires_unique_verified_cloud_route(ambiguous):
+@pytest.mark.parametrize("expired", [False, True])
+def test_retained_only_snapshot_requires_unique_verified_cloud_route(
+    ambiguous, expired
+):
     cloud = {
         "CLOUD-SN": {
             "collector": {"pn": "TEST-PN"},
@@ -1208,6 +1322,11 @@ def test_retained_only_snapshot_requires_unique_verified_cloud_route(ambiguous):
             "retained_only": True,
         }
     }
+    if expired:
+        local["TEST-PN-1"]["data"] = []
+        local["TEST-PN-1"]["held_optional"] = {
+            "BMS State of Charge": (55, "2026-01-01T00:00:00+00:00")
+        }
     if ambiguous == "cloud":
         cloud["OTHER-SN"] = cloud["CLOUD-SN"].copy()
     if ambiguous == "local":
@@ -1311,36 +1430,378 @@ def test_expanded_telemetry_aliases_follow_both_sources(
             assert entity.extra_state_attributes["last_updated"] == stamp
 
 
-@pytest.mark.parametrize(
-    "interval,gap", [(2, 0), (5, 0), (10, 0), (30, 120), (60, 300)]
-)
-async def test_optional_cadence_has_a_fixed_retention_ceiling(
-    optional_device, monkeypatch, interval, gap
+@pytest.mark.parametrize("interval", [2, 5, 10, 30, 60])
+async def test_optional_cadence_tolerates_two_missed_reads(
+    optional_device, monkeypatch, interval
 ):
     driver, device, _ = optional_device
-    instant = 0.0
+    ticks = 0
+    failed = False
+    calls = []
     monkeypatch.setattr(
-        "custom_components.dessmonitor.local.drivers.monotonic", lambda: instant
+        "custom_components.dessmonitor.local.drivers.monotonic", lambda: ticks
     )
-    title = "BMS State of Charge"
-    send = AsyncMock(return_value=build_read_holding_response(1, [0, 1, 0]))
-    for cycle in range(1, 8):
-        instant = float((cycle - 1) * interval)
-        if cycle == 4:
-            send.return_value = build_read_holding_response(1, [9])
-        if cycle == 7:
-            send.return_value = build_read_holding_response(1, [0, 1, 0])
-            assert (title in driver.retained_readings(device)[0]) == (instant < 60)
-            assert max(0, instant - 60) == gap
-        assert await driver.poll_optional(
-            send, device, cycle=cycle, allow_read=True
-        ) == (cycle in {1, 4, 7})
 
-    assert send.await_count == 3
-    refresh = instant
-    instant = refresh + 60 - 0.001
-    assert driver.retained_readings(device)[0][title] == 0
-    instant = refresh + 60
-    assert title not in driver.retained_readings(device)[0]
-    instant = refresh + 60 + 0.001
-    assert title not in driver.retained_readings(device)[0]
+    async def send(request, *_):
+        calls.append((ticks, request[2:4]))
+        if failed:
+            raise TimeoutError
+        return build_read_holding_response(
+            1, [0, 1, 0] if request[2:4] == b"\x11\x30" else [0]
+        )
+
+    period = max(30, interval)
+    for ticks in range(0, 4 * period + 1, interval):
+        failed = 2 * period <= ticks < 4 * period
+        if ticks:
+            assert driver.retained_readings(device)[0]["BMS State of Charge"] == 0
+        await driver.poll_optional(send, device, now=ticks, poll_interval=interval)
+    for register in (b"\x11\x30", b"\x11\x20"):
+        times = [tick for tick, address in calls if address == register]
+        assert len(times) >= 4
+        assert set(b - a for a, b in zip(times, times[1:])) == {period}
+    ticks += 4 * period - 0.001
+    assert driver.retained_readings(device)[0]["BMS State of Charge"] == 0
+    ticks += 0.001
+    assert "BMS State of Charge" not in driver.retained_readings(device)[0]
+
+
+@pytest.mark.parametrize("interval", [30, 60])
+async def test_slow_core_cloud_outage_preserves_optional_history(
+    hass, optional_device, monkeypatch, interval
+):
+    driver, device, _ = optional_device
+    epoch = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    tick = 0
+    monkeypatch.setattr(
+        "custom_components.dessmonitor.local.drivers.monotonic", lambda: tick
+    )
+    monkeypatch.setattr(
+        "homeassistant.util.dt.utcnow", lambda: epoch + timedelta(seconds=tick)
+    )
+    hybrid = DessMonitorHybridCoordinator(
+        hass,
+        MagicMock(close=AsyncMock()),
+        300,
+        {"local_listen_ip": "127.0.0.1", "local_collector_ip": "127.0.0.1"},
+        "slow-core-test",
+    )
+    local = hybrid.local
+    local._driver = driver
+    local._identity = CollectorIdentity("TEST-PN", "127.0.0.1", 258)
+    local._device_code = 258
+    local._devices = {device.serial: device}
+    local._polled_serials = {device.serial}
+    hybrid._cloud_stale = True
+    cloud_stamp = "2026-01-01 01:00:00"
+    cloud = {
+        "CLOUD-SN": {
+            "collector": {"pn": "TEST-PN"},
+            "device": {"devcode": 2490, "devaddr": 1},
+            "data": [
+                {"title": "Timestamp", "val": cloud_stamp},
+                {"title": "BMSSoc", "val": 37},
+                {"title": "Load percentage", "val": 12},
+            ],
+        },
+    }
+    hybrid._cached_cloud_data = cloud
+    hybrid.data = cloud
+    entities = {e.unique_id: e for e in _build_sensor_entities(hybrid, set())}
+    soc = entities["CLOUD-SN_bms_state_of_charge"]
+    load = entities["CLOUD-SN_load_percent"]
+    freshness = entities["CLOUD-SN_last_reading_received"]
+    failures = False
+    invalidate = False
+
+    async def send(request, *_):
+        assert request[1] == 3
+        if failures:
+            raise TimeoutError
+        words = [0, 0 if invalidate else 1, 0] if request[2:4] == b"\x11\x30" else [0]
+        return build_read_holding_response(1, words)
+
+    def publish():
+        hybrid._publish_local_update()
+        freshness._note_reported_stamp()
+
+    try:
+        publish()
+        assert (soc.native_value, load.native_value) == (37, 12)
+        for tick in (0, interval, 2 * interval):
+            assert await driver.poll_optional(
+                send, device, now=tick, poll_interval=interval
+            )
+            local.async_set_updated_data(local._coordinator_data())
+            publish()
+            assert (soc.native_value, load.native_value) == (0, 0)
+            assert soc.extra_state_attributes["reading_source"] == "Local"
+        original = (epoch + timedelta(seconds=tick)).isoformat()
+        failures = True
+        for tick in (3 * interval, 4 * interval, 5 * interval):
+            assert not await driver.poll_optional(
+                send, device, now=tick, poll_interval=interval
+            )
+            publish()
+            for entity in (soc, load):
+                assert entity.native_value == 0
+                assert entity.extra_state_attributes["reading_source"] == "Local"
+                assert entity.extra_state_attributes["last_updated"] == original
+
+        tick = 6 * interval
+        publish()
+        assert hybrid.local_overlay_active
+        assert any(p["title"] == "PV Power" for p in hybrid.data["CLOUD-SN"]["data"])
+        for entity in (soc, load):
+            assert entity.native_value == 0
+            assert entity.extra_state_attributes["reading_source"] == "Held Local"
+            assert entity.extra_state_attributes["last_updated"] == original
+        before_disconnect = freshness.native_value
+        local._polled_serials.clear()
+        local.async_set_update_error(UpdateFailed("disconnected"))
+        publish()
+        assert not hybrid.local_overlay_active
+        assert freshness.native_value == before_disconnect
+        assert (soc.native_value, load.native_value) == (0, 0)
+
+        # Compare only explicit UTC time. Unknown or older data stays held.
+        cloud["CLOUD-SN"]["data"][1]["sample_timestamp"] = epoch.isoformat()
+        publish()
+        assert soc.native_value == 0
+        cloud["CLOUD-SN"]["data"][1]["sample_timestamp"] = (
+            epoch + timedelta(seconds=3 * interval)
+        ).isoformat()
+        publish()
+        assert soc.native_value == 37
+        assert soc.extra_state_attributes["reading_source"] == "Cached Cloud"
+        assert load.extra_state_attributes["reading_source"] == "Held Local"
+
+        tick = 7 * interval
+        failures = False
+        invalidate = True
+        assert await driver.poll_optional(
+            send, device, now=tick, poll_interval=interval
+        )
+        local._polled_serials.add(device.serial)
+        local.async_set_updated_data(local._coordinator_data())
+        publish()
+        assert "BMS State of Charge" not in device.metadata["optional_history"]
+        assert load.extra_state_attributes["reading_source"] == "Local"
+        assert load.extra_state_attributes["last_updated"] != original
+        tick = 8 * interval
+        invalidate = False
+        assert await driver.poll_optional(
+            send, device, now=tick, poll_interval=interval
+        )
+        publish()
+        assert soc.native_value == 0
+        assert soc.extra_state_attributes["reading_source"] == "Local"
+    finally:
+        await hybrid.async_shutdown()
+
+
+@pytest.mark.usefixtures("socket_enabled")
+@pytest.mark.parametrize("interval", [2, 5, 10, 30, 60])
+@pytest.mark.parametrize("carry_old_reply", [False, True])
+async def test_cross_socket_delayed_reply(hass, monkeypatch, interval, carry_old_reply):
+    from types import SimpleNamespace
+
+    from custom_components.dessmonitor.local import coordinator
+    from custom_components.dessmonitor.local.protocol import (
+        FC_FORWARD_TO_DEVICE,
+        FC_HEARTBEAT,
+        HEADER_SIZE,
+        decode_header,
+        encode_header,
+    )
+    from custom_components.dessmonitor.local.server import CollectorServer
+
+    def frame(transaction, payload, function=FC_FORWARD_TO_DEVICE):
+        return (
+            encode_header(transaction, 258, HEADER_SIZE + len(payload), 1, function)
+            + payload
+        )
+
+    async def read_frame(reader):
+        header = decode_header(await reader.readexactly(HEADER_SIZE))
+        return header, await reader.readexactly(header.payload_length)
+
+    async def connect(server):
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1", server.listening_port
+        )
+        header, _ = await read_frame(reader)
+        assert header.function_code == FC_HEARTBEAT
+        writer.write(frame(header.transaction_id, b"PN123456789012", FC_HEARTBEAT))
+        await writer.drain()
+        return reader, writer
+
+    ready = asyncio.Queue()
+
+    async def on_ready(identity):
+        ready.put_nowait(identity)
+
+    # An integration reload constructs a new CollectorServer, resetting allocation.
+    old = CollectorServer(
+        "127.0.0.1", 0, "127.0.0.1", heartbeat_interval=3600, on_ready=on_ready
+    )
+    await old.start()
+    old_reader, old_writer = await connect(old)
+    await ready.get()
+    old._transaction_id = 4910  # Skip the long pre-reload run.
+    outstanding = asyncio.create_task(
+        old.send_command(b"old request", device_code=258, device_address=1)
+    )
+    old_header, _ = await read_frame(old_reader)
+    assert old_header.transaction_id == 4911
+    await old.stop()
+    with pytest.raises(ConnectionError):
+        await outstanding
+    old_writer.close()
+    await old_writer.wait_closed()
+
+    local = DessMonitorLocalCoordinator(
+        hass,
+        {
+            "local_listen_ip": "127.0.0.1",
+            "local_collector_ip": "127.0.0.1",
+            "local_poll_interval": interval,
+            "local_device_address": 1,
+        },
+    )
+    server = CollectorServer(
+        "127.0.0.1", 0, "127.0.0.1", heartbeat_interval=3600, on_ready=on_ready
+    )
+    local._server = server
+    local._driver = FelicityDriver()  # Limit discovery to the relevant protocol.
+    await server.start()
+    reader, writer = await connect(server)
+    local._identity = identity = await ready.get()
+    assert not server.session_facts["answers_late"]
+    tick = 0
+    epoch = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        "homeassistant.util.dt.utcnow", lambda: epoch + timedelta(seconds=tick)
+    )
+    attempts = []
+    core_cycles = []
+    optional = {
+        build_read_holding_request(1, 0x1130, 3): [65453, 1, 55],
+        build_read_holding_request(1, 0x1120, 1): [9],
+    }
+
+    async def answer_frames():
+        first = True
+        while True:
+            header, request = await read_frame(reader)
+            assert header.function_code == FC_FORWARD_TO_DEVICE
+            if first:
+                assert header.transaction_id == 2
+                if carry_old_reply:
+                    writer.write(frame(old_header.transaction_id, b"STALE"))
+                    writer.write(frame(65535, b"UNKNOWN"))
+                first = False
+            if request in optional:
+                attempts.append((tick, request))
+                payload = build_read_holding_response(1, optional[request])
+            else:
+                payload = FRAMES[request.hex(" ")]
+            writer.write(frame(header.transaction_id, payload))
+            await writer.drain()
+
+    class EndObservation(Exception):
+        pass
+
+    async def advance(delay):
+        nonlocal tick
+        assert delay == interval
+        assert local.last_update_success
+        assert server.session_facts["requests_in_flight"] == 0
+        assert server.session_facts["answers_late"] is carry_old_reply
+        core_cycles.append(tick)
+        tick += interval
+        if tick > 4 * max(30, interval):
+            raise EndObservation
+
+    peer = asyncio.create_task(answer_frames())
+    peer.add_done_callback(lambda _: writer.close())
+    try:
+        await local._discover(identity)
+        assert next(iter(local._devices.values())).firmware == "1.401"
+        # Freeze only coordinator scheduling. Real socket timeouts and heartbeat
+        # timers still use the real loop clock.
+        loop = asyncio.get_running_loop()
+        monkeypatch.setattr(
+            coordinator,
+            "asyncio",
+            SimpleNamespace(
+                get_running_loop=lambda: SimpleNamespace(
+                    time=lambda: tick, call_later=loop.call_later
+                ),
+                sleep=advance,
+            ),
+        )
+        monkeypatch.setattr(coordinator, "monotonic", lambda: tick)
+        monkeypatch.setattr(
+            "custom_components.dessmonitor.local.drivers.monotonic", lambda: tick
+        )
+        with pytest.raises(EndObservation):
+            await local._poll_loop()
+        assert len(core_cycles) >= 5
+        device = next(iter(local._devices.values()))
+        period = ((30 + interval - 1) // interval) * interval
+        expected = sorted(
+            (tick, request)
+            for index, request in enumerate(optional)
+            for tick in range(
+                (
+                    ((15 * index + interval - 1) // interval) * interval
+                    if interval < 30
+                    else 0
+                ),
+                4 * max(30, interval) + 1,
+                period,
+            )
+        )
+        assert sorted(attempts) == expected
+        assert not server.session_facts["confirmed_late"]
+        assert device.values["BMS State of Charge"] == 55
+        assert device.values["Load Percent"] == 9
+        for title, request in zip(("BMS State of Charge", "Load Percent"), optional):
+            last = max(tick for tick, sent in expected if sent == request)
+            assert (
+                device.metadata["sample_timestamps"][title]
+                == (epoch + timedelta(seconds=last)).isoformat()
+            )
+        print(
+            f"interval={interval} crossed_reply={carry_old_reply} core_cycles={len(core_cycles)} optional_attempts={len(attempts)}"
+        )
+    finally:
+        local._cancel_optional_expiry()
+        peer.cancel()
+        result = (await asyncio.gather(peer, return_exceptions=True))[0]
+        if isinstance(result, Exception):
+            raise result
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+@pytest.mark.parametrize("facts", [{"confirmed_late": True}, {"requests_in_flight": 1}])
+async def test_optional_poll_waits_for_transport_protection(
+    hass, optional_device, facts
+):
+    driver, device, _ = optional_device
+    local = DessMonitorLocalCoordinator(
+        hass, {"local_listen_ip": "127.0.0.1", "local_collector_ip": "127.0.0.1"}
+    )
+    local._driver = driver
+    local._devices = {device.serial: device}
+    local._polled_serials = {device.serial}
+    local._server = MagicMock(
+        connected=True, session_facts={"connected": True, **facts}
+    )
+    local._send_command = AsyncMock()
+    await local._poll_optional(now=0)
+    local._send_command.assert_not_awaited()
+    assert "optional_due" not in device.metadata

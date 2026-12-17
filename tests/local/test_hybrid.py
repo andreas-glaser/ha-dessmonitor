@@ -1124,6 +1124,8 @@ async def test_a_local_push_during_a_cloud_outage_holds_readings_too(
         }
         assert points["Grid voltage"] == 999
         assert points["Data Source"] == "Cached Cloud"
+    finally:
+        await coordinator.async_shutdown()
 
 
 async def test_outage_hold_cannot_restore_withdrawn_readings(
@@ -1313,3 +1315,117 @@ async def test_cloud_snapshot_advances_freshness_only_when_new_after_local_loss(
                 assert freshness.native_value == local_received
     finally:
         await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize(
+    "cloud_stamp,cloud_value,expected",
+    [
+        (None, 37, 55),
+        ("2026-01-01T11:59:00+00:00", 37, 55),
+        ("2026-01-01T12:00:00+00:00", 37, 55),
+        ("2026-01-01T12:10:00+00:00", 0, 0),
+        ("2026-01-01T12:10:00", 37, 55),
+        ("invalid", 37, 55),
+        ("2026-01-01T13:00:00+00:00", 37, 55),
+        ("2026-01-01T12:10:00+00:00", None, 55),
+        ("2026-01-01T12:10:00+00:00", "", 55),
+        ("2026-01-01T12:10:00+00:00", 101, 55),
+        ("2026-01-01T12:10:00+00:00", float("nan"), 55),
+    ],
+)
+def test_optional_cloud_candidate_requires_original_time_and_valid_value(
+    monkeypatch, cloud_stamp, cloud_value, expected
+):
+    monkeypatch.setattr(
+        hybrid.dt_util,
+        "utcnow",
+        lambda: datetime.fromisoformat("2026-01-01T12:40:00+00:00"),
+    )
+    cloud, local = _felicity_pair()
+    local["FELICITY-LOCAL"].update(
+        retained_only=True,
+        data=[],
+        held_optional={
+            "BMS State of Charge": (55, "2026-01-01T12:00:00+00:00"),
+            "Load Percent": (14, "2026-01-01T12:00:00+00:00"),
+        },
+    )
+    candidate = {"title": "BMSSoc", "val": cloud_value}
+    if cloud_stamp is not None:
+        candidate["sample_timestamp"] = cloud_stamp
+    cloud["FELICITY-CLOUD"]["data"] = [
+        {"title": "Timestamp", "val": "2026-01-01T12:30:00+00:00"},
+        candidate,
+    ]
+    result = merge_cloud_and_local(cloud, local, local_available=True)
+    points = result["FELICITY-CLOUD"]["data"]
+    soc = next(p for p in points if p["title"] in ("BMSSoc", "BMS State of Charge"))
+    assert soc["val"] == expected
+    assert soc["sample_source"] == ("Cloud" if expected == 0 else "Held Local")
+    assert soc["sample_timestamp"] == (
+        cloud_stamp if expected == 0 else "2026-01-01T12:00:00+00:00"
+    )
+    assert _reading(result, "FELICITY-CLOUD", "Load Percent")["val"] == 14
+
+
+async def test_duplicate_optional_aliases_and_cached_republication(hass, monkeypatch):
+    monkeypatch.setattr(
+        hybrid.dt_util,
+        "utcnow",
+        lambda: datetime.fromisoformat("2026-01-01T12:40:00+00:00"),
+    )
+    coordinator = _hybrid_coordinator(hass)
+    cloud, local = _felicity_pair()
+    serial = "FELICITY-CLOUD"
+    old = "2026-01-01T12:00:00+00:00"
+    newer = "2026-01-01T12:10:00+00:00"
+    local["FELICITY-LOCAL"].update(
+        retained_only=True,
+        data=[],
+        held_optional={"BMS State of Charge": (55, old), "Load Percent": (14, old)},
+    )
+    cloud[serial]["data"] = [
+        {"title": "Timestamp", "val": "2026-01-01T12:30:00+00:00"},
+        {"title": "BMSSoc", "val": 37},
+        {"title": "Load percentage", "val": ""},
+    ]
+    coordinator._cached_cloud_data = cloud
+    with patch.object(coordinator.local, "hybrid_data", return_value=local):
+        try:
+            coordinator._publish_local_update()
+            entities = {
+                e.unique_id: e for e in _build_sensor_entities(coordinator, set())
+            }
+            soc = entities[f"{serial}_bms_state_of_charge"]
+            load = entities[f"{serial}_load_percent"]
+            freshness = entities[f"{serial}_last_reading_received"]
+            assert soc.native_value == 55
+            assert load.native_value == 14
+            cloud[serial]["data"].extend(
+                [
+                    {
+                        "title": "BMS State of Charge",
+                        "val": 0,
+                        "sample_timestamp": newer,
+                    },
+                    {
+                        "title": "BMSSoc",
+                        "val": 12,
+                        "sample_timestamp": "2026-01-01T12:05:00+00:00",
+                    },
+                    {"title": "Load Percent", "val": 135, "sample_timestamp": newer},
+                ]
+            )
+            for source in ("Cloud", "Cached Cloud"):
+                coordinator._cloud_stale = source == "Cached Cloud"
+                before = freshness.native_value
+                coordinator._publish_local_update()
+                freshness._note_reported_stamp()
+                assert freshness.native_value == before
+                assert not coordinator.local_overlay_active
+                for entity, value in ((soc, 0), (load, 135)):
+                    assert entity.native_value == value
+                    assert entity.extra_state_attributes["reading_source"] == source
+                    assert entity.extra_state_attributes["last_updated"] == newer
+        finally:
+            await coordinator.async_shutdown()

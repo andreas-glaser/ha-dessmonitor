@@ -155,7 +155,7 @@ class OptionalReadingsDriver(LocalDriver, Protocol):
     optional_titles: tuple[str, ...]
 
     async def poll_optional(
-        self, send: SendCommand, device: LocalDevice, *, cycle: int, allow_read: bool
+        self, send: SendCommand, device: LocalDevice, *, now: float, poll_interval: int
     ) -> bool: ...
 
     def retained_readings(
@@ -519,8 +519,6 @@ class FelicityDriver:
 
     key = felicity.DRIVER_KEY
     settings: SettingsBackend | None = None
-    _slow_poll_cycles = 6
-    _optional_retention_seconds = 60
     optional_titles = ("BMS State of Charge", "Load Percent")
 
     # One read of the documented block is the whole sample, and the sample is
@@ -612,7 +610,8 @@ class FelicityDriver:
     def _discard_optional(device: LocalDevice, title: str) -> bool:
         device.metadata.get("sample_timestamps", {}).pop(title, None)
         device.metadata.get("optional_deadlines", {}).pop(title, None)
-        return device.values.pop(title, None) is not None
+        held = device.metadata.get("optional_history", {}).pop(title, None)
+        return device.values.pop(title, None) is not None or held is not None
 
     def retained_readings(
         self, device: LocalDevice
@@ -667,6 +666,11 @@ class FelicityDriver:
         if not self.same_route(device, previous):
             return
         values, timestamps = self.retained_readings(previous)
+        device.metadata["optional_history"] = previous.metadata.get(
+            "optional_history", {}
+        ).copy()
+        if due := previous.metadata.get("optional_due"):
+            device.metadata["optional_due"] = due.copy()
         device.values.update(values)
         device.metadata["sample_timestamps"] = timestamps
         device.metadata["optional_deadlines"] = {
@@ -675,40 +679,49 @@ class FelicityDriver:
         }
 
     async def poll_optional(
-        self, send: SendCommand, device: LocalDevice, *, cycle: int, allow_read: bool
+        self, send: SendCommand, device: LocalDevice, *, now: float, poll_interval: int
     ) -> bool:
-        """Refresh one slower reading after publishing the ordinary sample."""
+        """Read each due register once on the existing serialized core loop."""
         if device.firmware != "1.401":
             return False
-        phase = (cycle - 1) % self._slow_poll_cycles
-        if phase == 0:
-            title = "BMS State of Charge"
-            read = felicity.read_bms_soc
-            allow_read = (
-                allow_read
-                and device.values.get("Battery Status") == "Battery connected"
+        # Round to a reachable core opportunity. At slow intervals both reads
+        # fit the same opportunity, in series.
+        period = ((30 + poll_interval - 1) // poll_interval) * poll_interval
+        if not (due := device.metadata.get("optional_due")):
+            due = {
+                self.optional_titles[0]: now,
+                self.optional_titles[1]: now + (15 if poll_interval < 30 else 0),
+            }
+            device.metadata["optional_due"] = due
+        changed = False
+        for title, read in zip(
+            self.optional_titles, (felicity.read_bms_soc, felicity.read_load_percent)
+        ):
+            if now < due[title]:
+                continue
+            if (
+                title == "BMS State of Charge"
+                and device.values.get("Battery Status") != "Battery connected"
+            ):
+                continue
+            due[title] = now + period
+            try:
+                value = await read(send)
+            except (OSError, ProtocolError):
+                _LOGGER.debug("Felicity optional %s read failed", title)
+                continue
+            if value is None:
+                changed = self._discard_optional(device, title) or changed
+                continue
+            stamp = dt_util.utcnow().isoformat()
+            device.values[title] = value
+            device.metadata["sample_timestamps"][title] = stamp
+            device.metadata.setdefault("optional_deadlines", {})[title] = (
+                monotonic() + 4 * period
             )
-        elif phase == self._slow_poll_cycles // 2:
-            title = "Load Percent"
-            read = felicity.read_load_percent
-        else:
-            return False
-
-        if not allow_read:
-            return False
-        try:
-            value = await read(send)
-        except (OSError, ProtocolError):
-            _LOGGER.debug("Felicity optional %s read failed", title)
-            return False
-        if value is None:
-            return self._discard_optional(device, title)
-        device.values[title] = value
-        device.metadata["sample_timestamps"][title] = dt_util.utcnow().isoformat()
-        device.metadata.setdefault("optional_deadlines", {})[title] = (
-            monotonic() + self._optional_retention_seconds
-        )
-        return True
+            device.metadata.setdefault("optional_history", {})[title] = (value, stamp)
+            changed = True
+        return changed
 
 
 DRIVERS: tuple[LocalDriver, ...] = (

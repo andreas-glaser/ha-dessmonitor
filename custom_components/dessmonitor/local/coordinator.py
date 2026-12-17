@@ -682,7 +682,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 self._note_inverter_answered()
                 await self._refresh_settings(cycle=cycle)
                 self.async_set_updated_data(self._coordinator_data())
-                await self._poll_optional(cycle=cycle)
+                await self._poll_optional(now=started)
             else:
                 failures += 1
                 if isinstance(self._driver, OptionalReadingsDriver):
@@ -706,23 +706,50 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
             elapsed = asyncio.get_running_loop().time() - started
             await asyncio.sleep(max(0.1, self._poll_interval - elapsed))
 
-    async def _poll_optional(self, *, cycle: int) -> None:
+    async def _poll_optional(self, *, now: float) -> None:
         """Poll slower readings after publishing the core sample."""
         driver = self._driver
         if not isinstance(driver, OptionalReadingsDriver):
             return
-        session = self._server.session_facts
-        for serial in self._polled_serials:
-            if await driver.poll_optional(
-                self._send_command,
-                self._devices[serial],
-                cycle=cycle,
-                allow_read=(
-                    session["connected"]
-                    and not session.get("answers_late")
-                    and not session.get("requests_in_flight")
-                ),
+        task = self._session_task
+        for serial in tuple(self._polled_serials):
+            device = self._devices.get(serial)
+            if device is None:
+                continue
+            session = self._server.session_facts
+            if (
+                not session["connected"]
+                or session.get("confirmed_late")
+                or session.get("requests_in_flight")
             ):
+                break
+
+            def current() -> bool:
+                return all(
+                    (
+                        self.connected,
+                        not self._shutdown_requested,
+                        self._session_task is task,
+                        self._driver is driver,
+                        self._devices.get(serial) is device,
+                        serial in self._polled_serials,
+                    )
+                )
+
+            async def send(request: bytes, code: int, address: int) -> bytes:
+                if not current():
+                    raise ConnectionError("Optional poll session ended")
+                response = await self._send_command(request, code, address)
+                if not current():
+                    raise ConnectionError("Optional poll session ended")
+                return response
+
+            changed = await driver.poll_optional(
+                send, device, now=now, poll_interval=self._poll_interval
+            )
+            if not current():
+                break
+            if changed:
                 self.async_set_updated_data(self._coordinator_data())
                 self._schedule_optional_expiry()
 
@@ -811,7 +838,9 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
     def hybrid_data(self) -> dict[str, Any]:
         """Overlay verified optional readings independently of transport health."""
         if isinstance(self._driver, OptionalReadingsDriver):
-            return self._coordinator_data(retained_only=not self.last_update_success)
+            return self._coordinator_data(
+                retained_only=not self.last_update_success, include_held=True
+            )
         return (
             self.data
             if self.last_update_success and isinstance(self.data, dict)
@@ -848,7 +877,9 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         # Wake hybrid even during an outage, without clearing the transport error.
         self.async_update_listeners()
 
-    def _coordinator_data(self, *, retained_only: bool = False) -> dict[str, Any]:
+    def _coordinator_data(
+        self, *, retained_only: bool = False, include_held: bool = False
+    ) -> dict[str, Any]:
         """Convert local state to the integration's stable coordinator schema."""
         if self._identity is None or self._device_code is None:
             return {}
@@ -858,15 +889,24 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
             timestamps = device.metadata.get("sample_timestamps", {})
             values = device.values
             optional_only = False
+            held = {}
             driver = driver_for(device.driver_key)
             if isinstance(driver, OptionalReadingsDriver):
                 retained, retained_timestamps = driver.retained_readings(device)
+                if include_held:
+                    held = {
+                        title: sample
+                        for title, sample in device.metadata.get(
+                            "optional_history", {}
+                        ).items()
+                        if title in driver.optional_titles and title not in retained
+                    }
                 optional_only = (
                     retained_only or device.serial not in self._polled_serials
                 )
                 if optional_only:
                     values, timestamps = retained, retained_timestamps
-                    if not values:
+                    if not values and not held:
                         continue
                 else:
                     values = {
@@ -937,6 +977,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     "local_address_verified": device.address_verified,
                 },
                 "data": points,
+                **({"held_optional": held} if held else {}),
                 **(
                     {"retained_only": True, "skip_reading_freshness": True}
                     if optional_only
