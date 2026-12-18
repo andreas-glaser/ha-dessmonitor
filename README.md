@@ -265,13 +265,13 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/nasko77"><img src="https://github.com/nasko77.png?size=64" width="64" height="64" alt="nasko77" /><br /><sub>nasko77</sub></a></td>
     <td align="center"><a href="https://github.com/banyaigabor-web"><img src="https://github.com/banyaigabor-web.png?size=64" width="64" height="64" alt="banyaigabor-web" /><br /><sub>banyaigabor-web</sub></a></td>
     <td align="center"><a href="https://github.com/ebolysoft-sl"><img src="https://github.com/ebolysoft-sl.png?size=64" width="64" height="64" alt="ebolysoft-sl" /><br /><sub>ebolysoft-sl</sub></a></td>
+    <td align="center"><a href="https://github.com/DastardlyBaker"><img src="https://github.com/DastardlyBaker.png?size=64" width="64" height="64" alt="DastardlyBaker" /><br /><sub>DastardlyBaker</sub></a></td>
     <td align="center"><a href="https://github.com/DennisAppelman"><img src="https://github.com/DennisAppelman.png?size=64" width="64" height="64" alt="DennisAppelman" /><br /><sub>DennisAppelman</sub></a></td>
     <td align="center"><a href="https://github.com/Vovchykd"><img src="https://github.com/Vovchykd.png?size=64" width="64" height="64" alt="Vovchykd" /><br /><sub>Vovchykd</sub></a></td>
     <td align="center"><a href="https://github.com/yurkila"><img src="https://github.com/yurkila.png?size=64" width="64" height="64" alt="yurkila" /><br /><sub>yurkila</sub></a></td>
-    <td align="center"><a href="https://github.com/DmitryKudashev"><img src="https://github.com/DmitryKudashev.png?size=64" width="64" height="64" alt="DmitryKudashev" /><br /><sub>DmitryKudashev</sub></a></td>
   </tr>
   <tr>
-    <td align="center"><a href="https://github.com/DastardlyBaker"><img src="https://github.com/DastardlyBaker.png?size=64" width="64" height="64" alt="DastardlyBaker" /><br /><sub>DastardlyBaker</sub></a></td>
+    <td align="center"><a href="https://github.com/DmitryKudashev"><img src="https://github.com/DmitryKudashev.png?size=64" width="64" height="64" alt="DmitryKudashev" /><br /><sub>DmitryKudashev</sub></a></td>
     <td align="center"><a href="https://github.com/Unkie-NL"><img src="https://github.com/Unkie-NL.png?size=64" width="64" height="64" alt="Unkie-NL" /><br /><sub>Unkie-NL</sub></a></td>
     <td align="center"><a href="https://github.com/Alixgrim"><img src="https://github.com/Alixgrim.png?size=64" width="64" height="64" alt="Alixgrim" /><br /><sub>Alixgrim</sub></a></td>
     <td align="center"><a href="https://github.com/Position59"><img src="https://github.com/Position59.png?size=64" width="64" height="64" alt="Position59" /><br /><sub>Position59</sub></a></td>
