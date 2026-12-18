@@ -198,8 +198,6 @@ def _committed_readings() -> list[dict[str, str]]:
     import json
     from pathlib import Path
 
-    from custom_components.dessmonitor.support_report import normalized_reports
-
     path = (
         Path(__file__).resolve().parent.parent
         / "docs/evidence/devcodes/analysis_6489.json"

@@ -61,7 +61,6 @@ from .control_values import (
     ControlWriteResult,
     cloud_control_snapshot,
     control_value,
-    find_control_value,
     first_control_value,
     option_key_for,
     setting_value,
