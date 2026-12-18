@@ -167,6 +167,20 @@ def setting_value(config: dict[str, Any], raw: Any) -> str | None:
     return value
 
 
+def same_setting(config: dict[str, Any], first: Any, second: Any) -> bool:
+    """Whether two spellings name one setting, such as a key and its label."""
+    if first == second:
+        return True
+    if first is None or second is None:
+        return False
+    options = config.get("options", {})
+    if config.get("type") == "options" and options:
+        key = option_key_for(options, str(first))
+        return key is not None and key == option_key_for(options, str(second))
+    number = _as_number(first)
+    return number is not None and number == _as_number(second)
+
+
 def cloud_control_snapshot(
     coordinator: Any, serial: str
 ) -> tuple[object, list[dict[str, Any]]]:

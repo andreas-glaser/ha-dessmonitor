@@ -331,6 +331,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replies are now accepted with either encoding. Anything else is still
   rejected, P17 and PI30 are unchanged, and so is everything sent to the
   inverter.
+- **A control written from Home Assistant is no longer re-read every five
+  minutes** (#121). The written option's key was compared as text with the
+  label the API answers, so every read looked like a change made elsewhere. It
+  was logged that way and kept the control on the shortest read interval. The
+  value shown was correct and does not change.
 - **`local-probe` runs again without Home Assistant** (#111, found by
   @albertdb and @DennisAppelman). The PI30 daily energy reading imported
   Home Assistant's clock into a module the command-line tool loads on its own,
