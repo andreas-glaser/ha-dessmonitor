@@ -265,6 +265,17 @@ def _encode_crc(content: bytes, *, escape_crc: bool = True) -> bytes:
     return bytes(byte + 1 if byte in _CRC_STUFF_BYTES else byte for byte in encoded)
 
 
+def _crc_matches(content: bytes, received: bytes, *, escape_crc: bool) -> bool:
+    """Check a reply's CRC in the encodings its protocol is known to use.
+
+    PI18 is specified with a raw CRC, but firmware exists that escapes it as
+    P17 does (#121), so a PI18 reply may carry either. P17 stays strict.
+    """
+    if received == _encode_crc(content, escape_crc=True):
+        return True
+    return not escape_crc and received == _encode_crc(content, escape_crc=False)
+
+
 def _ascii_command(command: str) -> bytes:
     """Validate and encode a bounded inverter command."""
     if not 1 <= len(command) <= 64:
@@ -418,7 +429,7 @@ def _parse_caret_response(frame: bytes, *, escape_crc: bool) -> P17Response:
     """Parse standard and short caret-framed responses."""
     if len(frame) == 5 and frame[1:2] in {b"0", b"1"}:
         content = frame[:2]
-        if frame[2:4] != _encode_crc(content, escape_crc=escape_crc):
+        if not _crc_matches(content, frame[2:4], escape_crc=escape_crc):
             raise ProtocolError(
                 "inverter response CRC does not match", reason="crc_mismatch"
             )
@@ -438,7 +449,7 @@ def _parse_caret_response(frame: bytes, *, escape_crc: bool) -> P17Response:
             f"P17 response declares {expected_length} bytes, received {len(frame)}"
         )
     content = frame[:-3]
-    if frame[-3:-1] != _encode_crc(content, escape_crc=escape_crc):
+    if not _crc_matches(content, frame[-3:-1], escape_crc=escape_crc):
         raise ProtocolError(
             "inverter response CRC does not match", reason="crc_mismatch"
         )

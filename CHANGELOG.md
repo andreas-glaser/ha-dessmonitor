@@ -321,6 +321,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it may only rest on that devcode's own committed evidence.
 
 ### Fixed
+- **PI18 inverters no longer drop out of local mode on valid replies** (#121,
+  from @DastardlyBaker's log). About one status reply in fifty was rejected
+  with `inverter response CRC does not match`. Three in a row were logged as
+  `Local inverter stopped answering status requests` and moved the readings to
+  the cloud, and one during a reconnect discarded an inverter that had already
+  identified itself. The log matches firmware that escapes reserved bytes in
+  the CRC of its replies, which the PI18 document does not describe. PI18
+  replies are now accepted with either encoding. Anything else is still
+  rejected, P17 and PI30 are unchanged, and so is everything sent to the
+  inverter.
 - **`local-probe` runs again without Home Assistant** (#111, found by
   @albertdb and @DennisAppelman). The PI30 daily energy reading imported
   Home Assistant's clock into a module the command-line tool loads on its own,
