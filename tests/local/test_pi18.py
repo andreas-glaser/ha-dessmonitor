@@ -207,3 +207,41 @@ async def test_a_session_lost_on_the_next_address_keeps_the_inverter_found() -> 
 
     assert [inverter.serial for inverter in result.inverters] == ["01234500"]
     assert max(seen) == 2
+
+
+async def test_an_escaped_status_crc_keeps_the_identified_inverter() -> None:
+    """A status reply whose CRC is escaped is an answer, not a failed poll (#121).
+
+    Rejecting it during discovery discarded an inverter that had already
+    identified itself, and three in a row were reported as it going silent.
+    """
+    for apparent_power in range(1200, 2000):
+        status = PI18_STATUS.replace("1200", str(apparent_power), 1)
+        content = f"^D{len(status) + 3:03d}{status}".encode("ascii")
+        crc = crc_hqx(content, 0).to_bytes(2, "big")
+        if set(crc) & {0x28, 0x0A, 0x0D}:
+            break
+    else:
+        pytest.fail("no sample status has a reserved CRC byte")
+    escaped = bytes(x + 1 if x in (0x28, 0x0A, 0x0D) else x for x in crc)
+    replies = {
+        "PI": pi18_response("18"),
+        "ID": pi18_response("080123450000000000000000"),
+        "VFW": pi18_response("12345,67890,00000"),
+        "MOD": pi18_response("03"),
+        "GS": content + escaped + b"\r",
+    }
+
+    async def send(payload, code, address):
+        return replies.get(payload[5:-3].decode("ascii"), b"^0\x1b\xe3\r")
+
+    (device,) = await P17Driver().discover(
+        send,
+        collector_product_number="TEST",
+        configured_device_code=258,
+        reported_device_code=0,
+        max_address=1,
+    )
+
+    assert device.values["Output Apparent Power"] == apparent_power
+    assert device.values["Operating mode"] == "Battery"

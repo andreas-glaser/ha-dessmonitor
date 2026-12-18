@@ -288,7 +288,9 @@ first.
   whether cloud uploads resume after the callback closes.
 
 - PI17/PI18 ASCII telemetry, with strict length and CRC validation. The inverter's
-  `PI` response selects P17's escaped CRC encoding or PI18's raw CRC encoding;
+  `PI` response selects P17's escaped CRC encoding or PI18's raw CRC encoding.
+  Some PI18 firmware escapes the CRC of its replies, so those are accepted in
+  either form;
   tunnel and cloud device codes do not select the field layout.
 - PI30 ASCII telemetry with verified `QPI` identification and a valid standard
   17- or 21-field `QPIGS` status response. Reports grid/output voltage and

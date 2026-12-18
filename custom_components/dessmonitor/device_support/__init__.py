@@ -60,4 +60,5 @@ __all__ = [
     "get_sensor_display_name_override",
     "map_sensor_title",
     "needs_parameter_fetch",
+    "temporal_control_kind",
 ]

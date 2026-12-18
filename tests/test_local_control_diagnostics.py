@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
@@ -270,8 +269,6 @@ async def test_a_hybrid_entry_reports_the_paired_local_inverter(
     the settings reported here belong to the inverter whose measurements are
     published under this device.
     """
-    from unittest.mock import patch
-
     from custom_components.dessmonitor.const import (
         CONF_LOCAL_COLLECTOR_IP,
         CONF_LOCAL_LISTEN_IP,

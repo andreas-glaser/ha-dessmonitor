@@ -151,28 +151,44 @@ def test_p17_response_rejects_trailing_data() -> None:
         (b"^D02012345,67890,00000", b"\x3e\x28", b"\x3e\x29"),
     ],
 )
-def test_crc_encoding_is_specific_to_identified_protocol(
-    content, crc, escaped_crc
-) -> None:
-    """Independent vectors cover every byte P17 escapes but PI18 preserves."""
-    assert (
-        parse_p17_response(content + crc + b"\r", escape_crc=False).data
-        == content[5:].decode()
-    )
-    assert (
-        parse_p17_response(content + escaped_crc + b"\r").data == content[5:].decode()
-    )
-    with pytest.raises(ProtocolError, match="CRC does not match"):
-        parse_p17_response(content + escaped_crc + b"\r", escape_crc=False)
+def test_pi18_replies_may_carry_either_crc_encoding(content, crc, escaped_crc) -> None:
+    """Independent vectors cover every reserved byte (#121).
+
+    PI18 firmware exists that escapes the CRC of its replies, so both forms
+    are accepted there. P17 always escapes and stays strict.
+    """
+    data = content[5:].decode()
+    for accepted in (crc, escaped_crc):
+        frame = content + accepted + b"\r"
+        assert parse_p17_response(frame, escape_crc=False).data == data
+    assert parse_p17_response(content + escaped_crc + b"\r").data == data
     with pytest.raises(ProtocolError, match="CRC does not match"):
         parse_p17_response(content + crc + b"\r")
+
+
+@pytest.mark.parametrize("crc", [b"\x65\x0c", b"\x66\x0a", b"\x66\x0b"])
+def test_pi18_accepts_no_crc_beyond_the_two_encodings(crc) -> None:
+    """Only a reserved byte has a second spelling, and only plus one."""
+    with pytest.raises(ProtocolError, match="CRC does not match"):
+        parse_p17_response(b"^D01100000083" + crc + b"\r", escape_crc=False)
+
+
+def test_pi18_rejects_an_incremented_crc_without_a_reserved_byte() -> None:
+    """The second encoding is not a general off-by-one tolerance."""
+    content = b"^D00518"
+    crc = crc_hqx(content, 0).to_bytes(2, "big")
+    assert not set(crc) & {0x28, 0x0A, 0x0D}
+    altered = bytes((crc[0], crc[1] + 1))
+    with pytest.raises(ProtocolError, match="CRC does not match"):
+        parse_p17_response(content + altered + b"\r", escape_crc=False)
 
 
 @pytest.mark.parametrize("index", [-2, 2, 5])
 def test_pi18_rejects_corrupted_frames(index) -> None:
     """Raw CRC support must retain validation of length, content and checksum."""
     frame = bytearray(b"^D01100000083\x65\x0a\r")
-    frame[index] ^= 1
+    # Not bit 0: 0x0a with it flipped is 0x0b, the escaped form of this CRC.
+    frame[index] ^= 2
     with pytest.raises(ProtocolError):
         parse_p17_response(bytes(frame), escape_crc=False)
 

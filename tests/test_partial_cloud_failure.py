@@ -47,6 +47,7 @@ def _cloud_api(*collectors: dict[str, Any]) -> MagicMock:
     api.token = "token"
     api.secret = "secret"
     api.get_collectors.return_value = (list(collectors), [])
+    api._make_request.return_value = {"dat": {"plant": [{"pid": 1}]}}
     api.get_device_summary_data.return_value = {}
     return api
 

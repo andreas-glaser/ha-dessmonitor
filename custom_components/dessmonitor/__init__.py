@@ -61,9 +61,9 @@ from .control_values import (
     ControlWriteResult,
     cloud_control_snapshot,
     control_value,
-    find_control_value,
     first_control_value,
     option_key_for,
+    same_setting,
     setting_value,
 )
 from .data_sources import snapshot_with_data_source
@@ -1082,7 +1082,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 unmatched[field_id] = value
                 continue
             unmatched.pop(field_id, None)
-            if normalized != values.get(field_id):
+            if not same_setting(by_id[field_id], normalized, values.get(field_id)):
                 _LOGGER.debug(
                     "Control %s on device %s changed to %s outside Home Assistant",
                     field_id,
