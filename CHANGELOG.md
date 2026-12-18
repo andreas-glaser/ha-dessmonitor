@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0-rc.12] - 2026-12-19
+
+### Fixed
+- **PI18 inverters no longer drop out of local mode on valid replies** (#121,
+  from @DastardlyBaker's log). About one status reply in fifty was rejected
+  with `inverter response CRC does not match`. Three in a row were logged as
+  `Local inverter stopped answering status requests` and moved the readings to
+  the cloud, and one during a reconnect discarded an inverter that had already
+  identified itself. The log matches firmware that escapes reserved bytes in
+  the CRC of its replies, which the PI18 document does not describe. PI18
+  replies are now accepted with either encoding. Anything else is still
+  rejected, P17 and PI30 are unchanged, and so is everything sent to the
+  inverter.
+- **A control written from Home Assistant is no longer re-read every five
+  minutes** (#121). The written option's key was compared as text with the
+  label the API answers, so every read looked like a change made elsewhere. It
+  was logged that way and kept the control on the shortest read interval. The
+  value shown was correct and does not change.
+
 ## [3.2.0-rc.11] - 2026-12-18
 
 ### Added
