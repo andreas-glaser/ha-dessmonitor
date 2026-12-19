@@ -61,7 +61,11 @@ async def test_a_single_zero_on_a_lifetime_counter_is_held(
         assert _value(first, "Accumulated PV Power") == "3932.0"
 
         dropped = _snapshot(697, ("Accumulated PV Power", "0"))
+        dropped[SERIAL]["data"][0]["cloud_provenance"] = {
+            "endpoint": "queryDeviceLastData"
+        }
         coordinator._hold_dropped_lifetime_totals(dropped)
+        assert "cloud_provenance" not in dropped[SERIAL]["data"][0]
         assert _value(dropped, "Accumulated PV Power") == "3932.0"
 
         recovered = _snapshot(697, ("Accumulated PV Power", "3932.0"))
