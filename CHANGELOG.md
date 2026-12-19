@@ -7,6 +7,914 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-20
+
+This stable release includes all changes since 3.1.0, including everything
+shipped in 3.2.0-rc.1 to 3.2.0-rc.12.
+
+**One entity is replaced, on devcode 752 only.** `Inverter Output Power` gives
+way to a sensor that carries the inverter's own reading. On devcode 697 two
+charger sensors change their displayed name and keep their entity ids and
+history. Both have an upgrade note under Changed.
+
+Measured against v3.1.0 by building every sensor the integration publishes for
+every device under `docs/evidence/`: 91 sensors are added, all on the four
+devcodes that gain support - 752, 2394, 2490 and 6400. On 752 and 6400, energy
+sensors that came from the plant summary move to their new key with their
+entity id and statistics. No other devcode gains, loses or renames a cloud
+sensor.
+
+Local mode on a PI30 inverter gains one sensor, the DC link voltage, and a
+local-only entry also gains Energy Today where the inverter answers for it.
+Settings control over the local link is still off unless you turn it on.
+
+Twelve candidates went out first, and several were run on reporters' own
+hardware. One fix is still waiting for that confirmation: accepting PI18 replies with an escaped CRC
+(#121) is inferred from a reporter's log, and changes only which replies are
+accepted.
+
+### Added
+- **Expanded local telemetry for Felicity Solar IVEM5048** (by @mmchokor).
+  Power-flow status uses the existing status word. Verified firmware 1.401
+  also supplies local BMS SOC and Load Percentage on staggered read-only
+  polls. Hybrid mode retains eligible optional readings across a verified
+  reconnect with their original timestamps. Optional readings use elapsed-time
+  polling and can remain visible as Held Local after expiry during a cloud
+  outage. Energy counters remain cloud-sourced.
+
+- **A hybrid entry can set the tunnel code override** (#98, found with
+  @TBRoach). The field existed only for local entries. It is now on the local
+  options form of a hybrid entry too, showing the saved value, so nothing
+  changes unless it is edited.
+
+- **Local mode publishes the DC link voltage on PI30 inverters** (#100, asked
+  for by @Neohova). The inverter has been sending it in every status reply
+  all along - it is field 8 of `QPIGS`, documented as plain volts with no
+  caveat - and the integration parsed it and threw it away, because no
+  canonical reading existed for it to resolve to when that parser was
+  written. Devcode 752 brought one in this release, so the figure now reaches
+  a sensor. The charge controller's own battery measurement is still dropped:
+  it has a key too, but a second battery voltage beside the inverter's own is
+  not interpretable without being told which is which, and nobody has asked
+  for it.
+
+  **This adds one sensor to every installation using local mode on a PI30
+  inverter.** Nothing else moves.
+
+- **A control reads the inverter's own value where the cloud has none** (#111,
+  reported by @albertdb, with a second account confirming it in #99). On a
+  hybrid entry with local control on, the control entities existed and writes
+  worked and they showed no value at all - and the value appeared when the
+  *cloud* next answered rather than when the inverter next reported. Three
+  things fill the cloud's value cache and none of them is the inverter, so an
+  entry whose cloud had not answered since it loaded could have the inverter
+  reporting all eleven of its settings with every control reading blank.
+
+  A control now falls back to the inverter's own read-back, in the platform's
+  own word for the setting, behind the same gates a sensor is published
+  behind since #93: local control on for the entry, the collector answering
+  now, a pairing this devcode's evidence supports, and exactly one platform
+  option code translating to the reported value. A quantity the platform
+  offers no options for is answered with the inverter's own figure.
+
+  Two things it deliberately does not do. It is consulted **only** where the
+  cloud has no value, so a control showing a value today goes on showing the
+  same one and the cloud's figure wins the moment it arrives. And the
+  read-back is **not** written into the cloud's value cache: that cache is
+  what the cloud's own retry budget and a download's `control_reads` section
+  are counted from, and filling it from the local link would end the retries
+  early and leave a download unable to tell "the cloud never answered" from
+  "the cloud answered". Entries without local control, which is the default,
+  are untouched.
+
+- **The local log can show the inverter frames** (#98, asked for by
+  @TBRoach). `custom_components.dessmonitor.local.server.frames: debug`,
+  named beside the integration's own logger, adds the payload of every
+  forward request and reply, rendered both as hex and as text for the
+  printable bytes - a PI30 or P17 command is ASCII with a binary checksum on
+  the end, while SMG is Modbus, where every byte is a number, and a collector
+  whose framing is in question needs whichever of the two its traffic is.
+
+  It is a separate logger on purpose. Every other debug line in the local
+  package is payload-free and the local-mode guide says so, which is a
+  promise to every installation rather than a detail, so turning the
+  integration up to debug does not start putting an inverter's answers in the
+  log; one more line of YAML does. Four rounds of diagnosis on the collector
+  in #98 were answered by counting bytes rather than reading them, and what
+  is still unknown about that firmware - what a non-empty reply from it looks
+  like - is a question no log has been able to answer.
+
+- **Devcode 6400 support, for the PIP 12KW MAX off-grid machine** (#115, by
+  @nasko77, from a diagnostics download on a 12 kW 220-240 V unit with both
+  AC outputs live). Sixty-four of the collector's seventy-eight readings
+  reached no entity before this, because no profile for the devcode existed.
+
+  What it now publishes: both arrays as voltage, current and charging power;
+  the battery as voltage, state of charge, charge and discharge current and
+  charge and discharge power; the first AC output as voltage, frequency and
+  apparent power beside the machine's active power and load percent, and the
+  second output as its own voltage and frequency; grid voltage, frequency,
+  import power and feed-in power; the running state, the output priority and
+  the charger priority; seven nameplate ratings as diagnostic sensors; and
+  twenty-four counters - a day, a month, a year and a lifetime figure for
+  each of PV generation, load consumption, battery charge, battery
+  discharge, grid import and grid export.
+
+  Every counter arrives in watt-hours and every sensor publishes
+  kilowatt-hours, the lifetime figures included: this collector reports
+  610900 Wh against the summary endpoint's 610.9 kWh in the same download,
+  where devcode 2452 reports its own lifetime figure in kilowatt-hours
+  already. The scaling is therefore declared per devcode from the unit the
+  collector itself labels each counter with.
+
+  The nine setpoints the collector returns among the telemetry are declared
+  as settings rather than mapped onto sensors, each checked against the
+  control it is the value of, so the support card no longer reports them as
+  readings that are missing. Reading titles are resolved the way devcode
+  2451 resolves the same spellings, since the two collectors share a
+  vocabulary and one vendor title must not mean two things.
+
+  Ten canonical readings are new and reach no existing installation: battery
+  discharge power, grid feed-in power, the monthly and yearly battery charge
+  and discharge counters, and the daily, monthly and yearly grid import and
+  export counters.
+
+- **Devcode 2334 writes five more settings over the local link** (#114, by
+  @banyaigabor-web, from a diagnostics download on an EASUN 3.5 kW / 24 V
+  hybrid behind an Eybond collector speaking PI30). Output source priority,
+  output frequency, maximum AC charging current, and the bulk and float
+  charging voltages now pair with the inverter's own `POP`, `F`, `MUCHGC`,
+  `PCVV` and `PBFT` commands, so a write on any of the five reaches the
+  inverter directly and is reported only once the inverter has read the new
+  value back. Before this, three of the devcode's nine controls paired and
+  the rest went through the cloud - which is the path a local link exists to
+  survive, and the reporter spent about 25 hours of the 12 December platform
+  incident unable to write a charging voltage with the inverter answering
+  every question put to it locally.
+
+  Each pairing rests on the cloud control and the inverter's rating reply
+  carrying the same figure in the same download, and the figures are asserted
+  against the committed evidence rather than described in a comment. The
+  battery type is deliberately left to pair on its labels, since declaring
+  that vocabulary would withdraw the two options that already translate to
+  gain the one that does not; the total charging current and the charger
+  priority are left alone because each has only one of the two sides a
+  pairing needs.
+
+- **Read-only local and hybrid monitoring for the Felicity Solar IVEM5048**
+  (#113, by @mmchokor, verified on CPU1 firmware 1.401 behind an Eybond Wi-Fi
+  Plug Pro-03). Thirteen readings - operating mode, charge stage, grid
+  status, voltage and frequency, battery voltage, current and power, output
+  voltage, active and apparent power, and PV voltage and power - are read
+  straight off the inverter over Modbus function 03 every five seconds,
+  against the cloud's five minutes. They overlay the cloud entities this
+  devcode already publishes, so no entity is added and none changes its
+  identity; state of charge and the energy counters stay cloud-sourced,
+  because those registers were not verified on hardware.
+
+  This is the fourth protocol this integration speaks locally, after
+  Voltronic PI30, PI18/P17 and MUST-family SMG, and the first contributed
+  one. It is also the honest answer to #110: the same devcode's owner
+  measured the vendor's surviving endpoint serving a snapshot six hours stale
+  during the 12 December incident, and an inverter on the owner's own network
+  answers in five seconds while the platform refuses every request.
+
+  The driver is tried last, after the three that shipped before it, so
+  hardware an existing driver identifies never reaches it and no existing
+  installation pays an extra probe round. Its gate is three conditions: the
+  collector's tunnel code must be 258, the device address 0 or 1, and
+  registers `0xF800`-`0xF801` must read the IVEM5048's own identity. Tunnel
+  code 258 is shared with PI30 machines, which is why both the ordering and
+  the identity read matter.
+
+- **A local driver declares how its readings are handled** (#113). Whether
+  one poll carries a device's whole reading set, whether a reading survives
+  the link dropping, whether samples are dated, whether an undetermined
+  register is omitted, and whether the cloud pairing is made by verified
+  route: five policies that used to be decided by comparing a driver's name
+  in the local coordinator and the hybrid merge. Each driver now states its
+  own, and the defaults are what the three existing drivers already did, so
+  nothing about them changes. Two of the five decide what an entry publishes
+  when readings stop arriving, which is the question #99 was about, and they
+  were the two being answered two different ways in one module.
+
+- **Read-only cloud support for the Felicity Solar IVEM5048 (devcode 2490)**
+  (#108, by @mmchokor, verified on CPU1 firmware 1.401 behind a Wi-Fi Plug
+  Pro-03 on 3.1.1.1). Grid and output measurements, battery power and
+  current, BMS state of charge, PV voltage and power, the five power-flow
+  and connection states, and daily, monthly and yearly figures for both PV
+  generation and load consumption. The inverter's own AC input frequency
+  read zero even in bypass on the sampled firmware, so a reported zero is
+  published as unknown rather than as 0 Hz, and `Energy stored function`
+  becomes a diagnostic counter in kWh because its lifetime meaning is not
+  yet established. Controls are withheld until a download shows what this
+  platform offers for them.
+
+  The daily PV counter publishes through the existing `energyToday`
+  entity, and a profile can now declare `sensor_source_aliases` so that
+  counter answers to the devcode's own title as well as the plant
+  summary's: whichever of the two arrives first, the entity is the same
+  one, with the same unique id and history.
+
+- **The day's PV energy is read locally on the extended PI30 inverters that
+  answer `QED`** (#101, by @gander88, verified on an Axpert MAX 7200 through
+  an Eybond collector). `QEDyyyymmdd` returns eight digits of watt-hours and
+  the sensor publishes kWh, so a daily counter that used to be as fresh as
+  the last cloud refresh now follows the inverter within the minute. The
+  inquiry is asked only of an inverter whose status reply carries PV charge
+  power, at most once a minute, backing off to five on a timeout and stopping
+  for the session on a refusal: the link to the inverter carries one
+  transaction at a time.
+
+  In hybrid mode this replaces the value of the daily counter the entry
+  already publishes and never adds an entity, so the sensor keeps its
+  identity, its unit and its history. Between midnight and the first local
+  reading of the new day, the counter reads unknown unless the cloud sends a
+  total dated to that day; an undated or previous-day total is withheld rather
+  than published as today's figure (#117, found and fixed by @gander88), which on a counter Home Assistant reads as only ever
+  increasing would be yesterday's total arriving as this morning's
+  generation. Once a day has been confirmed locally, that day's highest
+  confirmed figure is held through a collector outage instead of going
+  unknown. A local-only entry gains the sensor, as it has no cloud counter to
+  overlay. Nothing changes on an inverter that does not answer the inquiry,
+  which is every PI30 unit on the 17-field status layout.
+
+  The query carries Home Assistant's own date: an inverter in another time
+  zone is asked for the wrong day around midnight. Said where the next person
+  reads it, in [docs/LOCAL_MODE.md](docs/LOCAL_MODE.md); unmeasured, because
+  the hardware this was confirmed on is in Home Assistant's zone.
+
+- **The local probe can ask whether an inverter answers one more command.**
+  `tools/cli/dessmonitor_cli.py local-probe --try-command QPIGS2` sends one
+  extra read-only inquiry after the normal probe and reports the reply's bytes
+  as hex and printable ASCII, with whatever the existing parser makes of it.
+  Repeatable up to twelve times, and `--try-protocol` frames them when
+  discovery found nothing - which is when it is worth the most.
+
+  This is a maintainer tool, not part of the integration, and it closes the
+  gap both #100 and #102 stalled on: a reading a local entry is missing comes
+  from a command nobody here can confirm, on hardware no maintainer has, and
+  there was no way to ask a reporter to find out. The bytes come first on
+  purpose - the layout of an unconfirmed command is not something to guess at,
+  and a hex reply beside the figure the vendor app shows for the same moment
+  is what a decoder gets written from.
+
+  Inquiries only. A command that does not read as one, or whose name begins
+  with a setter from the protocol tables, is refused before anything is sent:
+  a reporter runs this against their own live inverter, over a link that
+  carries one transaction at a time. The builder the integration itself polls
+  through keeps its closed list, and a test now holds it there.
+
+- **Devcode 752 is supported**: a Kstar KSG 5K DM single-phase on-grid string
+  inverter with three trackers, reported through ShineMonitor (#95, thanks to
+  @Unkie-NL for the download). Five of its thirty-two readings reached a
+  sensor; every one of the twenty-two that carry a unit now either does or is
+  declared as a field this hardware does not fill. That is all three
+  trackers, the array total, the R-phase grid voltage and current, the
+  heatsink, the DC bus, the lifetime energy counter and the day's peak
+  output.
+
+  **The energy sensors read zero because the plant summary did.** `Total
+  energy` stood at 33057 kWh in the same payload where the summary's
+  `energyTotal` read `0.0000`, and the summary is what fed the sensor. The
+  inverter's own counter now feeds Energy Total, and the summary's
+  `energyTotal` and `outpower` are mapped onto the readings they duplicate so
+  the zero stops publishing an entity beside the real one. `energyToday` has
+  no counterpart on this collector - it reports no daily energy figure at all
+  - so that one keeps reading the vendor's unset zero.
+
+  One new canonical sensor, Today Peak Power, for the day's highest output:
+  2232 W against 486 W live, which is a high-water mark nothing already here
+  holds. It is published without a state class, because it steps down to the
+  day's first reading at midnight.
+
+  The S and T phases, `NBUS voltage` and `Module temperature` are declared
+  absent rather than mapped, so they no longer count as missing readings and
+  no sensor is published that would read zero for ever: the unit is
+  single-phase, `PBUS voltage` reads 375.2 V and so is a whole DC link rather
+  than half of a split one, and a module at 0.0 degrees beside a heatsink at
+  34.8 is an unfitted sensor. `Grid connected number` stays unmapped because
+  it carries no unit and no report says what it counts.
+
+- **Devcode 2394 is supported**: a 24 V off-grid inverter/charger sold as an
+  MPPT24V-60A-5000W, reported through DessMonitor (#94, thanks to @Alixgrim
+  for the download). It reports the smallest vocabulary any committed
+  download carries - ten readings in all - and seven of them already reached
+  a sensor. The three that did not all carry a unit, which is what held the
+  Repairs card open: the mains voltage and frequency now reach Grid Voltage
+  and Grid Frequency, and the collector's single unqualified `temperature`
+  reaches the inverter module temperature, the same key devcode 6513's one
+  temperature reaches. No new canonical sensor and no entity move.
+
+  The plant summary's `outpower`, `energyToday` and `energyTotal` read
+  `0.0000` on this account. `energyToday` stays that way, because this
+  collector reports no daily energy figure of its own for it to be mapped
+  onto. The other two are mapped onto the readings they duplicate, so the
+  zero stops publishing an entity beside the real one - and that is an entity
+  move for anyone already running this devcode, described under Changed
+  below. The three control fields it advertises are the inverter's AC power
+  switch, so all three remain registered disabled.
+
+### Changed
+- **Upgrade note, devcode 752 only: `Inverter Output Power` is replaced by
+  `Output Power`.** This devcode gains support in this release, and until now
+  its owners had the plant summary's `outpower` - which reads `0.0000` on
+  that account while the inverter reports the real figure. The profile maps
+  that title onto the inverter's own `Output Active Power`, so the zero stops
+  publishing an entity beside the real one.
+
+  The two are not the same entity and the history is deliberately not carried
+  across: the summary field is in kilowatts and the reading is in watts, so
+  handing the old record over would leave a thousandth of every figure ever
+  recorded in the statistics and call it the same sensor. **What to expect:**
+  the old `Inverter Output Power` entity stops updating and can be deleted,
+  and a new `Output Power` entity appears carrying the figure the inverter
+  actually reports. Any dashboard or automation referencing the old entity
+  needs pointing at the new one. Nothing else on this devcode moves - its
+  `Energy Total` keeps its entity and its history, as described under Fixed.
+
+  No other devcode is affected. This is the single entity move in this
+  release, and it was found by the measurement step the release guide now
+  describes rather than by a reporter.
+
+- **Devcode 697 publishes its two charger readings as `PV Charger Current` and
+  `PV Charger Power`** (#103, #106, on @ebolysoft-sl's measurements). Two
+  windows on that reporter's MD PV18-5048 VHM settled what the fields measure:
+  on 2026-11-14 the generator charged the battery at 17-18 A on the AC input at
+  night and both fields stayed at zero, and on 2026-12-07 the generator carried
+  the load with the inverter in bypass while the array charged the battery and
+  both fields tracked the battery's own current across the Grid-Tie boundary in
+  both directions. The second window is what makes the first conclusive: this
+  firmware does fill the fields while in Grid-Tie, so the zeros were about the
+  source and not the work state.
+
+  *Upgrade note:* on devcode 697 these two sensors change their **displayed
+  name only**. The unique id, the entity id, the unit, the device class, the
+  state class and the recorder history are all unchanged, so nothing has to be
+  updated and no automation or dashboard breaks. A name you have customised in
+  Home Assistant stays customised. Devcode 2500, which sends the same two
+  titles with no such measurement behind them, is untouched.
+
+- **Devcode 2334, 2428 and 2449's `Model` reading stays unmapped, and now says
+  why** (#116). Those three devcodes report the inverter's running state under
+  that title and it reaches no entity, which read as three devcodes publishing
+  nothing for a reading the vendor sends - the shape of an ordinary devcode
+  gap. Their own committed downloads say otherwise: each sends `Operating
+  mode` in the same payload, as "Battery" where `Model` says "Battery Mode",
+  and that title resolves to the canonical reading on its own. Those owners
+  have the sensor already.
+
+  Mapping `Model` beside it would give one key two readings in one payload,
+  so one of the two is dropped in silence and whichever won would decide the
+  wording every installation of three devcodes publishes. Devcode 6400 maps
+  the title because that collector sends no `Operating mode` at all. Each
+  profile now records this, and a test holds both halves so the next reading
+  of the same evidence does not reach the same wrong conclusion.
+
+- **The installation steps name the Marketplace as well as HACS.** Home
+  Assistant 2026.11 folded HACS into the core software as Marketplace, at
+  Settings > Marketplace; an existing HACS installation migrates by itself on
+  the first start after that update, and 2026.11 and newer no longer accept a
+  standalone HACS. Nothing about how this integration is distributed changed -
+  the catalog, this repository's `hacs.json` and the validation workflow are
+  all still what the Marketplace reads - but every instruction naming a panel
+  was written for the old one, including the release-candidate steps, which
+  send a tester to a three-dot menu that is no longer there. Both paths are
+  documented until 2026.10 is out of the field.
+
+- Skip empty sensor readings so a later matching point can supply a value.
+  A numeric zero is still published; only an empty string is passed over.
+
+- **A devcode profile can name a shared reading without moving its entity**
+  (#106). A reading's canonical key carries its display name, and the key is
+  shared by every devcode whose raw title resolves to it, so a reading whose
+  correct name is hardware-specific had no way to be named: the only lever was
+  to map the title onto a different key, and the unique id is built from the
+  key. `sensor_display_names` changes the name and nothing else, and it reaches
+  the two seams that decide whether two readings would publish one name, so an
+  override cannot reintroduce the duplicate-name defect from #58. A devcode
+  that declares none is unchanged everywhere, and a test says so for every
+  profile in the tree. Declaring one is documented in
+  [docs/ADDING_DEVCODES.md](docs/ADDING_DEVCODES.md), including the rule that
+  it may only rest on that devcode's own committed evidence.
+
+- **A bug report about local mode now asks for the download that carries it.**
+  The local transports, their session timings and the local control write
+  history are in the download on the *integration entry*; the one on the
+  inverter's device page carries that device's readings, controls and devcode
+  support and nothing about the link. Every reply in #98 asked for the
+  session block and every file attached was the device one, which is the
+  form's fault and not the reporter's. The bug report form and the README say
+  which is which, and the release-candidate guide names HACS's current
+  "Install another version" label alongside the older "Redownload" (#98).
+
+- The hybrid daily PV energy arbitration reads the day's cloud high-water
+  mark once per device instead of in each of its four branches (#104, by
+  @gander88). The same-day floor still keeps a lower first `QED` reading from
+  looking like a counter reset, and a retained previous-day value is still
+  withheld; no published figure changes, and the midnight test now covers a
+  valid cloud reading of 0 kWh being held once the source falls back to the
+  cached snapshot.
+
+- **A setting the inverter reports locally is published from its own
+  read-back** rather than from the cloud snapshot, where local control is on
+  (#93, thanks to @DennisAppelman for the measurement and for #87 and #88
+  before it). A setting the collector returns among the telemetry is only as
+  fresh as the cloud refresh that carried it: on an account polling every ten
+  minutes because anything shorter times out, Output Priority showed a mode
+  the inverter had left eight minutes earlier while the local link had the
+  new value in two and a half seconds. An automation reading that sensor to
+  decide whether to switch sends the same command again.
+
+  The word published is the platform's own, not the inverter's, so an
+  automation comparing the sensor against the string it has always read still
+  matches: the PI30 command calls its option 1 "Solar first" where the
+  platform calls it "Solar Utility Bat", which devcode 2449's profile maps on
+  to "Solar → Utility → Battery". No entity, unit, state class or option is
+  added, and the select entities still show what the platform reports.
+
+  Nothing is inferred, because the two sides' option lists are two different
+  vocabularies and pairing one positionally sets the wrong register (#87). A
+  reading is replaced only where local control is on for the entry, the
+  collector is answering now, the cloud control and the local setting are the
+  same register on this devcode's evidence, exactly one of the platform's
+  option codes translates to the reported value through the same table a
+  write uses, and the reading already carries one of that control's own
+  option labels that no other control offers. Anything else keeps the cloud's
+  figure. Local control is off by default, so no installation starts doing
+  this on an upgrade.
+
+  A setting changed in the vendor app or on the inverter's panel is picked up
+  on the local settings cycle, about two minutes at the default poll
+  interval; a write made from Home Assistant is published as soon as the
+  inverter confirms it.
+
+### Fixed
+- **PI18 inverters no longer drop out of local mode on valid replies** (#121,
+  from @DastardlyBaker's log). About one status reply in fifty was rejected
+  with `inverter response CRC does not match`. Three in a row were logged as
+  `Local inverter stopped answering status requests` and moved the readings to
+  the cloud, and one during a reconnect discarded an inverter that had already
+  identified itself. The log matches firmware that escapes reserved bytes in
+  the CRC of its replies, which the PI18 document does not describe. PI18
+  replies are now accepted with either encoding. Anything else is still
+  rejected, P17 and PI30 are unchanged, and so is everything sent to the
+  inverter.
+
+- **A control written from Home Assistant is no longer re-read every five
+  minutes** (#121). The written option's key was compared as text with the
+  label the API answers, so every read looked like a change made elsewhere. It
+  was logged that way and kept the control on the shortest read interval. The
+  value shown was correct and does not change.
+
+- **The diagnostics download no longer reports a past run of dropped
+  connections on a healthy local session** (#120, seen in @TBRoach's
+  download). The count was cleared only when the collector itself ended a
+  session that had held, so a link up for hours still read as 49 immediate
+  disconnects in a row. Only the diagnostics and the log wording change.
+
+- **`local-probe` runs again without Home Assistant** (#111, found by
+  @albertdb and @DennisAppelman). The PI30 daily energy reading imported
+  Home Assistant's clock into a module the command-line tool loads on its own,
+  so the probe stopped with `ModuleNotFoundError` on any machine that was not
+  running Home Assistant. The import now falls back to the system clock only
+  where Home Assistant is absent, and a test loads every module the tool needs
+  with Home Assistant blocked. The integration itself is unaffected.
+
+- **A local disconnect during a cloud outage no longer republishes old
+  readings** (#99). The hold added for this covered the cloud refresh but not
+  the update a dropped local link sends on its own, so State of Charge and the
+  other readings could still step back to the last cloud snapshot.
+
+- **A verified local write is no longer undone by an older cloud reading**
+  (#111, reported by @DennisAppelman). On a hybrid entry with local control, a
+  select could show the written option for about a minute and then fall back to
+  the previous one, because a cloud snapshot measured before the write arrived
+  after it. The written value now stays until the inverter itself reports
+  something else. Selects and numbers are both covered.
+
+- Hybrid PI30 daily PV energy ignores undated cloud totals for known QED
+  devices. A prior-day cloud total can no longer be saved as today's local
+  reading. The existing entity is updated by the next valid QED reply.
+
+- **A collector frame this integration has no handler for no longer ends the
+  session** (#98). A collector speaks more of its own protocol than the
+  integration reads - there is a parameter channel it never asks for - and any
+  function code outside the two it does handle was refused, which closes the
+  connection. In @TBRoach's log that close is ours, not the collector's: every
+  session ends with "unsupported collector function code 0" a couple of
+  seconds after the address sweep, having answered every register at the
+  address where the inverter actually is.
+
+  Such a frame is now dropped and the session kept. Past eight in one session
+  it still ends, because the likelier reading by then is that the frame
+  boundaries are wrong and reading on from a desynchronised stream finds
+  nothing - which is a better message than the old one either way.
+
+- **A vendor field that is a number no longer takes an entry's devices with
+  it.** The device registry refuses a model or software version that is not a
+  string, and it raises rather than ignoring it, so one numeric value in a
+  device record would leave an entry with no devices and no entities at all.
+  This was reachable: some devcodes report their software version as a bare
+  number, which is why `Software version` is the declared exception among the
+  sensor value types, and the same payload feeds the registry. Every vendor
+  value reaching it is now coerced, and one that could not be a name - a
+  structure rather than a scalar - is dropped rather than rendered into one.
+
+- **A second PV string's power is no longer read out of the wrong field on
+  the PI30 firmware that answers `QPIGS2` with more than three.** That
+  inquiry has three documented and mutually incompatible layouts and the
+  field count is what tells them apart; only the first three fields were
+  read, whatever arrived after them. On the thirteen-field layout the third
+  field is the battery voltage measured by the *second* charge controller
+  rather than power, so a 48 V bank published about 54 W of PV2 charging
+  power - a plausible figure in a plausible range, which is why nothing ever
+  reported it. That layout's power is the fourth field, and its last field is
+  the array's total charging power, which is now published as well.
+
+  The eleven-field layout is a split-phase machine's second AC output and
+  contains no PV measurement at all; read as PV2 it gave 230 A, 50 V and
+  230 W, each inside its range cap. It is now refused with a message naming
+  the layout, because a wrong PV reading is worse than none. The
+  three-field Axpert MAX reply, which is the one most installations send,
+  is read exactly as before.
+
+- **A collector no longer loses its session to the address sweep that follows
+  a successful discovery** (#98, measured from @TBRoach's frame log on
+  rc.6). With the frames visible, that collector answered every question put
+  to inverter address 1 - the layout register, the whole 201..234 live block,
+  the serial block and both identity registers, each with a valid checksum -
+  and the integration correctly reported one inverter found on SMG/Modbus.
+  Then the sweep moved to address 2, where nothing is installed. The empty
+  reply that reports is retried once, and about two seconds after that second
+  query the collector closed the connection, in five sessions out of five. So
+  discovery succeeded and the session it needed to publish a reading was
+  already gone: the entry rediscovered the same inverter every minute and
+  published nothing, which is the "ended without a reading" loop in that log.
+
+  An address past a verified inverter is now asked once rather than twice,
+  and where the collector has answered the layout register for the inverter
+  it did find, an address that does not answer that register is taken as
+  silent instead of being tried against both live register maps. One query
+  where there were six. Firmware that has no layout register at all is
+  unaffected and its further slaves are still swept, which a test holds, so
+  nothing changes for a genuine multi-inverter installation.
+
+- **A devcode gaining support no longer costs its owners the history of the
+  sensors they already had** (found while measuring this release; it affects
+  devcodes 6400 and 752 here and has affected every devcode added before
+  them). An account whose devcode has no profile still publishes the plant
+  summary's own `energyToday`, `energyTotal` and `outpower` - correctly named,
+  on the energy dashboard, with months of statistics behind them. The moment a
+  profile exists those titles are mapped onto the canonical readings, which
+  changes each sensor's key and so its unique id: `<serial>_energytotal`
+  becomes `<serial>_energy_total`. Home Assistant has no record of that id, so
+  it registered a second entity and left the first behind as an orphan holding
+  every figure ever recorded against it. On an energy dashboard that reads as
+  a lifetime counter starting again from zero.
+
+  The registry record is now handed to the new key before the sensor platform
+  asks for one, so the entity keeps its id, its settings and its history and
+  nothing about the upgrade is visible. **The handover is refused unless
+  nothing the owner can see would change**: name, unit, device class and state
+  class must match on both keys. Devcode 752's `outpower` is why that rule
+  exists rather than a list of keys - its profile maps it to `Output Active
+  Power`, which is watts where the summary field is kilowatts, and carrying a
+  record across that would leave a thousandth of each recorded figure in the
+  statistics and call it the same sensor. That one is a real entity move and
+  is declared as such below.
+
+  It was invisible to the release check that exists to catch exactly this.
+  `tools/entity_inventory.py` builds each side from its own
+  `docs/evidence/`, so a devcode whose first download lands in the same
+  release was compared against nothing at all - the tool's own notes called
+  that a new devcode rather than a moved entity. It now takes `--evidence`,
+  which points both sides at one set of downloads and makes the
+  unsupported-to-supported transition measurable. That is how this was found.
+
+- **A reading no longer jumps back to what the cloud last answered with when
+  neither transport is live** (#99, thanks to @DennisAppelman, who tracked it
+  across a day of history and then automated the download that proved it). A
+  hybrid entry whose cloud is refusing and whose local link briefly reconnects
+  had nothing live to publish for those seconds, and republished the retained
+  cloud payload - which is the oldest reading in the entry rather than the
+  newest, because whatever was published last came either from that same
+  payload or from a local reading taken after it. On this reporter's install
+  the cloud had been answering `ERR_SYSTEM_EXCEPTION` since 06:59 the previous
+  morning, so every reconnect put that morning's State of Charge back on the
+  dashboard - 42% against a battery really at 26%, with battery voltage moving
+  with it - for ten to twenty seconds at a time, and once for one minute and
+  fifty-eight seconds. Their emergency-charge automation stops grid charging
+  above 40% for two minutes and came within two seconds of acting on a
+  ten-hour-old figure.
+
+  With nothing live the measurements already published are kept. `Data Source`
+  still reads `Cached Cloud`, so an automation gated on live telemetry still
+  sees the outage, and the cloud payload's own timestamp is not held, so the
+  freshness sensor does not advance on a reading that did not move. A
+  cloud-only entry is unaffected, and an entry that has published nothing yet
+  still shows the retained snapshot, which is all it has.
+
+- **The pairing report no longer offers a cloud control that measures
+  something else** (#99, spotted by @DennisAppelman in his own download). A
+  setpoint has only its figure to pair on, and figures agree by coincidence:
+  his Battery Re-Charge Voltage sits at 50.0 V and his Output Frequency
+  control at 50.0 Hz, so the voltage setpoint listed the frequency control as
+  a candidate. Nothing was paired and no write could have gone astray, but
+  that report is where a maintainer reads a pairing off before declaring it,
+  and a renumbered or mismatched vocabulary written to the wrong register is
+  the failure this project takes most seriously (#87).
+
+  A figure match is now dropped when the two sides measure different
+  quantities. The platform declares a unit for almost none of its controls -
+  35 of devcode 2449's 39 carry none - so where it does not, the control's
+  name is resolved through the same table the readings use: "Output Frequency"
+  is a reading measured in Hz, while "Back to Grid Voltage" and "Battery
+  Cut-off Voltage" are setpoint names it does not know, and those still pair
+  on their figure as before. Only a contradiction excludes, because a
+  candidate list that drops a real pairing costs more than one carrying a
+  spurious entry. A name that matches is unaffected.
+
+- **A diagnostics download taken during a cloud outage now reports the controls
+  the entry is actually publishing** (#107, #109, with @Vovchykd's and
+  @yurkila's files). The download asks the platform for the control field list
+  again rather than reading the list the entry is serving from, so an outage
+  that the stored-list restore had already survived was reported as an account
+  with no controls at all: the file in #107 says `field_list_restored: true`
+  beside `control_fields: []`. Every pairing a reporter gets asked for -
+  `local_control.cloud_pairing`, the write history, which cloud control goes
+  with which inverter command - is built from that list, so the one download
+  taken in the hour when it matters answered none of those questions. The
+  fetch is still attempted first, because a live list is better evidence when
+  there is one, and `control_error` still names the refusal.
+
+  The two endpoints are also asked separately now. They shared a try block, so
+  `queryDeviceCtrlField` refusing discarded the parameter read as well -
+  which on both of these accounts was still answering with live readings.
+
+- **An inverter already identified on the local link is no longer thrown away
+  when the session drops while the next address is probed** (#98, thanks to
+  @TBRoach, whose fourth log is what made this visible). Discovery walks the
+  inverter addresses behind a collector, and a lost connection part-way
+  through that walk carried the finished inverters out with it: in this
+  reporter's log the SMG/Modbus driver read the layout register, the whole
+  201..234 live block, the serial block and both identity registers at
+  address 1, and the session then died while address 2 was being probed, so
+  an entry whose hardware had just decoded a complete protocol was told that
+  no read-only local protocol could be identified. The inverters verified
+  before the drop are kept, and the driver that read them is the one tried
+  first on the next reconnect - which on a collector that holds a session for
+  four seconds is the difference between local telemetry and none. With
+  nothing yet verified the connection failure is reported as itself, because
+  "no supported local protocol" is the message that sends a reporter to the
+  devcode-support path for hardware that answers perfectly well. The same
+  shape is fixed in the PI30 and PI18/P17 sweeps, where no log has shown it
+  but the code was identical.
+
+- **Devcode 2428's controls now take the local link when local control is on**
+  (#99, thanks to @albertdb for the diagnostics download that settled it and
+  for working out that the cloud was the thing failing). A cloud control and
+  the inverter's own command are the same register under two names, and on
+  this devcode all five of the pairs are spelled differently - "Output source
+  priority rating" against the command's "Output Source Priority", "Max. AC
+  Charging Current" against "Max AC Charging Current", a full stop apart. So
+  nothing paired, and every write took the cloud path: the path a local link
+  exists to survive. This owner had eleven settings reading back off the
+  inverter and could not write one while the platform was refusing requests.
+
+  Output source priority, output frequency, maximum AC charging current and
+  the bulk and float charging voltages are now declared against the commands
+  that write them, each from the figure the two sides carried at the same
+  moment in the committed download. The charger priority is deliberately not
+  declared: this platform's control template does not publish one, so there
+  is nothing to pair `PCP` with, and a declaration would name a field id that
+  does not exist. Where the platform offers a charging current the inverter's
+  own list does not - 15 A, 25 A and everything above 80 A here - no local
+  value is produced and that write takes the cloud path it always took.
+  Nothing changes for an entry without local control, which is the default,
+  and no entity moves.
+
+- **A collector something else keeps claiming is no longer asked again once a
+  second** (#98, thanks to @TBRoach, whose second log is what showed the
+  cost). A collector being taken away reconnects within a second, discovery
+  spends its first frame on a link that is already gone, and the session ends
+  again: that log carried 154 of those cycles in four minutes, each one a
+  redirect, a connection, a probe and a teardown. Its reporter read it as the
+  integration flooding his collector, and he was right about the traffic even
+  though the cause was on his network.
+
+  While sessions keep ending without a single reading, the next one is now
+  opened on a delay that doubles with the run and stops at a minute. The
+  first three stay immediate, because one dropped session is ordinary and
+  recovering inside a second is worth more than politeness, and one local
+  reading clears the run outright. What is counted is sessions that read
+  nothing rather than sessions that ended quickly: a session held open while
+  we wait outlives the old window without ever having been used, which would
+  have cleared the count and started the flap again at full speed. This
+  changes nothing about the cause - only one local client can own a collector
+  at a time - and nothing for a collector that holds its session.
+
+  Two things about that delay were wrong in `3.2.0-rc.3`, and the same
+  reporter's log on it is what said so. It never grew past its first second:
+  the collector drops the session while it is still waiting out its own
+  delay, which cancels it from the disconnect callback, and only the
+  `ConnectionError` that no longer arrived did the counting - 173 restarts,
+  every one of them announcing a one-second wait after "3 in a row". A
+  session that reads nothing now counts however it ends. And the delay was on
+  the wrong side of the loop: a collector reconnects because it was asked to,
+  and the redirect went back out the moment a session died, so the collector
+  was invited back half a second later whatever the session did. The redirect
+  now waits as long as the session would. The run that sets the delay is also
+  bounded now: a collector nothing else gives up on flaps for days, and the
+  doubling raised `OverflowError` past its thousandth empty session rather
+  than returning a figure the one-minute cap could clamp, so the session
+  would have begun failing on arithmetic instead of opening.
+
+- **A collector that frames an empty inverter reply with a length of zero no
+  longer loses its session** (#98, thanks to @TBRoach, whose fourth log is
+  the one that could show this). The transport header's length field is meant
+  to count the address and function-code pair along with the payload, so an
+  empty reply reports 2. This collector's firmware - WFBLE.DTU.Bar 8.50.18.3 -
+  counts the payload alone and reports 0, and read our way that declares a
+  six-byte frame: shorter than the eight-byte header already in hand. It was
+  refused, and refusing it closed the connection, which ended discovery on
+  its very first query.
+
+  Both conventions put the same eight bytes on the wire and nothing after
+  them, so the only self-consistent reading of a length below the pair is the
+  header by itself, and that is how it is now read: an empty inverter reply,
+  which every driver already treats as an ordinary outcome and moves past.
+  Discovery therefore gets to try its remaining queries and the other two
+  protocols instead of dying on the first one. A session says so under
+  `local.transports[].session.length_field_counts_payload_only` in the
+  download on the integration entry.
+
+  This could only ever have been seen on a collector that holds a session:
+  while that one was flapping, the same rejection was two lines in 83 and
+  read as a frame truncated by a teardown. With the restart delay above
+  giving it room, it became five sessions out of five, each one ending 2.1
+  seconds after the only query it was asked. An oversized length is still
+  refused, which is the bound that matters - nothing can be made to allocate
+  on our side. No installation that reads telemetry today sent a frame this
+  changes the handling of: these were fatal.
+
+- **A control reads unknown beside a platform answering with its own option
+  in another case** (#99, thanks to @albertdb for the suggestion as well as
+  the download). Devcode 2428's Battery Type offers `12338: USER` and the
+  platform answers "User", which matched no key and no label, so the value
+  was recorded as unmatched and the entity showed nothing while the
+  inverter's `PBT` said 2 - which is USER. A reported value is now compared
+  with case and surrounding space ignored, after the comparisons as given and
+  as numbers, and only where exactly one option answers to it: a list that
+  spells two options the same but for their case still resolves to nothing
+  rather than to whichever came first. The key is returned in the vendor's
+  own spelling, because that is what a write has to send. This can only turn
+  a control that read unknown into one that reads, since a value any option
+  already matched never reaches the comparison.
+
+- **A local-control pairing a diagnostics download could see is now reported**
+  rather than left to be read out of the file by hand. The pairing report
+  named a candidate for a setpoint whose figure agreed, but treated every
+  option-kind setting as a selection whose codes prove nothing - so a
+  quantity offered as a list, which the translation has always paired on its
+  figure, came back with an empty candidate list beside a cloud control
+  holding its exact value. Devcode 2428's charging current was one of three
+  that had to be found by reading the download (#99).
+  `tools/evidence_from_diagnostics.py` also keeps a device download's own
+  `local_control` section now, so the inverter's side of a pairing survives
+  into committed evidence instead of being dropped; it says plainly that no
+  checksum covers that section.
+
+- **A local-only entry's support report no longer calls a fully working
+  inverter "unsupported"** (#100, thanks to @Neohova, whose report is what
+  made this visible). The number a local entry carries is the collector's
+  tunnel code, not a cloud devcode: 258 on the PI30 collectors, 2452 on the
+  PI18 ones. A devcode profile for a tunnel code will never exist and would
+  do nothing if it did, because the protocol driver names every reading
+  itself and publishes only the ones it named. So the verdict was always
+  "unsupported", and whether a local owner ever saw that word depended on
+  whether their tunnel code happened to collide with a cloud devcode that has
+  a profile - 2452 does, 258 does not - which is to say on nothing about
+  their hardware at all.
+
+  A local report now says `local_transport` and carries one sentence saying
+  what the number is and where a missing reading actually belongs. Cloud and
+  hybrid reports are judged exactly as before: hybrid's devcode is a real
+  devcode, and its profile decides what the cloud half publishes. The device
+  support form says the same thing where someone is about to fill it in.
+
+- **A collector that is being taken away by something else on the network now
+  says so**, instead of repeating one line that names nothing to look for
+  (#98, thanks to @TBRoach for the log, which is what made the pattern
+  visible). A collector accepts a redirect from any host and only one local
+  client can own it at a time, so a session dropped a fraction of a second
+  after it opens has one usual cause: another integration or add-on reading
+  the same collector, a second instance of this one, or a LAN watchdog. In #76
+  that read exactly like a firmware timeout and was the reporter's own
+  watchdog. The log in #98 carried this condition 578 times in six minutes,
+  twice over, and said none of it.
+
+  A run of immediate disconnects is now counted, the cause is named once, and
+  the repeats go to debug until the collector holds a session again. A
+  diagnostics download carries the count under
+  `local.transports[].session.immediate_disconnects_in_a_row`, so a file taken
+  after the log has scrolled away still shows it. One disconnect after a
+  working session reads as it always did.
+
+- **A dropped sample on a lifetime energy counter no longer reads as a meter
+  reset** (#103, thanks to @ebolysoft-sl for spotting it in their own
+  history). A reading that only counts upwards and never starts over has no
+  legitimate route back to zero, and this account's Accumulated PV Power read
+  0 for one 04:49 sample before returning to 3932 kWh. Home Assistant reads
+  that pair as a reset followed by 3932 kWh of generation at five in the
+  morning, and the energy dashboard keeps the spike.
+
+  The last positive figure the vendor sent is now held over a zero on the
+  counters that never start over, for at most three samples in a row - a
+  quarter of an hour at the default interval - so a counter that really is at
+  zero, because the hardware was replaced or the inverter's totals were
+  cleared, still publishes that. A daily, monthly or annual counter is not
+  touched at all: midnight is a genuine reset there, and holding it would be
+  the defect. Which counters are which is written out rather than inferred
+  from their names, and a new one that says neither fails the test suite.
+  Nothing is synthesised: the figure published is one the vendor sent.
+
+- **A cloud outage no longer takes every control entity with it** (#99, thanks
+  to @DennisAppelman for the diagnostics download and the timeline, and to
+  @albertdb and @DmitryKudashev for confirming it). A cloud control exists
+  because the platform says it does, and it says so through one endpoint. When
+  `queryDeviceCtrlField` answered `ERR_SIGN` through the DessMonitor
+  maintenance window of 4-5 December, a hybrid entry came up on its cached
+  snapshot with five-second local telemetry and local control enabled, and
+  published no selects at all - which is the one hour in which being able to
+  start charging from the grid mattered. Its owner changed the setting on the
+  inverter's own panel while the battery went from 41% to 19%.
+
+  The controls are now published from the last field list the platform gave
+  for that device, which is kept beside the cached snapshot it belongs to. A
+  hybrid entry with local control on can therefore still write the setting
+  over the local link, and the locally reported read-back from #93 reaches the
+  priority sensors, both of which needed that list to exist. Only the template
+  is restored - the ids, the kinds, the option vocabularies - and no value
+  comes with it, so a control nothing has answered for reads unknown as it
+  always has. A live list replaces the restored one the moment the platform
+  gives one, and a device the platform has never answered for is still asked a
+  bounded number of times and no more (#62). A diagnostics download says which
+  list a device's controls came from, under `control_reads.field_list_restored`.
+
+- **A control written over the local link no longer snaps back to its previous
+  option a few seconds later** in hybrid mode with local control enabled
+  (#96, thanks to @DastardlyBaker for the log and the diagnostics download,
+  and to @albertdb for confirming it on 3.1.0). The write itself was never
+  lost - the inverter had the new setting and acknowledged it, and the
+  download recorded it as verified - but the local and cloud transports keep
+  their own value caches, keyed differently on purpose, and only the local
+  one was written. The control entities read the cloud's, so the next local
+  telemetry push put the pre-write value back on screen: five seconds at the
+  default poll interval, not the next cloud refresh. An owner watching the
+  entity could only conclude the write had failed, and an automation reading
+  it sent the command again every minute.
+
+  A verified local write is now recorded against the cloud control as well,
+  in the cloud's own vocabulary. A write the local link refuses still falls
+  back to the cloud exactly as before, and is recorded there by the cloud
+  seam. Nothing changes for an entry without local control, which is the
+  default.
+
+- **A token the platform has stopped accepting is now replaced instead of
+  being used until its expiry** (#103, thanks to @ebolysoft-sl for staying
+  with it through four days of it, and to @albertdb, whose workaround is the
+  diagnosis). A token was only ever renewed when the expiry the platform
+  issued it with had passed. The platform can invalidate one long before
+  then, and through the DessMonitor maintenance window of 4-7 December 2026 it
+  did: every signed request answered `ERR_NO_AUTH` or `ERR_SIGN` while the
+  same account worked in the vendor app and on the portal. Nothing asked for a
+  new token, the stored one survived reloads and restarts because its recorded
+  expiry was still in the future, and three accounts served a cached snapshot
+  for days. One of them got the cloud back by editing the expiry out of Home
+  Assistant's storage by hand.
+
+  A rejection that names the token now discards it and logs in again, once,
+  and the refused request is re-sent with the new one. A signature is checked
+  before the action behind it is dispatched, so the rejected request was never
+  carried out and nothing is repeated by re-sending it. Bounded on both sides:
+  one retry per request, never for the login itself, and at most one login a
+  minute across the entry, so a platform that is refusing logins as well is
+  not asked once per request in flight. Any other error is reported exactly as
+  before. A request is also no longer signed with no token at all, which is
+  the state a refused login used to leave an entry in until it was reloaded.
+
+- **Reconfiguring a hybrid entry no longer turns local control back off**
+  (#99, thanks to @albertdb for noticing the form). The local section of the
+  options flow showed "Read settings only" however the entry was set, and the
+  field carries a default, so a submission sent what the form showed: opening
+  that section to change a collector address and saving it disabled local
+  writes. The same form on a local-only entry showed the stored choice
+  correctly, which is why it looked like a hybrid-only fault in the controls
+  themselves. The form now shows what the entry has, during setup as well, so
+  a validation error no longer loses the choice either. Nothing changes for an
+  entry whose options are not re-saved.
+
 ## [3.2.0-rc.12] - 2026-12-19
 
 ### Fixed
@@ -4552,7 +5460,20 @@ First release candidate for 2.4.0. See the [HACS prerelease installation steps](
 - Code quality enforcement (Black, isort, flake8)
 - Hassfest and HACS validation
 
-[Unreleased]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.1.0...v3.2.0
+[3.2.0-rc.12]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.11...v3.2.0-rc.12
+[3.2.0-rc.11]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.10...v3.2.0-rc.11
+[3.2.0-rc.10]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.9...v3.2.0-rc.10
+[3.2.0-rc.9]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.8...v3.2.0-rc.9
+[3.2.0-rc.8]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.7...v3.2.0-rc.8
+[3.2.0-rc.7]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.6...v3.2.0-rc.7
+[3.2.0-rc.6]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.5...v3.2.0-rc.6
+[3.2.0-rc.5]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.4...v3.2.0-rc.5
+[3.2.0-rc.4]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.3...v3.2.0-rc.4
+[3.2.0-rc.3]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.2...v3.2.0-rc.3
+[3.2.0-rc.2]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.2.0-rc.1...v3.2.0-rc.2
+[3.2.0-rc.1]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.1.0...v3.2.0-rc.1
 [3.1.0]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.0.0...v3.1.0
 [3.1.0-rc.2]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.1.0-rc.1...v3.1.0-rc.2
 [3.1.0-rc.1]: https://github.com/andreas-glaser/ha-dessmonitor/compare/v3.0.0...v3.1.0-rc.1
