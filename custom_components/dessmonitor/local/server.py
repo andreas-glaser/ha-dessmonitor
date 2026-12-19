@@ -311,6 +311,8 @@ class CollectorServer:
         if connection is None:
             return facts
         now = time.monotonic()
+        if now - connection.started > _IMMEDIATE_DISCONNECT_SECONDS:
+            facts["immediate_disconnects_in_a_row"] = 0
         facts.update(
             {
                 "session_seconds": round(now - connection.started),
@@ -575,6 +577,9 @@ class CollectorServer:
             raise
         except (ConnectionError, ProtocolError, asyncio.IncompleteReadError) as err:
             lifetime = time.monotonic() - connection.started
+            if lifetime > _IMMEDIATE_DISCONNECT_SECONDS:
+                # However a held session ends, it is not part of a run.
+                self._immediate_disconnects = 0
             if self._stopping:
                 _LOGGER.debug("Local collector connection closed during shutdown")
             elif connection.closed_locally:

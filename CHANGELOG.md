@@ -336,6 +336,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   label the API answers, so every read looked like a change made elsewhere. It
   was logged that way and kept the control on the shortest read interval. The
   value shown was correct and does not change.
+- **The diagnostics download no longer reports a past run of dropped
+  connections on a healthy local session** (#120, seen in @TBRoach's
+  download). The count was cleared only when the collector itself ended a
+  session that had held, so a link up for hours still read as 49 immediate
+  disconnects in a row. Only the diagnostics and the log wording change.
 - **`local-probe` runs again without Home Assistant** (#111, found by
   @albertdb and @DennisAppelman). The PI30 daily energy reading imported
   Home Assistant's clock into a module the command-line tool loads on its own,
