@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Cloud reading diagnostics include the originating endpoint and original
+  record timestamp where known (#110). Existing sensor attributes are unchanged.
+
 ## [3.2.0] - 2026-12-20
 
 This stable release includes all changes since 3.1.0, including everything

@@ -1036,16 +1036,32 @@ async def test_a_retained_snapshot_does_not_walk_a_reading_back(
     cached = _cloud_payload()
     cached["CLOUD-SERIAL"]["data"].extend(
         [
-            {"title": "Battery capacity", "val": 42, "unit": "%"},
+            {
+                "title": "Battery capacity",
+                "val": 42,
+                "unit": "%",
+                "cloud_provenance": {"endpoint": "queryDeviceLastData"},
+            },
             {"title": "Timestamp", "val": "2026-12-12 06:59:46", "unit": ""},
         ]
     )
+    cached["CLOUD-SERIAL"]["data"][0]["cloud_provenance"] = {
+        "endpoint": "queryDeviceParsEs",
+    }
     coordinator._cached_cloud_data = cached
     # What the entry is publishing when the local link drops: the inverter's
     # own reading, taken long after the cloud stopped answering.
     published = copy.deepcopy(cached)
+    previous_cloud_origin = {
+        "endpoint": "queryDeviceLastData",
+        "record_timestamp": "2026-12-11 22:00:00",
+    }
+    published["CLOUD-SERIAL"]["data"][0].update(
+        val=230, cloud_provenance=previous_cloud_origin
+    )
     for point in published["CLOUD-SERIAL"]["data"]:
         if point["title"] == "Battery capacity":
+            point.pop("cloud_provenance")
             point.update(
                 val=26, sample_timestamp="original-local", sample_source="Local"
             )
@@ -1069,6 +1085,14 @@ async def test_a_retained_snapshot_does_not_walk_a_reading_back(
         )
         assert held["sample_timestamp"] == "original-local"
         assert held["sample_source"] == "Local"
+        assert "cloud_provenance" not in held
+        held_cloud = next(
+            point
+            for point in result["CLOUD-SERIAL"]["data"]
+            if point["title"] == "Grid voltage"
+        )
+        assert held_cloud["val"] == 230
+        assert held_cloud["cloud_provenance"] == previous_cloud_origin
         # Still not live, and still saying so: an automation gated on live
         # telemetry has to see the outage.
         assert points["Data Source"] == "Cached Cloud"

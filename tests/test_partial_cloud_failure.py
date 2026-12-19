@@ -87,6 +87,20 @@ async def test_device_timeout_keeps_the_previous_payload(
     points = {point["title"]: point["val"] for point in second[DEVICE_SN]["data"]}
     assert points["Battery Voltage"] == "26.1"
     assert points["Data Source"] == "Cached Cloud"
+    for payload in (first, second):
+        voltage = next(
+            p for p in payload[DEVICE_SN]["data"] if p["title"] == "Battery Voltage"
+        )
+        assert voltage["cloud_provenance"]["endpoint"] == "queryDeviceLastData"
+    assert [
+        p["cloud_provenance"]
+        for p in first[DEVICE_SN]["data"]
+        if "cloud_provenance" in p
+    ] == [
+        p["cloud_provenance"]
+        for p in second[DEVICE_SN]["data"]
+        if "cloud_provenance" in p
+    ]
 
 
 async def test_device_timeout_keeps_the_stored_snapshot(

@@ -105,6 +105,12 @@ async def test_summary_does_not_duplicate_a_mapped_energy_counter(
         # The device's own reading wins; the unset summary field is not shown.
         assert today_entities[0].native_value == 12.0
         assert total_entities[0].native_value == 4174.6
+        points = {row["title"]: row for row in coordinator.data["REDACTED-SN"]["data"]}
+        assert points[today]["cloud_provenance"] == {"endpoint": "queryDeviceLastData"}
+        assert points["outpower"]["cloud_provenance"] == {
+            "endpoint": "webQueryDeviceEs"
+        }
+        assert "energyToday" not in points
     finally:
         await coordinator.async_shutdown()
 

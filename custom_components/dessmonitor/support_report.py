@@ -210,6 +210,29 @@ def record_observed_values(
         values.append(text)
 
 
+def _cloud_provenance(point: dict[str, Any]) -> dict[str, str]:
+    """Allow only known endpoints and timestamp-shaped record strings."""
+    metadata = point.get("cloud_provenance")
+    if not isinstance(metadata, dict):
+        return {}
+    endpoint = metadata.get("endpoint")
+    if endpoint not in ("queryDeviceLastData", "queryDeviceParsEs", "webQueryDeviceEs"):
+        return {}
+    result = {"endpoint": endpoint}
+    stamp = metadata.get("record_timestamp")
+    if (
+        endpoint == "queryDeviceLastData"
+        and isinstance(stamp, str)
+        and re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})?",
+            stamp,
+            re.ASCII,
+        )
+    ):
+        result["record_timestamp"] = stamp
+    return result
+
+
 def _classify_readings(
     devcode: Any, readings: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -261,6 +284,9 @@ def _classify_readings(
                 "sensor_unit": _sensor_unit_for(key),
             }
         )
+
+        if not identifying and (provenance := _cloud_provenance(point)):
+            rows[-1]["cloud_provenance"] = provenance
 
         if key:
             resolved_keys.add(key)
