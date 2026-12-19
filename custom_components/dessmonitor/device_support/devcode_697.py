@@ -20,6 +20,51 @@ vendor's own names rather than being mapped onto the PV or AC charging keys -
 the reporter's unit was off-grid when the download was taken, which says
 nothing about the field.
 
+Two windows on the reporter's unit now say they are PV-only (#103).
+
+On 2026-11-14 the generator ran on the AC input from 20:26 to 20:36: work
+state Grid-Tie, Grid Voltage 225-232 V, PGrid -1408 to -1802 W and Batt
+Current -17/-18 A, so the battery was charging from the generator at night -
+and Charger Current and Charger Power stayed at 0.0 A and 0 W throughout.
+
+On 2026-12-07, in daylight, the generator carried the load instead:
+
+    time   state     PGrid  PLoad  PInverter  Batt A  Charger A  Charger W
+    10:54  OffGrid      0    830    828        -12      30.7      1572
+    10:59  Grid-Tie  -813    814      0        -30      29.7      1543
+    11:04  Grid-Tie  -820    819      0        -30      30.0      1563
+    11:09  Grid-Tie  -798    794      0        -26      26.7      1380
+    11:14  Grid-Tie  -836    838      0         -5       5.5       283
+    11:18  OffGrid      0    809    806        -13      30.9      1592
+
+PGrid is about -PLoad with the inverter in bypass, and the battery charged
+from the array: charger current tracks the battery's own current while the
+inverter is not drawing on the same bus, and runs continuously across both
+boundaries into the OffGrid samples either side.
+
+Between them those two rule out the reading that was keeping the vendor's
+names: this firmware does fill the two fields while in Grid-Tie, so their
+staying at zero on 2026-11-14 was about the *source* and not about the work
+state. What is not separable from outside is a PV-only measurement from a
+total-charge measurement this firmware leaves unfilled while charging from
+AC, and both make PV-only the more useful label.
+
+They are therefore published as ``PV Charger Current`` and
+``PV Charger Power`` on this devcode, through ``sensor_display_names``. That
+declaration is a display name and nothing else: the canonical keys, the
+unique ids and the entity ids are untouched, so an installation already
+running devcode 697 keeps its history and its automations and sees the two
+sensors relabelled (#106). The keys stay shared - devcode 2500 sends both
+titles too, with no such measurement behind it, and keeps the vendor's
+names, because no devcode may be relabelled on another's evidence.
+
+A night generator run on this unit is still the cleanest possible third
+window, and would measure AC charging directly rather than by elimination.
+It is no longer needed to decide the name.
+
+``Batt Current`` is signed on this devcode, negative while charging. It
+reaches its sensor as the vendor sends it and no transformation touches it.
+
 Left as it is on purpose:
 
 - ``work state`` reads ``OffGrid`` and reaches the Operating Mode sensor
@@ -129,8 +174,19 @@ PROTECTED_CONTROLS: frozenset[str] = frozenset(
 )
 
 
+# Measured on this hardware across the two windows above, and on this
+# hardware only. The keys are shared with devcode 2500, which is why this is
+# a name rather than a title mapping onto PV-specific keys: a mapping moves
+# the entity, and 2500 has no measurement behind it either way.
+SENSOR_DISPLAY_NAMES = {
+    "Charger Current": "PV Charger Current",
+    "Charger Power": "PV Charger Power",
+}
+
+
 DEVCODE_CONFIG = {
     "device_info": DEVICE_INFO,
+    "sensor_display_names": SENSOR_DISPLAY_NAMES,
     "output_priority_mapping": OUTPUT_PRIORITY_MAPPING,
     "charger_priority_mapping": CHARGER_PRIORITY_MAPPING,
     "operating_mode_mapping": OPERATING_MODE_MAPPING,

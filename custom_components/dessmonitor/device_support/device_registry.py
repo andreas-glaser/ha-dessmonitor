@@ -57,6 +57,10 @@ def _load_device_configurations() -> None:
 
         _register_devcode(6416, config_6416)
 
+        from .devcode_6400 import DEVCODE_CONFIG as config_6400
+
+        _register_devcode(6400, config_6400)
+
         from .devcode_6422 import DEVCODE_CONFIG as config_6422
 
         _register_devcode(6422, config_6422)
@@ -109,6 +113,10 @@ def _load_device_configurations() -> None:
 
         _register_devcode(2477, config_2477)
 
+        from .devcode_2490 import DEVCODE_CONFIG as config_2490
+
+        _register_devcode(2490, config_2490)
+
         from .devcode_2507 import DEVCODE_CONFIG as config_2507
 
         _register_devcode(2507, config_2507)
@@ -148,6 +156,14 @@ def _load_device_configurations() -> None:
         from .devcode_659 import DEVCODE_CONFIG as config_659
 
         _register_devcode(659, config_659)
+
+        from .devcode_2394 import DEVCODE_CONFIG as config_2394
+
+        _register_devcode(2394, config_2394)
+
+        from .devcode_752 import DEVCODE_CONFIG as config_752
+
+        _register_devcode(752, config_752)
 
     except ImportError as err:
         _LOGGER.error("Failed to import device configuration: %s", err)
@@ -196,6 +212,30 @@ def map_sensor_title(devcode: int, api_title: str) -> str:
     mapped_title = title_mappings.get(api_title, api_title)
 
     return mapped_title
+
+
+def get_sensor_display_name_override(devcode: int, key: str) -> str | None:
+    """Return the display name this devcode gives a shared sensor key.
+
+    Declared as ``sensor_display_names`` in a devcode profile, mapping a
+    canonical ``SENSOR_TYPES`` key to the name that devcode's hardware
+    deserves. It renames nothing else: the key, the unique id and the entity
+    id are built elsewhere and stay as they are, so an installation that
+    already runs the devcode keeps its history (#106).
+
+    Declare one only on a measurement committed under ``docs/evidence/``.
+    The reason this mechanism exists rather than a title mapping is that the
+    shared key is right for the other devcodes that resolve to it, and no
+    devcode may be relabelled on another's evidence.
+    """
+    config = get_devcode_config(devcode)
+    if not config:
+        return None
+    overrides = config.get("sensor_display_names", {})
+    if not isinstance(overrides, dict):
+        return None
+    name = overrides.get(key)
+    return str(name) if isinstance(name, str) and name.strip() else None
 
 
 def map_control_field(devcode: int, api_field_name: str) -> str:

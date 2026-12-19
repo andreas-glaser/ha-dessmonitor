@@ -1052,3 +1052,43 @@ async def test_a_control_nobody_touches_is_read_less_and_less(hass):
     assert intervals[0] == CONTROL_VALUE_REFRESH_BASE_INTERVAL_SECONDS * 2
     assert intervals[-1] <= CONTROL_VALUE_REFRESH_MAX_INTERVAL_SECONDS
     await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize(
+    ("config", "written", "answered"),
+    [
+        (
+            {"type": "options", "options": {"0": "Solar first", "1": "Battery first"}},
+            "0",
+            "Solar first",
+        ),
+        ({"type": "value"}, "56.5", "56.50"),
+    ],
+)
+async def test_a_setting_read_back_in_another_spelling_has_not_changed(
+    hass, config, written, answered
+):
+    """A write caches the option's key and the API answers with its label (#121).
+
+    Comparing the two as text called every read a change made elsewhere, so a
+    setting written once was read every five minutes for the life of the entry.
+    """
+    coordinator = _coordinator(hass, _cloud())
+    coordinator.api.get_device_control_value.side_effect = None
+    coordinator.api.get_device_control_value.return_value = {"val": answered}
+    coordinator.ctrl_field_cache["TEST"] = {"Priority": {"id": "priority", **config}}
+    field = ("TEST", "priority")
+    coordinator.record_control_write(*field, written)
+    coordinator._ctrl_write_at.clear()
+    _age_field(coordinator, *field)
+    coordinator.cloud_revision += 1
+
+    await coordinator.async_get_controls_with_values("PN", 6544, 1, "TEST")
+
+    coordinator.api.get_device_control_value.assert_awaited_once()
+    assert coordinator.ctrl_value_cache["TEST"]["priority"] == written
+    assert (
+        coordinator._ctrl_refresh_interval[field]
+        == CONTROL_VALUE_REFRESH_BASE_INTERVAL_SECONDS * 2
+    )
+    await coordinator.async_shutdown()

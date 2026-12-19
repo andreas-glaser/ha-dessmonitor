@@ -37,10 +37,12 @@ from .device_support import (
     get_all_output_priorities,
     is_devcode_supported,
 )
+from .device_support.device_registry import get_devcode_config
 from .sensor_titles import (
     normalize_sensor_title,
     resolve_sensor_key,
     sensor_display_name,
+    sensor_display_name_override,
 )
 from .utils import create_device_info
 
@@ -75,6 +77,10 @@ TEXT_SENSOR_TITLES = {
     "PV Status",
     "Grid Status",
     "Load Status",
+    "Line Flow",
+    "Battery Flow",
+    "Load Connection Permission",
+    "PV MPPT Flow",
     # A version is a label, not a quantity. Read as a number it either
     # vanished - "V1.08", "1.08.3" and "0080-A" cannot survive float(), so
     # the sensor read unknown with nothing in the log to say why - or lost a
@@ -103,7 +109,7 @@ LAST_READING_KEY = "Last Reading Received"
 _TIMESTAMP_TITLE_KEY = normalize_sensor_title("Timestamp")
 
 
-def _name_marker(device_sn: str, sensor_type: str) -> str:
+def _name_marker(device_sn: str, sensor_type: str, devcode: Any = None) -> str:
     """Return the per-device marker two sensor types sharing a name collide on.
 
     Separate keys can carry one display name on purpose, each a vendor's own
@@ -115,7 +121,7 @@ def _name_marker(device_sn: str, sensor_type: str) -> str:
     from (#58). The marker is kept in the same set and cannot collide with a
     sensor key, which has no NUL in it.
     """
-    return f"name\x00{device_sn}\x00{sensor_display_name(sensor_type)}"
+    return f"name\x00{device_sn}\x00{sensor_display_name(sensor_type, devcode)}"
 
 
 def _normalize_devcode(value: Any) -> int | None:
@@ -212,10 +218,12 @@ def _build_sensor_entities(
         supported_sensors = 0
         duplicate_sensors = 0
 
+        devcode = _normalize_devcode(device_meta.get("devcode"))
+
         freshness_key = f"{device_sn}_{LAST_READING_KEY}"
         if freshness_key not in known_sensors and _carries_a_timestamp(device_data):
             known_sensors.add(freshness_key)
-            known_sensors.add(_name_marker(device_sn, LAST_READING_KEY))
+            known_sensors.add(_name_marker(device_sn, LAST_READING_KEY, devcode))
             entities.append(
                 DessMonitorLastReadingSensor(
                     coordinator=coordinator,
@@ -225,7 +233,6 @@ def _build_sensor_entities(
                 )
             )
 
-        devcode = _normalize_devcode(device_meta.get("devcode"))
         devcode_supported = devcode is not None and is_devcode_supported(devcode)
 
         for data_point in device_data:
@@ -246,7 +253,7 @@ def _build_sensor_entities(
                 duplicate_sensors += 1
                 continue
 
-            name_marker = _name_marker(device_sn, sensor_type)
+            name_marker = _name_marker(device_sn, sensor_type, devcode)
             if name_marker in known_sensors:
                 duplicate_sensors += 1
                 _LOGGER.debug(
@@ -312,7 +319,14 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         self._device_meta = device_meta
         self._collector_meta = collector_meta
         self._sensor_type = sensor_type
-        self._source_titles = source_titles or {sensor_type}
+        devcode = _normalize_devcode(device_meta.get("devcode"))
+        profile = get_devcode_config(devcode) if devcode is not None else None
+        # A profile can declare an equivalent source that is absent at setup.
+        # The legacy daily counter may start with only the plant-summary title.
+        source_aliases = (
+            (profile or {}).get("sensor_source_aliases", {}).get(sensor_type, ())
+        )
+        self._source_titles = (source_titles or {sensor_type}).union(source_aliases)
         # Compared in their normalized form. The cloud and a local driver can
         # spell one reading differently: devcode 2452 reports "Grid frequency"
         # while the PI18 profile emits "Grid Frequency", and the hybrid overlay
@@ -353,7 +367,13 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
     def _initialize_identity(self, sensor_config: dict[str, Any]) -> None:
         """Initialise name and unique ID for the entity."""
         device_alias = self._device_meta.get("alias", "DessMonitor")
-        sensor_name = sensor_config.get("name", self._sensor_type)
+        # A devcode whose hardware deserves a different name for a shared
+        # key declares it, and only the name changes: the unique id below is
+        # built from the key, so the entity keeps its id and its history
+        # (#106).
+        sensor_name = sensor_display_name_override(
+            self._device_meta.get("devcode"), self._sensor_type
+        ) or sensor_config.get("name", self._sensor_type)
         self._attr_name = f"{device_alias} {sensor_name}"
 
         unique_suffix = self._build_unique_suffix(self._sensor_type)
@@ -435,6 +455,8 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
             )
         elif sensor_config.get("device_class") == "timestamp":
             self._attr_device_class = SensorDeviceClass.TIMESTAMP
+        elif sensor_config.get("device_class") == "battery":
+            self._attr_device_class = SensorDeviceClass.BATTERY
 
         state_class = sensor_config.get("state_class")
         if state_class == "measurement":
@@ -492,10 +514,18 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         if not device_payload:
             return None
 
+        selected = self._selected_reading(device_payload)
+        return selected[1] if selected is not None else None
+
+    def _selected_reading(
+        self, device_payload: dict[str, Any]
+    ) -> tuple[dict[str, Any], str | float] | None:
+        """Select the point that supplies the value and its provenance."""
         for data_point, devcode in self._matching_data_points(device_payload):
-            value = self._extract_transformed_value(data_point, devcode)
-            value = self._coerce_native_value(value)
-            if value is None:
+            value = self._coerce_native_value(
+                self._extract_transformed_value(data_point, devcode)
+            )
+            if value is None or value == "":
                 continue
             # Keep the entity in VA even when cloud and local readings use
             # different units.
@@ -504,8 +534,8 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
                 and data_point.get("unit") == "kVA"
                 and isinstance(value, float)
             ):
-                return value * 1000
-            return value
+                value *= 1000
+            return data_point, value
         return None
 
     def _get_device_payload(self) -> dict[str, Any] | None:
@@ -697,7 +727,31 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
                 else:
                     attrs["operating_mode"] = data_point.get("val")
 
+        self._apply_reading_provenance(device_info, attrs)
         return attrs if attrs else None
+
+    def _apply_reading_provenance(
+        self, device_info: dict[str, Any], attrs: dict[str, Any]
+    ) -> None:
+        """Use only the selected point's metadata for an annotated reading."""
+        selected = self._selected_reading(device_info)
+        if selected is None:
+            if any(
+                "sample_timestamp" in point or "sample_source" in point
+                for point, _ in self._matching_data_points(device_info)
+            ):
+                attrs.pop("last_updated", None)
+            return
+
+        point, _ = selected
+        if "sample_timestamp" not in point and "sample_source" not in point:
+            return
+
+        attrs.pop("last_updated", None)
+        if point.get("sample_timestamp") is not None:
+            attrs["last_updated"] = point["sample_timestamp"]
+        if "sample_source" in point:
+            attrs["reading_source"] = point["sample_source"]
 
 
 class DessMonitorLastReadingSensor(DessMonitorSensor):
@@ -766,8 +820,10 @@ class DessMonitorLastReadingSensor(DessMonitorSensor):
         self._seen_at = dt_util.utcnow()
 
     def _reported_stamp(self) -> str | None:
-        """Return the vendor timestamp in this device's current payload."""
+        """Return a timestamp eligible to advance the freshness diagnostic."""
         payload = self._get_device_payload() or {}
+        if payload.get("skip_reading_freshness"):
+            return None
         for point in payload.get("data", []):
             if not isinstance(point, dict):
                 continue

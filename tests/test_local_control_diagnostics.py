@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
@@ -270,8 +269,6 @@ async def test_a_hybrid_entry_reports_the_paired_local_inverter(
     the settings reported here belong to the inverter whose measurements are
     published under this device.
     """
-    from unittest.mock import patch
-
     from custom_components.dessmonitor.const import (
         CONF_LOCAL_COLLECTOR_IP,
         CONF_LOCAL_LISTEN_IP,
@@ -458,3 +455,117 @@ def test_the_pairing_report_names_both_option_vocabularies() -> None:
     assert report["max_charging_current"]["options"] == {"010": "10 A", "060": "60 A"}
     # A setpoint has no option list to report.
     assert "options" not in report["battery_bulk_voltage"]
+
+
+def test_the_pairing_report_names_a_list_quantity_at_the_same_figure() -> None:
+    """A quantity offered as a list is paired on its figure, so report it.
+
+    ``local_option_for`` has always translated these on the figure - the
+    charging current the inverter reports as "060" is the platform's "60.0" -
+    but the report treated every option-kind setting as a selection whose
+    codes prove nothing. Devcode 2428's Max AC Charging Current therefore came
+    back with an empty candidate list beside a cloud control holding its exact
+    value, and the pairing had to be found by reading the file (#99).
+    """
+    snapshot = _snapshot({"max_ac_charging_current": "060"})
+    controls = {
+        "Max. AC Charging Current": {"id": "bat_ac_charging_current", "type": "options"},
+        "Output Voltage": {"id": "grd_output_voltage", "type": "value"},
+    }
+    values = {"bat_ac_charging_current": "60.0", "grd_output_voltage": "230.0"}
+
+    report = {
+        item["setting"]: item
+        for item in pairing_candidates(
+            snapshot.settings, snapshot.values, controls, values
+        )
+    }
+
+    entry = report["max_ac_charging_current"]
+    assert entry["unit"] == "A"
+    assert entry["reported"] == "060"
+    candidates = {item["control"]: item for item in entry["candidates"]}
+    assert candidates["Max. AC Charging Current"]["name_matches"] is False
+    # Still nothing for the selections, whose codes agreeing means nothing.
+    assert report["output_source_priority"]["candidates"] == []
+
+
+def test_a_figure_match_is_dropped_when_the_two_sides_measure_differently() -> None:
+    """50.0 V and 50.0 Hz are the same figure and not the same register.
+
+    A setpoint pairing has only its figure to go on, and on devcode 2449 that
+    figure is 50.0 on both Battery Re-Charge Voltage and Output Frequency, so
+    the voltage setpoint reported the frequency control as a candidate (#99).
+    The platform declares no unit for either - 35 of that devcode's 39
+    controls carry none - so what answers for the control is the reading its
+    name resolves to, and "Output Frequency" resolves to one measured in Hz.
+    """
+    snapshot = _snapshot()
+    controls = {
+        "Output Frequency": {"id": "gd_bse_output_frequency", "type": "options"},
+        "Back to Grid Voltage": {"id": "bat_battery_charging_voltage", "type": "value"},
+    }
+    values = {"gd_bse_output_frequency": "50.0", "bat_battery_charging_voltage": "50.0"}
+
+    report = {
+        item["setting"]: item
+        for item in pairing_candidates(
+            snapshot.settings, snapshot.values, controls, values
+        )
+    }
+
+    entry = report["battery_recharge_voltage"]
+    assert entry["unit"] == "V"
+    assert entry["reported"] == "50.0"
+    named = {item["control"] for item in entry["candidates"]}
+    # The frequency is gone and the voltage at the same figure is still there:
+    # a setpoint name the readings do not know says nothing about its unit,
+    # and a candidate list that drops a real pairing is the worse failure.
+    assert "Output Frequency" not in named
+    assert "Back to Grid Voltage" in named
+
+
+def test_a_control_that_declares_its_own_unit_is_believed_over_its_name() -> None:
+    """The platform's unit is the first authority where it fills one in."""
+    snapshot = _snapshot()
+    controls = {
+        "Charging Current Limit": {"id": "amps", "type": "value", "unit": "A"},
+        "Some Voltage Setpoint": {"id": "volts", "type": "value", "unit": "V"},
+    }
+    values = {"amps": "50.0", "volts": "50.0"}
+
+    report = {
+        item["setting"]: item
+        for item in pairing_candidates(
+            snapshot.settings, snapshot.values, controls, values
+        )
+    }
+
+    named = {item["control"] for item in report["battery_recharge_voltage"]["candidates"]}
+    assert named == {"Some Voltage Setpoint"}
+
+
+def test_a_name_that_matches_pairs_whatever_the_units_say() -> None:
+    """The unit test guards the figure, which is the only weak evidence.
+
+    A name that normalises to the same string is what the coordinator pairs
+    on, and it is not weakened here: a vendor that spells a control exactly
+    like the setting and declares a careless unit still pairs.
+    """
+    snapshot = _snapshot()
+    controls = {
+        "Battery Re-Charge Voltage": {"id": "recharge", "type": "value", "unit": "Hz"}
+    }
+
+    report = {
+        item["setting"]: item
+        for item in pairing_candidates(
+            snapshot.settings, snapshot.values, controls, {"recharge": "50.0"}
+        )
+    }
+
+    entry = report["battery_recharge_voltage"]
+    assert entry["paired_by_name"] == "recharge"
+    assert [item["control"] for item in entry["candidates"]] == [
+        "Battery Re-Charge Voltage"
+    ]

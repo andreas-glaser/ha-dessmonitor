@@ -8,6 +8,7 @@ tested without a running instance.
 
 from __future__ import annotations
 
+import re
 import struct
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -15,6 +16,8 @@ from datetime import datetime, timezone
 HEADER_SIZE = 8
 WIRE_LENGTH_OFFSET = 6
 MAX_FRAME_SIZE = 4096
+# The address and function-code pair the length field is meant to include.
+MIN_WIRE_LENGTH = HEADER_SIZE - WIRE_LENGTH_OFFSET
 
 FC_HEARTBEAT = 1
 FC_FORWARD_TO_DEVICE = 4
@@ -50,13 +53,27 @@ class EybondHeader:
 
     @property
     def total_length(self) -> int:
-        """Return the complete transport frame length."""
-        return self.wire_length + WIRE_LENGTH_OFFSET
+        """Return the complete transport frame length.
+
+        A length field below MIN_WIRE_LENGTH counts the inverter payload
+        alone instead of including the address and function-code pair, which
+        some collector firmware does: on a reply the inverter gave nothing
+        for, it reports 0 where others report 2, and both put the same eight
+        header bytes on the wire and nothing after them. Reading that as a
+        six-byte frame makes it shorter than its own header, so the only
+        self-consistent reading is the header by itself (#98).
+        """
+        return max(self.wire_length, MIN_WIRE_LENGTH) + WIRE_LENGTH_OFFSET
 
     @property
     def payload_length(self) -> int:
         """Return the number of bytes after the transport header."""
         return self.total_length - HEADER_SIZE
+
+    @property
+    def length_field_counts_payload_only(self) -> bool:
+        """Return whether the length field omitted the address pair."""
+        return self.wire_length < MIN_WIRE_LENGTH
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +82,38 @@ class P17Response:
 
     response_type: str
     data: str
+
+
+# How much of one inverter payload ``describe_payload`` shows. A PI30 status
+# reply is about 110 bytes and an SMG register block about 70, so the whole of
+# a normal reply fits; the cap is there so a desynchronised stream cannot put
+# four kilobytes on one log line.
+_DESCRIBED_PAYLOAD_BYTES = 192
+
+
+def describe_payload(payload: bytes) -> str:
+    """Render one inverter payload for a log line, as hex and as text.
+
+    Both renderings, because this tunnel carries two kinds of traffic: PI30
+    and P17 commands are ASCII with a binary checksum on the end, and SMG is
+    Modbus, where every byte is a number. Reading a frame in the wrong one of
+    those is how an hour goes missing.
+
+    The reporter in #98 asked for this after four rounds of diagnosis in which
+    every answer came from counting bytes rather than reading them - the
+    firmware that counts its length field over the payload alone was found
+    that way, and the question still open on that collector is what a
+    *non-empty* reply from it looks like, which no log has ever shown.
+
+    It is debug-level and off by default. A payload carries no credential:
+    the vendor cloud's own account details never enter this tunnel. It can
+    carry the inverter's serial number, which is why the support guide asks
+    for a download rather than a log.
+    """
+    shown = payload[:_DESCRIBED_PAYLOAD_BYTES]
+    text = "".join(chr(byte) if 0x20 <= byte <= 0x7E else "." for byte in shown)
+    suffix = "..." if len(payload) > len(shown) else ""
+    return f"{shown.hex(' ')}{suffix} | {text}{suffix}"
 
 
 def crc16_xmodem(data: bytes, initial: int = 0) -> int:
@@ -126,7 +175,7 @@ def decode_header(data: bytes) -> EybondHeader:
         device_address,
         function_code,
     )
-    if not HEADER_SIZE <= header.total_length <= MAX_FRAME_SIZE:
+    if header.total_length > MAX_FRAME_SIZE:
         raise ProtocolError(
             f"transport frame length {header.total_length} is outside the allowed range"
         )
@@ -216,6 +265,17 @@ def _encode_crc(content: bytes, *, escape_crc: bool = True) -> bytes:
     return bytes(byte + 1 if byte in _CRC_STUFF_BYTES else byte for byte in encoded)
 
 
+def _crc_matches(content: bytes, received: bytes, *, escape_crc: bool) -> bool:
+    """Check a reply's CRC in the encodings its protocol is known to use.
+
+    PI18 is specified with a raw CRC, but firmware exists that escapes it as
+    P17 does (#121), so a PI18 reply may carry either. P17 stays strict.
+    """
+    if received == _encode_crc(content, escape_crc=True):
+        return True
+    return not escape_crc and received == _encode_crc(content, escape_crc=False)
+
+
 def _ascii_command(command: str) -> bytes:
     """Validate and encode a bounded inverter command."""
     if not 1 <= len(command) <= 64:
@@ -234,6 +294,29 @@ def build_p17_poll(command: str, *, escape_crc: bool = True) -> bytes:
     encoded = _ascii_command(command)
     content = b"^P" + f"{3 + len(encoded):03d}".encode("ascii") + encoded
     return content + _encode_crc(content, escape_crc=escape_crc) + b"\r"
+
+
+def build_pi30_probe(command: str) -> bytes:
+    """Frame any PI30 inquiry, for the maintainer probe tool only.
+
+    ``build_pi30_poll`` keeps a closed list because the integration polls a
+    fixed set and an arbitrary command must not reach an inverter through it.
+    That list is also why a question like "does your inverter answer QED, or
+    QPIGS2, or the Axpert MAX totals?" could not be asked of a reporter at
+    all, and both #100 and #102 stalled on exactly that: the readings a
+    reporter is missing come from a command nobody here can confirm, on
+    hardware no maintainer has.
+
+    So the framing is available separately, under a name that says what it is
+    for. ``tools/cli/dessmonitor_cli.py local-probe --try-command`` is the one
+    caller; nothing in the integration calls this, and
+    ``tests/local/test_write_frames.py`` holds ``build_pi30_poll`` to its list
+    so this cannot become a way round it. An inquiry is read-only - a PI30
+    setter is a different frame built by ``build_pi30_setter`` from its own
+    closed list - and the tool refuses a command it cannot see is an inquiry.
+    """
+    encoded = _ascii_command(command)
+    return encoded + _encode_crc(encoded) + b"\r"
 
 
 # Setter command names each ASCII protocol may send. A local write exists to
@@ -295,18 +378,22 @@ def build_p17_setter(command: str, *, escape_crc: bool = True) -> bytes:
 
 def build_pi30_poll(command: str) -> bytes:
     """Encode only the PI30 inquiries implemented by the read-only driver."""
-    if command not in {
-        "QPI",
-        "QID",
-        "QVFW",
-        "QPIRI",
-        "QPIGS",
-        "QPIGS2",
-        "QMOD",
-        # Enumerates the utility charging limits this inverter accepts, which
-        # is what makes that setting writable at all.
-        "QMUCHGCR",
-    }:
+    if (
+        command
+        not in {
+            "QPI",
+            "QID",
+            "QVFW",
+            "QPIRI",
+            "QPIGS",
+            "QPIGS2",
+            "QMOD",
+            # Enumerates the utility charging limits this inverter accepts, which
+            # is what makes that setting writable at all.
+            "QMUCHGCR",
+        }
+        and re.fullmatch(r"QED[0-9]{8}", command) is None
+    ):
         raise ProtocolError("unsupported PI30 read-only command")
     content = command.encode("ascii")
     return content + _encode_crc(content) + b"\r"
@@ -342,7 +429,7 @@ def _parse_caret_response(frame: bytes, *, escape_crc: bool) -> P17Response:
     """Parse standard and short caret-framed responses."""
     if len(frame) == 5 and frame[1:2] in {b"0", b"1"}:
         content = frame[:2]
-        if frame[2:4] != _encode_crc(content, escape_crc=escape_crc):
+        if not _crc_matches(content, frame[2:4], escape_crc=escape_crc):
             raise ProtocolError(
                 "inverter response CRC does not match", reason="crc_mismatch"
             )
@@ -362,7 +449,7 @@ def _parse_caret_response(frame: bytes, *, escape_crc: bool) -> P17Response:
             f"P17 response declares {expected_length} bytes, received {len(frame)}"
         )
     content = frame[:-3]
-    if frame[-3:-1] != _encode_crc(content, escape_crc=escape_crc):
+    if not _crc_matches(content, frame[-3:-1], escape_crc=escape_crc):
         raise ProtocolError(
             "inverter response CRC does not match", reason="crc_mismatch"
         )

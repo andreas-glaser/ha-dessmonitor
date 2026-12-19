@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 DOMAIN: Final = "dessmonitor"
-VERSION: Final = "3.1.0"
+VERSION: Final = "3.2.0"
 
 CONF_USERNAME: Final = "username"
 CONF_PASSWORD: Final = "password"
@@ -215,6 +215,17 @@ SENSOR_TYPES = {
         "state_class": "measurement",
         "icon": "mdi:transmission-tower",
     },
+    # What the inverter is pushing back to the grid, where a collector
+    # reports import and export as two figures rather than as one signed
+    # one. Devcode 6400 labels both "energy" and gives both in watts, which
+    # is a power whatever the label says (#115).
+    "Grid Feed-in Power": {
+        "name": "Grid Feed-in Power",
+        "unit": UNITS["POWER"],
+        "device_class": "power",
+        "state_class": "measurement",
+        "icon": "mdi:transmission-tower-export",
+    },
     "Output Voltage": {
         "name": "Output Voltage",
         "unit": UNITS["VOLTAGE"],
@@ -399,6 +410,13 @@ SENSOR_TYPES = {
     "State of Charge": {
         "name": "State of Charge",
         "unit": UNITS["PERCENTAGE"],
+        "state_class": "measurement",
+        "icon": "mdi:battery-high",
+    },
+    "BMS State of Charge": {
+        "name": "BMS State of Charge",
+        "unit": UNITS["PERCENTAGE"],
+        "device_class": "battery",
         "state_class": "measurement",
         "icon": "mdi:battery-high",
     },
@@ -805,6 +823,16 @@ SENSOR_TYPES = {
         "state_class": "measurement",
         "icon": "mdi:battery-charging",
     },
+    # The counterpart of the one above, reported beside it rather than as a
+    # sign on one figure: devcode 6400 sends both, and on that capture the
+    # charge power read 0 W while the discharge power read 526 W (#115).
+    "Battery Discharge Power": {
+        "name": "Battery Discharge Power",
+        "unit": UNITS["POWER"],
+        "device_class": "power",
+        "state_class": "measurement",
+        "icon": "mdi:battery-arrow-down",
+    },
     "Daily Mains Charge Ah": {
         "name": "Daily Mains Charge Ah",
         "unit": "Ah",
@@ -1144,6 +1172,26 @@ SENSOR_TYPES = {
         "unit": "",
         "icon": "mdi:power-plug",
     },
+    "Line Flow": {
+        "name": "Line Flow",
+        "unit": "",
+        "icon": "mdi:transmission-tower",
+    },
+    "Battery Flow": {
+        "name": "Battery Flow",
+        "unit": "",
+        "icon": "mdi:battery",
+    },
+    "Load Connection Permission": {
+        "name": "Load Connection Permission",
+        "unit": "",
+        "icon": "mdi:power-plug",
+    },
+    "PV MPPT Flow": {
+        "name": "PV MPPT Flow",
+        "unit": "",
+        "icon": "mdi:solar-power-variant",
+    },
     "Grid Reconnect Waiting Time": {
         "name": "Grid Reconnect Waiting Time",
         "unit": "s",
@@ -1305,6 +1353,103 @@ SENSOR_TYPES = {
         "device_class": "energy",
         "state_class": "total_increasing",
         "icon": "mdi:home-lightning-bolt",
+    },
+    "Monthly Load Energy": {
+        "name": "Monthly Load Energy",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:home-lightning-bolt",
+    },
+    "Yearly Load Energy": {
+        "name": "Yearly Load Energy",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:home-lightning-bolt",
+    },
+    # The monthly and yearly counterparts of the battery pair above, and the
+    # four grid counters, all reported by devcode 6400 beside the lifetime
+    # keys they roll into (#115). A period counter and a lifetime counter are
+    # separate registers on this collector - the day's figure is not the
+    # lifetime figure since midnight - so each gets its own sensor rather than
+    # being derived from another.
+    "Battery Energy Month (Charge)": {
+        "name": "Battery Energy Month (Charge)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:battery-plus",
+    },
+    "Battery Energy Year (Charge)": {
+        "name": "Battery Energy Year (Charge)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:battery-plus",
+    },
+    "Battery Energy Month (Discharge)": {
+        "name": "Battery Energy Month (Discharge)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:battery-minus",
+    },
+    "Battery Energy Year (Discharge)": {
+        "name": "Battery Energy Year (Discharge)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:battery-minus",
+    },
+    "Grid Energy Today (Import)": {
+        "name": "Grid Energy Today (Import)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-import",
+    },
+    "Grid Energy Month (Import)": {
+        "name": "Grid Energy Month (Import)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-import",
+    },
+    "Grid Energy Year (Import)": {
+        "name": "Grid Energy Year (Import)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-import",
+    },
+    "Grid Energy Today (Export)": {
+        "name": "Grid Energy Today (Export)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-export",
+    },
+    "Grid Energy Month (Export)": {
+        "name": "Grid Energy Month (Export)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-export",
+    },
+    "Grid Energy Year (Export)": {
+        "name": "Grid Energy Year (Export)",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "icon": "mdi:transmission-tower-export",
+    },
+    "Reported Stored Energy Counter": {
+        "name": "Reported Stored Energy Counter",
+        "unit": UNITS["ENERGY"],
+        "device_class": "energy",
+        "entity_category": "diagnostic",
+        "icon": "mdi:counter",
     },
     # A text sensor for the same reason as the status readings above: the
     # charger names its stage ("Stop charging", "Discharge soft start") and no
@@ -1654,6 +1799,22 @@ SENSOR_TYPES = {
         "unit": "",
         "icon": "mdi:shield-sun",
         "entity_category": "diagnostic",
+    },
+    # The highest output power reached since midnight, which devcode 752
+    # reports beside the live figure: 2232 W against 486 W live (#95). It is
+    # the inverter's own daily high-water mark, so nothing already here holds
+    # it - Output Power is the instantaneous figure and no counter is a
+    # maximum. No other committed download sends a title that normalises to
+    # this key.
+    #
+    # Published without a state class: it steps down to the day's first
+    # reading at midnight, which is neither a measurement Home Assistant
+    # should average over the day nor a total it may treat as resetting.
+    "Today Peak Power": {
+        "name": "Today Peak Power",
+        "unit": UNITS["POWER"],
+        "device_class": "power",
+        "icon": "mdi:chart-bell-curve",
     },
 }
 

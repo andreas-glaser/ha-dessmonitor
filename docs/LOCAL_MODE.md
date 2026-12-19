@@ -25,6 +25,17 @@ device falls back to cloud. If both transports fail briefly, the last cloud
 snapshot remains available with Data Source `Cached Cloud`; cached readings do
 not provide an offline way to change inverter settings.
 
+A cloud control exists because the platform says it does, and it says so
+through one endpoint. When that endpoint is unavailable - a maintenance window,
+an authentication error - the controls are published from the last field list
+the platform gave for that device, so a hybrid entry with local control on can
+still write a setting over the local link while the cloud is down. Only the
+template is restored: the ids, the kinds and the option lists. No value comes
+with it, so a control the cloud has not answered for and that neither the
+telemetry nor the local link carries reads unknown until one of them does. A
+diagnostics download says which list a device's controls came from, under
+`control_reads.field_list_restored`.
+
 One API entry can configure up to 16 local collectors. Standalone local mode
 uses one collector per entry. All routes share one TCP listener safely and are
 routed by their exact configured source address.
@@ -230,15 +241,64 @@ first.
 
 ## Supported read-only drivers
 
+- Felicity Solar IVEM5048 via Wi-Fi Plug Pro-03. The read-only probe verified
+  function 03 on firmware 1.401 through tunnel 258, outer address 1 and
+  Modbus unit 1. Discovery requires an exact device type/subtype match.
+  Hybrid pairs only with cloud devcode 2490 on a verified collector and
+  inverter address that matches uniquely on both sides. Valid local readings
+  take precedence; missing readings fall back to cloud, including cached
+  cloud when the vendor is unavailable. Cached measurements keep their
+  original timestamps and may be stale. Energy remains cloud-sourced. The existing
+  status word also supplies seven power-flow and connection fields. On firmware
+  1.401, BMS SOC and Load Percentage use monotonic scheduling in the same
+  serialized polling loop. Each is attempted about every 30 seconds at core
+  intervals from 2 to 30 seconds, and about every 60 seconds at the 60-second
+  core interval. Short intervals stagger the reads by roughly half a period.
+  At 30 and 60 seconds both due registers are read sequentially in the same
+  core interval. The two additional read-only requests per period are
+  independent of the number of core polls.
+
+  Successful optional samples remain locally eligible for four periods
+  (120 or 240 seconds), measured from receipt. This leaves room for two
+  missed opportunities plus time for recovery. Brief failures preserve
+  the original timestamp and deadline. Confirmed invalid readings clear
+  the affected measurement. A reconnect can carry measurements only across
+  the same verified route.
+
+  After local eligibility ends, hybrid mode can label the last valid optional
+  sample `Held Local` instead of substituting a cloud reading that is older
+  or cannot be shown to be newer. The held value keeps the original timestamp
+  and does not advance device freshness or report a healthy transport.
+  During a prolonged cloud outage, templates can use the entity's
+  `reading_source` attribute (`Held Local`) and its `last_updated` measurement
+  timestamp to apply an age limit appropriate for the automation.
+  A valid cloud reading can take over only when its own offset-aware
+  measurement timestamp is demonstrably newer. An aggregate snapshot time
+  does not establish that order. Missing, invalid or older aliases leave the
+  held value in place. If several aliases qualify, the newest reading supplies
+  both the value and its timestamp. At startup, before a local measurement
+  exists, ordinary cloud fallback applies. A fresh local reading replaces the
+  hold. Confirmed invalidation and a mismatched route prevent holding.
+
+  Sustained polling and SmartESS coexistence were observed on a later
+  production build that includes this driver. Natural grid restoration
+  remains unverified. Only one local callback owner should use the
+  collector. If cloud uploads pause, stop local polling and check for a new
+  SmartESS timestamp before re-enabling local mode. Firmware determines
+  whether cloud uploads resume after the callback closes.
+
 - PI17/PI18 ASCII telemetry, with strict length and CRC validation. The inverter's
-  `PI` response selects P17's escaped CRC encoding or PI18's raw CRC encoding;
+  `PI` response selects P17's escaped CRC encoding or PI18's raw CRC encoding.
+  Some PI18 firmware escapes the CRC of its replies, so those are accepted in
+  either form;
   tunnel and cloud device codes do not select the field layout.
 - PI30 ASCII telemetry with verified `QPI` identification and a valid standard
   17- or 21-field `QPIGS` status response. Reports grid/output voltage and
   frequency, output power/load, battery voltage/current/charge estimate,
   temperature, PV voltage and charging current. The 21-field layout also
   supplies PV charging power. Other layouts and protocol IDs fail closed.
-  Energy totals are not implemented for PI30; settings are, from `QPIRI`.
+  Compatible extended layouts can also report the PV day counter via `QED`.
+  The PI30 lifetime energy counter is not implemented. Settings use `QPIRI`.
 - Standard SMG-family Modbus RTU telemetry, including cloud family devcode
   `2376`, with strict function-03, route, byte-count, and CRC validation.
 
@@ -272,6 +332,20 @@ first.
   hardware still has to decode - and the diagnostics download records the map
   that read each inverter beside the layout code it reported.
 
+Compatible extended PI30 inverters can report **Energy Today** via
+`QEDyyyymmdd`, using the date in Home Assistant's time zone. The device returns
+Wh and the sensor publishes kWh. In hybrid mode the existing sensor keeps its
+identity. Once a local reading has confirmed the day, the hybrid coordinator
+retains that day's last confirmed value across interruptions. A detailed cloud
+reading may advance it if it has an explicit timestamp for the same day. After
+midnight, a successful cloud update can supply the existing counter before the
+first new local reading. An old cached cloud counter is withheld. The inquiry
+runs once per minute when supported. A timeout or invalid reply backs off to
+five minutes, and an explicit NAK ends attempts for the current device session.
+Verified on an Axpert MAX 7200 (cloud devcode 2449, Eybond tunnel code 258).
+If the inverter and Home Assistant use different time zones, the query can
+select the wrong calendar day around midnight.
+
 PI30 reads its 17 or 21-field `QPIGS` status, and on a dual-MPPT inverter it
 also reads `QPIGS2` for the second string's current, voltage and charging
 power. That inquiry is optional: a collector that refuses it is never asked
@@ -294,8 +368,7 @@ or recorder history. Earlier incorrect readings are not rewritten.
 Device detection is bounded and uses read queries only, whether or not local
 control is turned on. Unsupported firmware fails closed instead of guessing
 register layouts. The Modbus helpers still implement function 03 alone: no
-write frame builder for them exists, because no vendor register map for that
-inverter family has been obtained.
+write frame builder for them exists. "SMG / Modbus writes" below says why.
 
 An explicitly configured tunnel code `2452` tries the P17/PI18 driver first,
 including when the collector reports `258` or `1`. Code `258` is shared by
@@ -429,6 +502,40 @@ list, such as a charging current, pairs on its figure. An undeclared
 selection takes the cloud path, and `control_transport` on the entity says
 which transport carried the write.
 
+#### Settings the inverter reports back
+
+A setting the collector returns among the telemetry is as stale as the cloud
+refresh that carried it. On an account polling the cloud every ten minutes,
+an Output Priority sensor showed a mode the inverter had left eight minutes
+earlier, while the local link had the new value in two and a half seconds
+(#93). With local control on, that sensor is published from the inverter's
+own read-back instead.
+
+The word published is the platform's, not the inverter's: the PI30 command
+calls its option 1 "Solar first" while the platform calls it "Solar Utility
+Bat", and the devcode profile maps that on to "Solar → Utility → Battery".
+An automation comparing the sensor against the string it has always read
+still matches, and no entity, unit or option is added.
+
+The read-back replaces a reading only where all of these hold, and the
+cloud's own figure stands otherwise:
+
+- Local control is on for the entry, and the collector is answering now. A
+  collector that has gone quiet never overrides a live cloud reading.
+- The cloud control and the local setting are the same register on this
+  devcode's evidence.
+- Exactly one of the platform's option codes translates to the value the
+  inverter reported, through the same table a write uses. Devcode 2477's
+  charger list is renumbered against the PI30 codes, so that devcode's
+  selections pair with nothing until a download declares them.
+- The reading already carries one of that control's own option labels, and no
+  other control on the device offers that label.
+
+A setting changed in the vendor app or on the inverter's panel is picked up on
+the local settings cycle, which is every 24 polls, so about two minutes at the
+default five-second interval. A write made from Home Assistant is published as
+soon as the inverter confirms it.
+
 ### Diagnosing a write
 
 **Settings → Devices & services → DessMonitor → your inverter → Download
@@ -467,9 +574,14 @@ it:
   above 99 A is sent as three digits for the *total* charging current, and
   nothing says it is for this one. Values above 99 A are left out of the
   offered list.
-- **SMG / Modbus writes.** A Modbus write names a holding register by number,
-  and no vendor register map for this inverter family could be obtained. The
-  driver carries no write support at all rather than a plausible address.
+- **SMG / Modbus writes.** The published protocol document this driver reads
+  by lists writable settings, among them output priority at register `301` and
+  battery charging priority at `331`. It is one document for a family whose
+  firmware varies, though, and its output priority stops at `2` where
+  inverters in this family also offer `SUB`. The driver does not read either
+  register yet, so it carries no write support. A reading of both registers
+  before and after the setting is changed, on the inverter in question,
+  settles it (#120).
 - **The inverter clock (`DAT`).** Sources disagree on whether PI30 takes 12 or
   14 digits, and the PI18 read-back is a `T` query this integration does not
   issue. A vendor protocol document for one model settles it.
@@ -617,9 +729,26 @@ logger:
     custom_components.dessmonitor: debug
 ```
 
-Debug messages avoid authentication tokens and full protocol payloads, but may
-include collector product numbers, device serials, private IP addresses, and
-live readings. Review logs and reports before sharing them.
+Debug messages avoid authentication tokens and the inverter payloads
+themselves, but may include collector product numbers, device serials, private
+IP addresses, and live readings. Review logs and reports before sharing them.
+
+To see the frames as well - only when a maintainer asks, because these carry
+whatever the inverter answered - name their own logger beside the one above:
+
+```yaml
+logger:
+  logs:
+    custom_components.dessmonitor: debug
+    custom_components.dessmonitor.local.server.frames: debug
+```
+
+That adds a `request=` and a `response=` line per exchange, each rendering the
+payload twice: as hex, and as text for the printable bytes. The tunnel carries
+two kinds of traffic and the two renderings read one each - a PI30 or P17
+command is ASCII with a binary checksum on the end, while SMG is Modbus, where
+every byte is a number. A payload longer than 192 bytes is cut, which a
+trailing `...` says; no normal reply reaches that.
 
 ## Testing discovery diagnostics from dev
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from binascii import crc_hqx
+from datetime import datetime
 
 import pytest
 
@@ -14,6 +15,7 @@ from custom_components.dessmonitor.local.drivers import (
     discover_supported_devices,
 )
 from custom_components.dessmonitor.local.pi30 import (
+    PV_ENERGY_TODAY,
     discover_pi30,
     parse_pi30_response,
     query_pi30,
@@ -70,10 +72,23 @@ async def test_discovery_and_polling_identify_pi30_on_known_routes(route) -> Non
     assert values["PV Charge Power"] == 180
     assert values["Output Active Power"] == 987
     assert values["Operating mode"] == "Battery"
-    assert set(commands) <= {"QPI", "QID", "QVFW", "QPIRI", "QPIGS", "QPIGS2", "QMOD"}
+    assert {
+        command[:3] if command.startswith("QED") else command for command in commands
+    } <= {"QPI", "QID", "QVFW", "QPIRI", "QPIGS", "QPIGS2", "QMOD", "QED"}
 
 
-@pytest.mark.parametrize("command", ["POP02", "PBDV10.5", "QPI\rPOP02", "", "QUNKNOWN"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "POP02",
+        "PBDV10.5",
+        "QPI\rPOP02",
+        "",
+        "QUNKNOWN",
+        "QED2026125",
+        "QED20261205\rPOP02",
+    ],
+)
 async def test_queries_cannot_send_writes_or_unimplemented_commands(command) -> None:
     async def send(*_args):
         pytest.fail("invalid command reached the transport")
@@ -252,7 +267,9 @@ async def test_unsupported_optional_mode_does_not_disable_status_polling() -> No
         values = await Pi30Driver().poll(send, device, cycle=cycle)
         assert values["Battery Voltage"] == 12.8
         assert "Operating mode" not in values
-    assert commands == ["QPIGS", "QPIGS2", "QMOD", "QPIGS"]
+    assert [
+        command[:3] if command.startswith("QED") else command for command in commands
+    ] == ["QPIGS", "QPIGS2", "QMOD", "QED", "QPIGS"]
 
 
 async def test_dual_pv_power_is_local_and_sums_in_watts() -> None:
@@ -261,7 +278,7 @@ async def test_dual_pv_power_is_local_and_sums_in_watts() -> None:
     async def send(payload, _code, _route):
         command = payload[:-3].decode()
         replies = {"QPIGS": STATUS, "QPIGS2": "06.6 283.1 00320 ", "QMOD": "B"}
-        return wire(b"(" + replies[command].encode())
+        return wire(b"(" + replies.get(command, "NAK").encode())
 
     values = await Pi30Driver().poll(send, _device(), cycle=1)
     assert values["PV1 Charger Power"] == 180
@@ -279,7 +296,7 @@ async def test_pv2_timeout_clears_stale_local_power_for_cloud_fallback() -> None
         if command == "QPIGS2" and unavailable:
             raise TimeoutError
         replies = {"QPIGS": STATUS, "QPIGS2": "06.6 283.1 00320 ", "QMOD": "B"}
-        return wire(b"(" + replies[command].encode())
+        return wire(b"(" + replies.get(command, "NAK").encode())
 
     device = _device()
     driver = Pi30Driver()
@@ -432,3 +449,135 @@ def test_extended_flags_are_still_validated_in_a_longer_reply() -> None:
     fields[20] = "1111"
     with pytest.raises(ProtocolError, match="extended status flags"):
         parse_pi30_response("QPIGS", wire(b"(" + " ".join(fields).encode()))
+
+
+@pytest.mark.parametrize("data", [b"2041", b"0000204.1", b"000020410"])
+def test_daily_pv_energy_rejects_malformed_readings(data: bytes) -> None:
+    with pytest.raises(ProtocolError, match="daily PV energy"):
+        parse_pi30_response("QED20261205", wire(b"(" + data))
+
+
+async def test_daily_pv_energy_rollover_and_timeout_backoff(monkeypatch) -> None:
+    """A missing reading must not stop fast telemetry or publish yesterday."""
+    from custom_components.dessmonitor.local import drivers
+
+    current = datetime(2026, 12, 4, 23, 59, 55)
+    clock = 0.0
+    commands = []
+    monkeypatch.setattr(drivers.dt_util, "now", lambda: current)
+    monkeypatch.setattr(drivers, "monotonic", lambda: clock)
+
+    async def send(payload, _code, _route):
+        command = payload[:-3].decode()
+        commands.append(command)
+        if command == "QED20261204":
+            return bytes.fromhex("28303030323336323353440d")
+        if command == "QED20261205":
+            if clock < 361:
+                raise TimeoutError
+            return bytes.fromhex("28303030303230343159370d")
+        return wire(b"(" + (STATUS if command == "QPIGS" else "NAK").encode())
+
+    device = _device()
+    driver = Pi30Driver()
+    device.values.update(await driver.poll(send, device, cycle=0))
+    assert device.values[PV_ENERGY_TODAY] == 23.623
+    current = datetime(2026, 12, 5, 0, 0)
+    for clock in (5, 60, 65):
+        device.values.update(await driver.poll(send, device, cycle=1))
+        assert PV_ENERGY_TODAY not in device.values
+        assert device.values["PV Voltage"] == 103.8
+    assert commands.count("QED20261205") == 1
+    clock = 361
+    device.values.update(await driver.poll(send, device, cycle=2))
+    assert device.values[PV_ENERGY_TODAY] == 2.041
+
+
+async def test_a_session_lost_on_the_next_address_keeps_the_inverter_found() -> None:
+    """The #98 shape on PI30: a drop mid-sweep must not discard address 1."""
+    seen: list[int] = []
+
+    async def send(payload, code, address):
+        seen.append(address)
+        if address >= 2:
+            raise ConnectionError("local collector connection closed")
+        if not payload.startswith(b"Q") or (code, address) != (2452, 1):
+            return b""
+        command = payload[:-3].decode("ascii")
+        responses = {
+            "QPI": "PI30",
+            "QID": "12345678901234",
+            "QVFW": "VERFW:00001.20",
+            "QPIGS": STATUS,
+        }
+        return wire(b"(" + responses.get(command, "NAK").encode("ascii"))
+
+    result = await discover_pi30(
+        send,
+        collector_product_number="TEST",
+        configured_device_code=2452,
+        max_address=4,
+    )
+
+    assert [inverter.serial for inverter in result.inverters] == ["12345678901234"]
+    assert max(seen) == 2
+
+
+async def test_a_pi30_session_lost_before_identification_is_reported_as_itself() -> (
+    None
+):
+    """With nothing identified, the lost connection is raised unchanged."""
+
+    async def send(payload, code, address):
+        raise ConnectionError("local collector connection closed")
+
+    with pytest.raises(ConnectionError):
+        await discover_pi30(
+            send,
+            collector_product_number="TEST",
+            configured_device_code=2452,
+            max_address=4,
+        )
+
+
+def test_the_thirteen_field_pv2_layout_reads_power_from_its_own_field() -> None:
+    """The third field there is the second controller's battery voltage.
+
+    Reading the first three positions regardless of count published that
+    voltage as PV2 charging power - about 54 W on a 48 V bank, which is a
+    plausible-looking figure in a plausible range, so nothing reported it.
+    The same reply also carries the array's total.
+    """
+    payload = (
+        b"(06.6 283.1 54.0 01881 00000000 02.0 0480 04.4 190.2 54.0 0790 110 02671"
+    )
+    assert parse_pi30_response("QPIGS2", wire(payload)) == {
+        "PV2 Charger Current": 6.6,
+        "PV2 Voltage": 283.1,
+        "PV2 Charger Power": 1881.0,
+        "PV Total Charger Power": 2671.0,
+    }
+
+
+def test_the_second_ac_output_layout_publishes_no_pv_reading() -> None:
+    """Eleven fields are a split-phase machine's L2 measurements.
+
+    Read as PV2 they gave 230 A of current, 50 V and 230 W, each inside its
+    range cap. No reading at all is the honest answer.
+    """
+    payload = b"(230.0 50.0 0230 0220 002 00 00 0 0 0 0"
+    with pytest.raises(ProtocolError, match="no PV measurements"):
+        parse_pi30_response("QPIGS2", wire(payload))
+
+
+def test_the_dc_link_voltage_is_published() -> None:
+    """QPIGS field 8, asked for by a local-only owner in #100.
+
+    It was parsed and then discarded because no canonical reading existed to
+    resolve it to. One does now.
+    """
+    values = parse_pi30_response("QPIGS", wire(b"(" + STATUS.encode()))
+    assert values["BUS Voltage"] == 400.0
+    # The charge controller's own battery measurement stays out: a second
+    # battery voltage beside the inverter's is not interpretable unasked.
+    assert "Battery Voltage from SCC" not in values

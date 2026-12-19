@@ -247,6 +247,20 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
         if stamp != self._last_cloud_sample:
             self._last_cloud_sample = stamp
             value = first_control_value(points, *self._value_titles) or value
+        confirmed = getattr(coordinator, "confirmed_write", None)
+        if confirmed is not None:
+            value = control_value(confirmed(self._device_sn, self._param_id)) or value
+        # Only where the cloud has nothing: the inverter's own read-back, in
+        # the platform's spelling, which a hybrid entry with local control on
+        # can answer when the cloud has not (#111). It is deliberately not
+        # cached - see ``control_readback`` - so the cloud's value replaces it
+        # the moment one arrives.
+        from_readback = False
+        if value is None:
+            readback = getattr(coordinator, "control_readback", None)
+            if readback is not None:
+                value = control_value(readback(self._device_sn, self._param_id))
+                from_readback = value is not None
         if value is not None:
             # A vendor may report a setting in a spelling it does not offer,
             # such as 60.0 for an option keyed "60.00". The option's own key is
@@ -258,7 +272,9 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
                     if value in self._all_options or value in self._all_options.values()
                     else matched
                 )
-                if self._device_sn in coordinator.ctrl_value_cache:
+                if not from_readback and self._device_sn in (
+                    coordinator.ctrl_value_cache
+                ):
                     cached[self._param_id] = self._current_value
         self._refresh_options()
         super()._handle_coordinator_update()

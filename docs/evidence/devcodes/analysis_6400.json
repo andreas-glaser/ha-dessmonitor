@@ -1,0 +1,2420 @@
+{
+  "data": {
+    "integration": {
+      "version": "3.1.0",
+      "connection_type": "cloud",
+      "local_mode": "disabled",
+      "local_control": "disabled",
+      "api_profile": "dessmonitor_ess"
+    },
+    "coordinator": {
+      "last_update_success": true,
+      "update_interval_seconds": 300.0,
+      "cloud_revision": 2,
+      "devices_in_snapshot": 1,
+      "hybrid": false,
+      "local_only": false,
+      "devices_on_a_retained_cloud_payload": 0
+    },
+    "devices": [
+      {
+        "report_version": 7,
+        "source": "integration_diagnostics",
+        "api_profile": "dessmonitor_ess",
+        "integration_version": "3.1.0",
+        "devcode": 6400,
+        "device_identity": "sha256:4e7c26114c96",
+        "collector_identity": "sha256:fded680095c4",
+        "device_address": 1,
+        "support": {
+          "status": "unsupported",
+          "profile": null,
+          "known_inverters": [],
+          "resolved": 14,
+          "unresolved": 64,
+          "total": 78,
+          "excluded": {
+            "attribute_readings": 3,
+            "declared_settings": 0,
+            "declared_absent": 0
+          },
+          "sensors": 14,
+          "unresolved_with_unit": [
+            {
+              "title": "AC Output Active Power",
+              "unit": "W",
+              "sample": "503"
+            },
+            {
+              "title": "AC Output Rating Active Power",
+              "unit": "W",
+              "sample": "12000"
+            },
+            {
+              "title": "AC Output Rating Apparent Power",
+              "unit": "VA",
+              "sample": "12000"
+            },
+            {
+              "title": "AC Output Rating Current",
+              "unit": "A",
+              "sample": "52.1"
+            },
+            {
+              "title": "AC Output Rating Frequency",
+              "unit": "Hz",
+              "sample": "50.0"
+            },
+            {
+              "title": "AC Output Rating Voltage",
+              "unit": "V",
+              "sample": "230.0"
+            },
+            {
+              "title": "AC1 Output Apparent Power",
+              "unit": "VA",
+              "sample": "597"
+            },
+            {
+              "title": "AC1 Output Frequency",
+              "unit": "Hz",
+              "sample": "50.0"
+            },
+            {
+              "title": "AC1 Output Voltage",
+              "unit": "V",
+              "sample": "229.8"
+            },
+            {
+              "title": "AC2 Output Frequency",
+              "unit": "Hz",
+              "sample": "50.0"
+            },
+            {
+              "title": "AC2 Output Voltage",
+              "unit": "V",
+              "sample": "229.8"
+            },
+            {
+              "title": "Annual battery charge",
+              "unit": "Wh",
+              "sample": "380000"
+            },
+            {
+              "title": "Annual discharge of the battery",
+              "unit": "Wh",
+              "sample": "311200"
+            },
+            {
+              "title": "Annual electricity consumption by load",
+              "unit": "Wh",
+              "sample": "596800"
+            },
+            {
+              "title": "Annual electricity generation",
+              "unit": "Wh",
+              "sample": "610900"
+            },
+            {
+              "title": "Battery Bulk Voltage",
+              "unit": "V",
+              "sample": "54.8"
+            },
+            {
+              "title": "Battery Capacity",
+              "unit": "%",
+              "sample": "79"
+            },
+            {
+              "title": "Battery discharge power",
+              "unit": "W",
+              "sample": "526.0"
+            },
+            {
+              "title": "Battery Float Voltage",
+              "unit": "V",
+              "sample": "54.8"
+            },
+            {
+              "title": "Battery Rating Voltage",
+              "unit": "V",
+              "sample": "48.0"
+            },
+            {
+              "title": "Battery Re-Charge Voltage",
+              "unit": "V",
+              "sample": "50.0"
+            },
+            {
+              "title": "Battery Re-Discharge Voltage",
+              "unit": "V",
+              "sample": "53.0"
+            },
+            {
+              "title": "Charging energy of day",
+              "unit": "Wh",
+              "sample": "11500"
+            },
+            {
+              "title": "Discharging energy of day",
+              "unit": "Wh",
+              "sample": "6300"
+            },
+            {
+              "title": "Feed-grid energy",
+              "unit": "W",
+              "sample": "0.0"
+            },
+            {
+              "title": "Feed-grid energy of day",
+              "unit": "Wh",
+              "sample": "0"
+            },
+            {
+              "title": "Grid buys electricity annually",
+              "unit": "Wh",
+              "sample": "133900"
+            },
+            {
+              "title": "Grid energy",
+              "unit": "W",
+              "sample": "0.0"
+            },
+            {
+              "title": "Grid energy of day",
+              "unit": "Wh",
+              "sample": "3100"
+            },
+            {
+              "title": "Grid Rating Current",
+              "unit": "A",
+              "sample": "52.1"
+            },
+            {
+              "title": "Grid Rating Voltage",
+              "unit": "V",
+              "sample": "230.0"
+            },
+            {
+              "title": "Grid sells electricity annually",
+              "unit": "Wh",
+              "sample": "0"
+            },
+            {
+              "title": "Max AC Charging Current",
+              "unit": "A",
+              "sample": "2.0"
+            },
+            {
+              "title": "Max Charging Current",
+              "unit": "A",
+              "sample": "40.0"
+            },
+            {
+              "title": "Month generation",
+              "unit": "Wh",
+              "sample": "197000"
+            },
+            {
+              "title": "Monthly battery charge",
+              "unit": "Wh",
+              "sample": "113700"
+            },
+            {
+              "title": "Monthly battery discharge",
+              "unit": "Wh",
+              "sample": "86600"
+            },
+            {
+              "title": "Monthly electricity consumption of the load",
+              "unit": "Wh",
+              "sample": "174600"
+            },
+            {
+              "title": "Output load energy of day",
+              "unit": "Wh",
+              "sample": "15200"
+            },
+            {
+              "title": "Output Load Percent",
+              "unit": "%",
+              "sample": "5"
+            },
+            {
+              "title": "Power grid buys electricity every month",
+              "unit": "Wh",
+              "sample": "22700"
+            },
+            {
+              "title": "Power grid sells electricity monthly",
+              "unit": "Wh",
+              "sample": "0"
+            },
+            {
+              "title": "PV1 Charging Power",
+              "unit": "W",
+              "sample": "0"
+            },
+            {
+              "title": "PV1 Input Current",
+              "unit": "A",
+              "sample": "0"
+            },
+            {
+              "title": "PV1 Input Voltage",
+              "unit": "V",
+              "sample": "0.0"
+            },
+            {
+              "title": "PV2 Charging power",
+              "unit": "W",
+              "sample": "0"
+            },
+            {
+              "title": "PV2 Input current",
+              "unit": "A",
+              "sample": "0.0"
+            },
+            {
+              "title": "PV2 Input voltage",
+              "unit": "V",
+              "sample": "0.0"
+            },
+            {
+              "title": "Today generation",
+              "unit": "Wh",
+              "sample": "19000"
+            },
+            {
+              "title": "Total charging energy",
+              "unit": "Wh",
+              "sample": "380000"
+            },
+            {
+              "title": "Total discharging energy",
+              "unit": "Wh",
+              "sample": "311200"
+            },
+            {
+              "title": "Total feed-grid energy",
+              "unit": "Wh",
+              "sample": "0"
+            },
+            {
+              "title": "Total generation",
+              "unit": "Wh",
+              "sample": "610900"
+            },
+            {
+              "title": "Total grid energy",
+              "unit": "Wh",
+              "sample": "133900"
+            },
+            {
+              "title": "Total output load energy",
+              "unit": "Wh",
+              "sample": "596800"
+            }
+          ],
+          "unresolved_without_unit": [
+            "AC Input Range",
+            "AC2 Output Status",
+            "Battery Type",
+            "Machine Type",
+            "Main CPU Firmware Version",
+            "Model",
+            "Output Source Priority",
+            "Parallel Max Num",
+            "Secondary CPU Firmware Version"
+          ]
+        },
+        "readings": [
+          {
+            "title": "id",
+            "value": "",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Timestamp",
+            "value": "2026-12-13 21:21:07",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "SN",
+            "value": "",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Machine Type",
+            "value": "Off Grid",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Main CPU Firmware Version",
+            "value": "00015.15",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Secondary CPU Firmware Version",
+            "value": "00077.11",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Grid Voltage",
+            "value": "203.4",
+            "unit": "V",
+            "resolved_key": "Grid Voltage",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Grid Frequency",
+            "value": "50.0",
+            "unit": "Hz",
+            "resolved_key": "Grid Frequency",
+            "sensor_unit": "Hz"
+          },
+          {
+            "title": "PV1 Input Voltage",
+            "value": "0.0",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV2 Input current",
+            "value": "0.0",
+            "unit": "A",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV2 Input voltage",
+            "value": "0.0",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV1 Charging Power",
+            "value": "0",
+            "unit": "W",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV2 Charging power",
+            "value": "0",
+            "unit": "W",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery Voltage",
+            "value": "52.6",
+            "unit": "V",
+            "resolved_key": "Battery Voltage",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Battery Capacity",
+            "value": "79",
+            "unit": "%",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery Charging Current",
+            "value": "0",
+            "unit": "A",
+            "resolved_key": "Battery Charging Current",
+            "sensor_unit": "A"
+          },
+          {
+            "title": "Battery Discharge Current",
+            "value": "10",
+            "unit": "A",
+            "resolved_key": "Battery Discharge Current",
+            "sensor_unit": "A"
+          },
+          {
+            "title": "AC1 Output Voltage",
+            "value": "229.8",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC1 Output Frequency",
+            "value": "50.0",
+            "unit": "Hz",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC2 Output Voltage",
+            "value": "229.8",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC2 Output Frequency",
+            "value": "50.0",
+            "unit": "Hz",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC1 Output Apparent Power",
+            "value": "597",
+            "unit": "VA",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC Output Active Power",
+            "value": "503",
+            "unit": "W",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Output Load Percent",
+            "value": "5",
+            "unit": "%",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC2 Output Status",
+            "value": "On",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Grid Rating Voltage",
+            "value": "230.0",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Grid Rating Current",
+            "value": "52.1",
+            "unit": "A",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery Rating Voltage",
+            "value": "48.0",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC Output Rating Voltage",
+            "value": "230.0",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC Output Rating Current",
+            "value": "52.1",
+            "unit": "A",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC Output Rating Frequency",
+            "value": "50.0",
+            "unit": "Hz",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC Output Rating Apparent Power",
+            "value": "12000",
+            "unit": "VA",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC Output Rating Active Power",
+            "value": "12000",
+            "unit": "W",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery Re-Charge Voltage",
+            "value": "50.0",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery Bulk Voltage",
+            "value": "54.8",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery Float Voltage",
+            "value": "54.8",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery Type",
+            "value": "Lib",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Max AC Charging Current",
+            "value": "2.0",
+            "unit": "A",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Max Charging Current",
+            "value": "40.0",
+            "unit": "A",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC Input Range",
+            "value": "Utility",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Output Source Priority",
+            "value": "Solar Bat Utility",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Charger Source Priority",
+            "value": "Only Solar Charging Permitted",
+            "unit": "",
+            "resolved_key": "Charger Source Priority",
+            "sensor_unit": null
+          },
+          {
+            "title": "Parallel Max Num",
+            "value": "12",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery Re-Discharge Voltage",
+            "value": "53.0",
+            "unit": "V",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "BUS Voltage",
+            "value": "364",
+            "unit": "v",
+            "resolved_key": "Bus Voltage",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Battery charging power",
+            "value": "0.0",
+            "unit": "W",
+            "resolved_key": "Battery Charging Power",
+            "sensor_unit": "W"
+          },
+          {
+            "title": "PV1 Input Current",
+            "value": "0",
+            "unit": "A",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Battery Voltage From SCC",
+            "value": "0.0",
+            "unit": "V",
+            "resolved_key": "Battery Voltage From SCC",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Battery discharge power",
+            "value": "526.0",
+            "unit": "W",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Load Status",
+            "value": "Load on",
+            "unit": "",
+            "resolved_key": "Load Status",
+            "sensor_unit": null
+          },
+          {
+            "title": "Feed-grid energy",
+            "value": "0.0",
+            "unit": "W",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Grid energy",
+            "value": "0.0",
+            "unit": "W",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Model",
+            "value": "Battery Mode",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Today generation",
+            "value": "19000",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Month generation",
+            "value": "197000",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Annual electricity generation",
+            "value": "610900",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Total generation",
+            "value": "610900",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Output load energy of day",
+            "value": "15200",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Monthly electricity consumption of the load",
+            "value": "174600",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Annual electricity consumption by load",
+            "value": "596800",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Total output load energy",
+            "value": "596800",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Charging energy of day",
+            "value": "11500",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Monthly battery charge",
+            "value": "113700",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Annual battery charge",
+            "value": "380000",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Total charging energy",
+            "value": "380000",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Discharging energy of day",
+            "value": "6300",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Monthly battery discharge",
+            "value": "86600",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Annual discharge of the battery",
+            "value": "311200",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Total discharging energy",
+            "value": "311200",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Grid energy of day",
+            "value": "3100",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Power grid buys electricity every month",
+            "value": "22700",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Grid buys electricity annually",
+            "value": "133900",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Total grid energy",
+            "value": "133900",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Feed-grid energy of day",
+            "value": "0",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Power grid sells electricity monthly",
+            "value": "0",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Grid sells electricity annually",
+            "value": "0",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Total feed-grid energy",
+            "value": "0",
+            "unit": "Wh",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "outpower",
+            "value": "0.0000",
+            "unit": "kW",
+            "resolved_key": "outpower",
+            "sensor_unit": "kW"
+          },
+          {
+            "title": "energyToday",
+            "value": "19.0000",
+            "unit": "kWh",
+            "resolved_key": "energyToday",
+            "sensor_unit": "kWh"
+          },
+          {
+            "title": "energyTotal",
+            "value": "610.9000",
+            "unit": "kWh",
+            "resolved_key": "energyTotal",
+            "sensor_unit": "kWh"
+          },
+          {
+            "title": "Data Source",
+            "value": "Cloud",
+            "unit": "",
+            "resolved_key": "Data Source",
+            "sensor_unit": null
+          }
+        ],
+        "observed_values": {
+          "AC Input Range": {
+            "values": [
+              "Utility"
+            ],
+            "observations": 2,
+            "truncated": false
+          },
+          "AC2 Output Status": {
+            "values": [
+              "On"
+            ],
+            "observations": 2,
+            "truncated": false
+          },
+          "Battery Type": {
+            "values": [
+              "Lib"
+            ],
+            "observations": 2,
+            "truncated": false
+          },
+          "Charger Source Priority": {
+            "values": [
+              "Only Solar Charging Permitted"
+            ],
+            "observations": 2,
+            "truncated": false
+          },
+          "Load Status": {
+            "values": [
+              "Load on"
+            ],
+            "observations": 2,
+            "truncated": false
+          },
+          "Machine Type": {
+            "values": [
+              "Off Grid"
+            ],
+            "observations": 2,
+            "truncated": false
+          },
+          "Model": {
+            "values": [
+              "Battery Mode"
+            ],
+            "observations": 2,
+            "truncated": false
+          },
+          "Output Source Priority": {
+            "values": [
+              "Solar Bat Utility"
+            ],
+            "observations": 2,
+            "truncated": false
+          }
+        },
+        "entity_inventory": {
+          "by_sensor": {
+            "Battery Charging Current": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Battery Charging Power": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Battery Discharge Current": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Battery Voltage": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Battery Voltage From SCC": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Bus Voltage": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Charger Source Priority": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Data Source": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Grid Frequency": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Grid Voltage": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Last Reading Received": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Load Status": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Output Frequency": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "Output Voltage": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "ac_input_range": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "ac_output_mode": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "back_to_discharge_capacity": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "back_to_discharge_voltage": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "back_to_grid_capacity": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "back_to_grid_voltage": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_capacity_to_turn_off_ac2": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_capacity_to_turn_on_ac2": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_cut_off_capacity": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_cut_off_voltage": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_equalization": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_equalization_time": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_equalization_time_out": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_type": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_voltage_to_turn_off_ac2": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "battery_voltage_to_turn_on_ac2": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "bulk_charging_voltage": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "buzzer": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "bypass_function": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "charge_time_to_turn_on_ac2": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "charging_source_priority": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "data_log_storage_period": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "discharge_time_to_turn_off_ac2": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "earth_led_calibration": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "energyToday": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "energyTotal": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "equalization_period": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "equalization_voltage": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "erase_all_data_log": {
+              "platform": "button",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "float_charging_voltage": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "lcd_sleep_time": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "max._ac_charging_current": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "max._charging_current": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "maximum_battery_discharge_current": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "ng_bonding": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "outpower": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "output_source_priority": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "over_temperature_auto_restart": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "overload_auto_restart": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "power_saving_function": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "real_time_activate_battery_equalization": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "restore_to_default": {
+              "platform": "button",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "reverse_led_calibration": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "status": {
+              "platform": "binary_sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "time_interval_to_turn_off_ac2": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            },
+            "time_interval_to_turn_on_ac2": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 1,
+              "name_customised": false,
+              "states": []
+            }
+          }
+        },
+        "control_fields": [
+          {
+            "name": "AC Input Range",
+            "value": "Utility",
+            "unit": "",
+            "options": [
+              "12336: Generator",
+              "12337: Utility",
+              "12338: Generator-Sensitive"
+            ],
+            "id": "bse_ac_input_range"
+          },
+          {
+            "name": "AC Output mode",
+            "value": "Single Machine Output",
+            "unit": "",
+            "options": [
+              "0: Single Machine Output",
+              "1: Parallel Output",
+              "2: Phase 1 Of 3 Phase Output",
+              "3: Phase 2 Of 3 Phase Output",
+              "4: Phase 3 Of 3 Phase Output",
+              "5: Phase 1 of 2 Phase Output",
+              "6: Phase 2 of 2 Phase Output(120°)",
+              "7: Phase 2 of 2 Phase Output(180°)"
+            ],
+            "id": "bse_ac_output_mode"
+          },
+          {
+            "name": "Back to Discharge Capacity",
+            "value": "50",
+            "unit": "",
+            "options": [
+              "010: 10",
+              "015: 15",
+              "020: 20",
+              "025: 25",
+              "030: 30",
+              "035: 35",
+              "040: 40",
+              "045: 45",
+              "050: 50",
+              "055: 55",
+              "060: 60",
+              "065: 65",
+              "070: 70",
+              "075: 75",
+              "080: 80",
+              "085: 85",
+              "090: 90",
+              "095: 95",
+              "100: 100"
+            ],
+            "id": "bat_battery_redischarge_capacity"
+          },
+          {
+            "name": "Back to Discharge Voltage",
+            "value": "53.0",
+            "unit": "",
+            "options": [
+              "0.0: FULL",
+              "48.0: 48.0",
+              "49.0: 49.0",
+              "50.0: 50.0",
+              "51.0: 51.0",
+              "52.0: 52.0",
+              "53.0: 53.0",
+              "54.0: 54.0",
+              "55.0: 55.0",
+              "56.0: 56.0",
+              "57.0: 57.0",
+              "58.0: 58.0",
+              "59.0: 59.0",
+              "60.0: 60.0",
+              "61.0: 61.0",
+              "62.0: 62.0"
+            ],
+            "id": "bat_battery_dischargevoltage"
+          },
+          {
+            "name": "Back to Grid Capacity",
+            "value": "40",
+            "unit": "",
+            "options": [
+              "005: 5",
+              "010: 10",
+              "015: 15",
+              "020: 20",
+              "025: 25",
+              "030: 30",
+              "035: 35",
+              "040: 40",
+              "045: 45",
+              "050: 50",
+              "055: 55",
+              "060: 60",
+              "065: 65",
+              "070: 70",
+              "075: 75",
+              "080: 80",
+              "085: 85",
+              "090: 90",
+              "095: 95"
+            ],
+            "id": "bat_battery_recharge_capacity"
+          },
+          {
+            "name": "Back to Grid Voltage",
+            "value": "50.0",
+            "unit": "",
+            "options": [
+              "44.0: 44.0",
+              "45.0: 45.0",
+              "46.0: 46.0",
+              "47.0: 47.0",
+              "48.0: 48.0",
+              "49.0: 49.0",
+              "50.0: 50.0",
+              "51.0: 51.0",
+              "52.0: 52.0",
+              "53.0: 53.0",
+              "54.0: 54.0",
+              "55.0: 55.0",
+              "56.0: 56.0"
+            ],
+            "id": "bat_battery_charging_voltage"
+          },
+          {
+            "name": "Battery Capacity to Turn Off AC2",
+            "value": "20",
+            "unit": "",
+            "options": [
+              "000: 0",
+              "005: 5",
+              "010: 10",
+              "015: 15",
+              "020: 20",
+              "025: 25",
+              "030: 30",
+              "035: 35",
+              "040: 40",
+              "045: 45",
+              "050: 50",
+              "055: 55",
+              "060: 60",
+              "065: 65",
+              "070: 70",
+              "075: 75",
+              "080: 80",
+              "085: 85",
+              "090: 90",
+              "095: 95"
+            ],
+            "id": "bat_battery_capacity_turnoff"
+          },
+          {
+            "name": "Battery Capacity to Turn On AC2",
+            "value": "25",
+            "unit": "",
+            "options": [
+              "005: 5",
+              "010: 10",
+              "015: 15",
+              "020: 20",
+              "025: 25",
+              "030: 30",
+              "035: 35",
+              "040: 40",
+              "045: 45",
+              "050: 50",
+              "055: 55",
+              "060: 60",
+              "065: 65",
+              "070: 70",
+              "075: 75",
+              "080: 80",
+              "085: 85",
+              "090: 90",
+              "095: 95",
+              "100: 100"
+            ],
+            "id": "bat_turnoff_capacity"
+          },
+          {
+            "name": "Battery Cut-off Capacity",
+            "value": "10",
+            "unit": "",
+            "options": [
+              "000: 0",
+              "005: 5",
+              "010: 10",
+              "015: 15",
+              "020: 20",
+              "025: 25",
+              "030: 30",
+              "035: 35",
+              "040: 40",
+              "045: 45",
+              "050: 50",
+              "055: 55",
+              "060: 60",
+              "065: 65",
+              "070: 70",
+              "075: 75",
+              "080: 80",
+              "085: 85",
+              "090: 90"
+            ],
+            "id": "bat_battery_under_capacity"
+          },
+          {
+            "name": "Battery Cut-off Voltage",
+            "value": "42.2",
+            "unit": "V",
+            "id": "bat_battery_cut_off_voltage"
+          },
+          {
+            "name": "Battery Equalization",
+            "value": "Enable",
+            "unit": "",
+            "options": [
+              "48: Disable",
+              "49: Enable"
+            ],
+            "id": "bat_battery_equalization"
+          },
+          {
+            "name": "Battery Equalization Time",
+            "value": "60",
+            "unit": "",
+            "options": [
+              "005: 5",
+              "010: 10",
+              "015: 15",
+              "020: 20",
+              "025: 25",
+              "030: 30",
+              "035: 35",
+              "040: 40",
+              "045: 45",
+              "050: 50",
+              "055: 55",
+              "060: 60",
+              "065: 65",
+              "070: 70",
+              "075: 75",
+              "080: 80",
+              "085: 85",
+              "090: 90",
+              "095: 95",
+              "100: 100",
+              "105: 105",
+              "110: 110",
+              "115: 115",
+              "120: 120",
+              "125: 125",
+              "130: 130",
+              "135: 135",
+              "140: 140",
+              "145: 145",
+              "150: 150",
+              "155: 155",
+              "160: 160",
+              "165: 165",
+              "170: 170",
+              "175: 175",
+              "180: 180",
+              "185: 185",
+              "190: 190",
+              "195: 195",
+              "200: 200",
+              "205: 205",
+              "210: 210",
+              "215: 215",
+              "220: 220",
+              "225: 225",
+              "230: 230",
+              "235: 235",
+              "240: 240",
+              "245: 245",
+              "250: 250",
+              "255: 255",
+              "260: 260",
+              "265: 265",
+              "270: 270",
+              "275: 275",
+              "280: 280",
+              "285: 285",
+              "290: 290",
+              "295: 295",
+              "300: 300",
+              "305: 305",
+              "310: 310",
+              "315: 315",
+              "320: 320",
+              "325: 325",
+              "330: 330",
+              "335: 335",
+              "340: 340",
+              "345: 345",
+              "350: 350",
+              "355: 355",
+              "360: 360",
+              "365: 365",
+              "370: 370",
+              "375: 375",
+              "380: 380",
+              "385: 385",
+              "390: 390",
+              "395: 395",
+              "400: 400",
+              "405: 405",
+              "410: 410",
+              "415: 415",
+              "420: 420",
+              "425: 425",
+              "430: 430",
+              "435: 435",
+              "440: 440",
+              "445: 445",
+              "450: 450",
+              "455: 455",
+              "460: 460",
+              "465: 465",
+              "470: 470",
+              "475: 475",
+              "480: 480",
+              "485: 485",
+              "490: 490",
+              "495: 495",
+              "500: 500",
+              "505: 505",
+              "510: 510",
+              "515: 515",
+              "520: 520",
+              "525: 525",
+              "530: 530",
+              "535: 535",
+              "540: 540",
+              "545: 545",
+              "550: 550",
+              "555: 555",
+              "560: 560",
+              "565: 565",
+              "570: 570",
+              "575: 575",
+              "580: 580",
+              "585: 585",
+              "590: 590",
+              "595: 595",
+              "600: 600",
+              "605: 605",
+              "610: 610",
+              "615: 615",
+              "620: 620",
+              "625: 625",
+              "630: 630",
+              "635: 635",
+              "640: 640",
+              "645: 645",
+              "650: 650",
+              "655: 655",
+              "660: 660",
+              "665: 665",
+              "670: 670",
+              "675: 675",
+              "680: 680",
+              "685: 685",
+              "690: 690",
+              "695: 695",
+              "700: 600",
+              "705: 705",
+              "710: 710",
+              "715: 715",
+              "720: 720",
+              "725: 725",
+              "730: 730",
+              "735: 735",
+              "740: 740",
+              "745: 745",
+              "750: 750",
+              "755: 755",
+              "760: 760",
+              "765: 765",
+              "770: 770",
+              "775: 775",
+              "780: 780",
+              "785: 785",
+              "790: 790",
+              "795: 795",
+              "800: 800",
+              "805: 805",
+              "810: 810",
+              "815: 815",
+              "820: 820",
+              "825: 825",
+              "830: 830",
+              "835: 835",
+              "840: 840",
+              "845: 845",
+              "850: 850",
+              "855: 855",
+              "860: 860",
+              "865: 865",
+              "870: 870",
+              "875: 875",
+              "880: 880",
+              "885: 885",
+              "890: 890",
+              "895: 895",
+              "900: 900"
+            ],
+            "id": "bat_equalization_time"
+          },
+          {
+            "name": "Battery Equalization Time Out",
+            "value": "120",
+            "unit": "",
+            "options": [
+              "005: 5",
+              "010: 10",
+              "015: 15",
+              "020: 20",
+              "025: 25",
+              "030: 30",
+              "035: 35",
+              "040: 40",
+              "045: 45",
+              "050: 50",
+              "055: 55",
+              "060: 60",
+              "065: 65",
+              "070: 70",
+              "075: 75",
+              "080: 80",
+              "085: 85",
+              "090: 90",
+              "095: 95",
+              "100: 100",
+              "105: 105",
+              "110: 110",
+              "115: 115",
+              "120: 120",
+              "125: 125",
+              "130: 130",
+              "135: 135",
+              "140: 140",
+              "145: 145",
+              "150: 150",
+              "155: 155",
+              "160: 160",
+              "165: 165",
+              "170: 170",
+              "175: 175",
+              "180: 180",
+              "185: 185",
+              "190: 190",
+              "195: 195",
+              "200: 200",
+              "205: 205",
+              "210: 210",
+              "215: 215",
+              "220: 220",
+              "225: 225",
+              "230: 230",
+              "235: 235",
+              "240: 240",
+              "245: 245",
+              "250: 250",
+              "255: 255",
+              "260: 260",
+              "265: 265",
+              "270: 270",
+              "275: 275",
+              "280: 280",
+              "285: 285",
+              "290: 290",
+              "295: 295",
+              "300: 300",
+              "305: 305",
+              "310: 310",
+              "315: 315",
+              "320: 320",
+              "325: 325",
+              "330: 330",
+              "335: 335",
+              "340: 340",
+              "345: 345",
+              "350: 350",
+              "355: 355",
+              "360: 360",
+              "365: 365",
+              "370: 370",
+              "375: 375",
+              "380: 380",
+              "385: 385",
+              "390: 390",
+              "395: 395",
+              "400: 400",
+              "405: 405",
+              "410: 410",
+              "415: 415",
+              "420: 420",
+              "425: 425",
+              "430: 430",
+              "435: 435",
+              "440: 440",
+              "445: 445",
+              "450: 450",
+              "455: 455",
+              "460: 460",
+              "465: 465",
+              "470: 470",
+              "475: 475",
+              "480: 480",
+              "485: 485",
+              "490: 490",
+              "495: 495",
+              "500: 500",
+              "505: 505",
+              "510: 510",
+              "515: 515",
+              "520: 520",
+              "525: 525",
+              "530: 530",
+              "535: 535",
+              "540: 540",
+              "545: 545",
+              "550: 550",
+              "555: 555",
+              "560: 560",
+              "565: 565",
+              "570: 570",
+              "575: 575",
+              "580: 580",
+              "585: 585",
+              "590: 590",
+              "595: 595",
+              "600: 600",
+              "605: 605",
+              "610: 610",
+              "615: 615",
+              "620: 620",
+              "625: 625",
+              "630: 630",
+              "635: 635",
+              "640: 640",
+              "645: 645",
+              "650: 650",
+              "655: 655",
+              "660: 660",
+              "665: 665",
+              "670: 670",
+              "675: 675",
+              "680: 680",
+              "685: 685",
+              "690: 690",
+              "695: 695",
+              "700: 600",
+              "705: 705",
+              "710: 710",
+              "715: 715",
+              "720: 720",
+              "725: 725",
+              "730: 730",
+              "735: 735",
+              "740: 740",
+              "745: 745",
+              "750: 750",
+              "755: 755",
+              "760: 760",
+              "765: 765",
+              "770: 770",
+              "775: 775",
+              "780: 780",
+              "785: 785",
+              "790: 790",
+              "795: 795",
+              "800: 800",
+              "805: 805",
+              "810: 810",
+              "815: 815",
+              "820: 820",
+              "825: 825",
+              "830: 830",
+              "835: 835",
+              "840: 840",
+              "845: 845",
+              "850: 850",
+              "855: 855",
+              "860: 860",
+              "865: 865",
+              "870: 870",
+              "875: 875",
+              "880: 880",
+              "885: 885",
+              "890: 890",
+              "895: 895",
+              "900: 900"
+            ],
+            "id": "bat_equalization_time_out"
+          },
+          {
+            "name": "Battery Type",
+            "value": "Lib",
+            "unit": "",
+            "options": [
+              "12336: AGM",
+              "12337: Flooded",
+              "12338: User",
+              "12339: Pylon",
+              "12340: BYD",
+              "12341: Weco",
+              "12342: Soltaro",
+              "12343: Lia",
+              "12344: Lib",
+              "12345: Lic"
+            ],
+            "id": "bat_battery_type"
+          },
+          {
+            "name": "Battery Voltage to Turn Off AC2",
+            "value": "48.0",
+            "unit": "V",
+            "id": "bat_battery_voltage_time_turnoff"
+          },
+          {
+            "name": "Battery Voltage to Turn On AC2",
+            "value": "46.0",
+            "unit": "V",
+            "id": "bat_turnoff_voltage"
+          },
+          {
+            "name": "Bulk Charging Voltage",
+            "value": "54.8",
+            "unit": "V",
+            "id": "bat_charging_bulk_voltage"
+          },
+          {
+            "name": "Buzzer",
+            "value": "Enable",
+            "unit": "",
+            "options": [
+              "68: Disable",
+              "69: Enable"
+            ],
+            "id": "std_buzzer_ctrl_a"
+          },
+          {
+            "name": "Bypass Function",
+            "value": "Enable",
+            "unit": "",
+            "options": [
+              "68: Disable",
+              "69: Enable"
+            ],
+            "id": "std_bypass_function_ctrl_b"
+          },
+          {
+            "name": "Charge Time to Turn On AC2",
+            "value": "0",
+            "unit": "",
+            "id": "bat_turnoff_time"
+          },
+          {
+            "name": "Charging Source Priority",
+            "value": "Only Solar Charging Permitted",
+            "unit": "",
+            "options": [
+              "12337: Solar First",
+              "12338: Solar + Utility",
+              "12339: Only Solar Charging Permitted"
+            ],
+            "id": "bat_charging_source"
+          },
+          {
+            "name": "Data log storage period",
+            "value": "6",
+            "unit": "",
+            "options": [
+              "0: 1",
+              "1: 2",
+              "2: 3",
+              "3: 4",
+              "4: 5",
+              "5: 6"
+            ],
+            "id": "cts_endin_time_for_enable_ac_charger_working"
+          },
+          {
+            "name": "Date and Time",
+            "value": "2026-12-13 21:13:37",
+            "unit": "",
+            "id": "cts_set_date_time"
+          },
+          {
+            "name": "Discharge Time to Turn Off AC2",
+            "value": "999",
+            "unit": "",
+            "id": "bat_battery_discharge_time_turnoff"
+          },
+          {
+            "name": "Earth LED Calibration",
+            "value": "+00",
+            "unit": "",
+            "id": "cts_loads_when_solar_input_normal"
+          },
+          {
+            "name": "Equalization Period",
+            "value": "1",
+            "unit": "",
+            "id": "bat_equalization_period"
+          },
+          {
+            "name": "Equalization Voltage",
+            "value": "54.6",
+            "unit": "V",
+            "id": "bat_equalization_voltage"
+          },
+          {
+            "name": "Erase all data log",
+            "value": "Not read",
+            "unit": "",
+            "options": [
+              "48: Yes"
+            ],
+            "id": "cts_scheduled_time_for_ac_output_off"
+          },
+          {
+            "name": "Float Charging Voltage",
+            "value": "54.8",
+            "unit": "V",
+            "id": "bat_charging_float_voltage"
+          },
+          {
+            "name": "LCD Sleep Time",
+            "value": "disable",
+            "unit": "",
+            "options": [
+              "48: disable",
+              "49: 3 minutes",
+              "50: 5 minutes"
+            ],
+            "id": "cts_start_time_for_enable_ac_charger_working"
+          },
+          {
+            "name": "Max. AC Charging Current",
+            "value": "2.0",
+            "unit": "",
+            "options": [
+              "02: 2.0",
+              "0002: 2.0",
+              "002: 2.0",
+              "0010: 10.0",
+              "10: 10.0",
+              "010: 10.0",
+              "0020: 20.0",
+              "20: 20.0",
+              "020: 20.0",
+              "030: 30.0",
+              "0030: 30.0",
+              "30: 30.0",
+              "040: 40.0",
+              "0040: 40.0",
+              "40: 40.0",
+              "0050: 50.0",
+              "50: 50.0",
+              "050: 50.0",
+              "0060: 60.0",
+              "60: 60.0",
+              "060: 60.0",
+              "070: 70.0",
+              "0070: 70.0",
+              "70: 70.0",
+              "080: 80.0",
+              "0080: 80.0",
+              "80: 80.0",
+              "0090: 90.0",
+              "090: 90.0",
+              "0100: 100.0",
+              "100: 100.0",
+              "110: 110.0",
+              "0110: 110.0",
+              "120: 120.0",
+              "0120: 120.0",
+              "0130: 130.0",
+              "130: 130.0",
+              "0140: 140.0",
+              "140: 140.0",
+              "150: 150.0",
+              "0150: 150.0",
+              "160: 160.0",
+              "0160: 160.0",
+              "0170: 170.0",
+              "170: 170.0",
+              "0180: 180.0",
+              "180: 180.0",
+              "190: 190.0",
+              "0190: 190.0",
+              "0200: 200.0",
+              "200: 200.0"
+            ],
+            "id": "bat_ac_charging_current"
+          },
+          {
+            "name": "Max. Charging Current",
+            "value": "40.0",
+            "unit": "",
+            "options": [
+              "0010: 10.0",
+              "010: 10.0",
+              "0020: 20.0",
+              "020: 20.0",
+              "0030: 30.0",
+              "030: 30.0",
+              "0040: 40.0",
+              "040: 40.0",
+              "050: 50.0",
+              "0050: 50.0",
+              "060: 60.0",
+              "0060: 60.0",
+              "070: 70.0",
+              "0070: 70.0",
+              "080: 80.0",
+              "0080: 80.0",
+              "0090: 90.0",
+              "090: 90.0",
+              "0100: 100.0",
+              "100: 100.0",
+              "110: 110.0",
+              "0110: 110.0",
+              "0120: 120.0",
+              "120: 120.0",
+              "0130: 130.0",
+              "130: 130.0",
+              "0140: 140.0",
+              "140: 140.0",
+              "0150: 150.0",
+              "150: 150.0",
+              "160: 160.0",
+              "0160: 160.0",
+              "170: 170.0",
+              "0170: 170.0",
+              "180: 180.0",
+              "0180: 180.0",
+              "190: 190.0",
+              "0190: 190.0",
+              "0200: 200.0",
+              "200: 200.0"
+            ],
+            "id": "bat_max_charging_current"
+          },
+          {
+            "name": "Maximum Battery Discharge Current",
+            "value": "50.0",
+            "unit": "",
+            "options": [
+              "000: Disable",
+              "030: 30.0",
+              "040: 40.0",
+              "050: 50.0",
+              "060: 60.0",
+              "070: 70.0",
+              "080: 80.0",
+              "090: 90.0",
+              "100: 100.0",
+              "110: 110.0",
+              "120: 120.0",
+              "130: 130.0",
+              "140: 140.0",
+              "150: 150.0"
+            ],
+            "id": "bat_maximum_battery_discharge_current"
+          },
+          {
+            "name": "NG Bonding",
+            "value": "Enable",
+            "unit": "",
+            "options": [
+              "68: Disable",
+              "69: Enable"
+            ],
+            "id": "std_enable_or_disable_ctrl_r"
+          },
+          {
+            "name": "Output Frequency",
+            "value": "50.0",
+            "unit": "",
+            "options": [
+              "13616: 50.0",
+              "13872: 60.0"
+            ],
+            "id": "gd_bse_output_frequency"
+          },
+          {
+            "name": "Output Source Priority",
+            "value": "Solar Bat Utility",
+            "unit": "",
+            "options": [
+              "12336: Utility Solar Bat",
+              "12337: Solar Utility Bat",
+              "12338: Solar Bat Utility"
+            ],
+            "id": "bse_output_source_priority"
+          },
+          {
+            "name": "Output Voltage",
+            "value": "230.0",
+            "unit": "",
+            "options": [
+              "110: 110.0",
+              "120: 120.0",
+              "127: 127.0",
+              "220: 220.0",
+              "230: 230.0",
+              "240: 240.0"
+            ],
+            "id": "gd_bse_input_voltage"
+          },
+          {
+            "name": "Over Temperature Auto Restart",
+            "value": "Disable",
+            "unit": "",
+            "options": [
+              "68: Disable",
+              "69: Enable"
+            ],
+            "id": "std_temperature_restart_ctrl_v"
+          },
+          {
+            "name": "Overload Auto Restart",
+            "value": "Enable",
+            "unit": "",
+            "options": [
+              "68: Disable",
+              "69: Enable"
+            ],
+            "id": "std_overload_restart_ctrl_u"
+          },
+          {
+            "name": "Power Saving Function",
+            "value": "Disable",
+            "unit": "",
+            "options": [
+              "68: Disable",
+              "69: Enable"
+            ],
+            "id": "std_power_saving_function_ctrl_j"
+          },
+          {
+            "name": "Real-time Activate Battery Equalization",
+            "value": "Cancel",
+            "unit": "",
+            "options": [
+              "48: Cancel",
+              "49: Activation"
+            ],
+            "id": "bat_activate_battery_equalization"
+          },
+          {
+            "name": "Restore To Default",
+            "value": "Not read",
+            "unit": "",
+            "options": [
+              "48: Restore To The Default"
+            ],
+            "id": "sys_set_default"
+          },
+          {
+            "name": "Reverse LED Calibration",
+            "value": "200",
+            "unit": "",
+            "id": "cts_loads_when_solar_input_loss"
+          },
+          {
+            "name": "Time Interval to Turn Off AC2",
+            "value": "23",
+            "unit": "",
+            "id": "bat_time_interval_turnoff"
+          },
+          {
+            "name": "Time Interval to Turn On AC2",
+            "value": "0",
+            "unit": "",
+            "id": "bat_time_interval_turnon"
+          }
+        ],
+        "parameters": [],
+        "checksum": "a45b554b5f3d5663a63d60920bdf7c55b41d94b1ec96e483a8d464aef3fab53c",
+        "control_reads": {
+          "fields": 45,
+          "without_a_value": 2,
+          "rounds_that_recovered_nothing": 0,
+          "rounds_allowed": 3,
+          "still_trying": true,
+          "last_round_went_unanswered": false
+        },
+        "data_source": "Cloud",
+        "last_update": "2026-12-13 21:21:07",
+        "cloud_status": {
+          "code": 4,
+          "text": "warning"
+        }
+      }
+    ]
+  }
+}

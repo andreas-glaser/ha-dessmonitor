@@ -158,13 +158,19 @@ async def read_holding_registers(
     route: SmgRoute,
     start_register: int,
     register_count: int,
+    *,
+    attempts: int = 2,
 ) -> tuple[int, ...]:
-    """Read and strictly validate one complete SMG register block."""
+    """Read and strictly validate one complete SMG register block.
+
+    ``attempts`` is 1 where a silence is an answer rather than a fault: see
+    ``_sweep_slave_addresses``.
+    """
     request = build_read_holding_request(
         route.slave_address, start_register, register_count
     )
     last_error: Exception | None = None
-    for attempt in range(2):
+    for attempt in range(attempts):
         try:
             with record_query(
                 SMG_PROTOCOL,
@@ -193,7 +199,7 @@ async def read_holding_registers(
                 )
         except (TimeoutError, ModbusError) as err:
             last_error = err
-            if attempt == 0:
+            if attempt + 1 < attempts:
                 await asyncio.sleep(0.15)
     raise ModbusError(str(last_error or "SMG register read failed"))
 
@@ -255,7 +261,7 @@ async def discover_smg(
 
     tunnel_codes = _tunnel_device_codes(configured_device_code, reported_device_code)
     selected: tuple[int, int] | None = None
-    first_snapshot: tuple[SmgRoute, dict[str, Any]] | None = None
+    first_snapshot: tuple[SmgRoute, dict[str, Any], bool] | None = None
     # A layout register this driver cannot read is an answer, not a silence,
     # and the routes tried after it cannot produce a better one. Losing it to
     # the fall-through below left discovery reporting that no local protocol
@@ -292,13 +298,77 @@ async def discover_smg(
 
     devices: list[SmgDevice] = []
     seen_serials: set[str] = set()
+    # A lost session during the address sweep must not discard an inverter
+    # already verified on this route. The collector in #98 answered register
+    # 184, the whole 201..234 live block, the serial block and both identity
+    # registers at address 1, and then dropped the session while address 2
+    # was being probed; the OSError that raised carried the finished device
+    # out with it, so discovery reported that no local protocol could be
+    # identified on hardware that had just decoded one. Keeping it is also
+    # what lets the next reconnect try this driver first, which on a
+    # collector that holds a session for four seconds is the difference
+    # between local telemetry and none. With nothing verified yet the
+    # connection failure is the finding and is raised unchanged: reporting
+    # it as a protocol failure is what sends a reporter down the
+    # devcode-support path.
+    try:
+        await _sweep_slave_addresses(
+            send,
+            devices,
+            addresses,
+            selected,
+            first_address,
+            first_snapshot,
+            seen_serials,
+            collector_product_number,
+        )
+    except OSError:
+        if not devices:
+            raise
+    if not devices:
+        raise ModbusError("SMG tunnel responded but no plausible inverter was found")
+    return tuple(devices)
+
+
+async def _sweep_slave_addresses(
+    send: SendCommand,
+    devices: list[SmgDevice],
+    addresses: range,
+    selected: tuple[int, int],
+    first_address: int,
+    first_snapshot: tuple[SmgRoute, dict[str, Any], bool],
+    seen_serials: set[str],
+    collector_product_number: str,
+) -> None:
+    """Read every plausible slave address on a route that already answered.
+
+    Appends into the caller's list rather than returning one, so a session
+    lost part-way through leaves the inverters already verified with the
+    caller; see ``discover_smg``.
+    """
+    layout_register_answers = first_snapshot[2]
     for slave_address in addresses:
         route = SmgRoute(selected[0], selected[1], slave_address)
         try:
-            snapshot_route, live_values = (
+            snapshot_route, live_values, _layout = (
                 first_snapshot
                 if slave_address == first_address
-                else await _read_discovery_snapshot(send, route)
+                # An address past a verified inverter is asked once. The
+                # retry exists for a transient fault on a device that is
+                # there; here an empty reply is the collector saying nothing
+                # answers, and asking again spends a second query of the
+                # session's life on a device that does not exist. The
+                # collector in #98 closed the connection two seconds after
+                # that second query, in five sessions out of five, having
+                # answered every question put to address 1 - so the sweep
+                # cost the telemetry of the inverter discovery had just
+                # found.
+                else await _read_discovery_snapshot(
+                    send,
+                    route,
+                    attempts=1 if devices else 2,
+                    require_layout=bool(devices) and layout_register_answers,
+                )
             )
         except (TimeoutError, ProtocolError):
             if devices:
@@ -342,25 +412,32 @@ async def discover_smg(
         # field and does not expose a serial that can prove uniqueness.
         if not serial:
             break
-    if not devices:
-        raise ModbusError("SMG tunnel responded but no plausible inverter was found")
-    return tuple(devices)
 
 
 async def poll_smg(
-    send: SendCommand, route: SmgRoute, *, include_status: bool = False
+    send: SendCommand,
+    route: SmgRoute,
+    *,
+    include_status: bool = False,
+    attempts: int = 2,
 ) -> dict[str, Any]:
     """Poll the live block and, less often, the two read-only status blocks."""
     if route.selected_map == PROTOCOL4_REGISTER_MAP:
-        return await _poll_blocks(send, route, PROTOCOL4_BLOCKS, decode_protocol4)
+        return await _poll_blocks(
+            send, route, PROTOCOL4_BLOCKS, decode_protocol4, attempts=attempts
+        )
     if route.selected_map == PROTOCOL3_REGISTER_MAP:
-        return await _poll_blocks(send, route, PROTOCOL3_BLOCKS, decode_protocol3)
+        return await _poll_blocks(
+            send, route, PROTOCOL3_BLOCKS, decode_protocol3, attempts=attempts
+        )
     # Every other route reads the legacy live map, including a layout code
     # this driver does not know. Such a route exists only because discovery
     # decoded that map on this hardware and it passed the plausibility checks
     # in ``decode_live_registers``; refusing it here would find the inverter
     # and then publish nothing for it.
-    live = await read_holding_registers(send, route, _LIVE_START, _LIVE_COUNT)
+    live = await read_holding_registers(
+        send, route, _LIVE_START, _LIVE_COUNT, attempts=attempts
+    )
     values = decode_live_registers(live)
     if not include_status:
         return values
@@ -375,17 +452,35 @@ async def poll_smg(
 
 
 async def _read_discovery_snapshot(
-    send: SendCommand, route: SmgRoute
-) -> tuple[SmgRoute, dict[str, Any]]:
-    """Select the register map before interpreting live values."""
+    send: SendCommand,
+    route: SmgRoute,
+    *,
+    attempts: int = 2,
+    require_layout: bool = False,
+) -> tuple[SmgRoute, dict[str, Any], bool]:
+    """Select the register map before interpreting live values.
+
+    Returns whether the layout register answered along with the snapshot, so
+    the address sweep can tell a firmware that has no layout register from an
+    address where nothing is listening; see ``_sweep_slave_addresses``.
+    """
     # Some legacy firmware has no layout register. Preserve that route only
     # if the standard live map also passes its non-zero voltage checks.
     try:
-        (protocol_number,) = await read_holding_registers(send, route, 184, 1)
+        (protocol_number,) = await read_holding_registers(
+            send, route, 184, 1, attempts=attempts
+        )
         layout_reported = True
-    except (TimeoutError, ProtocolError):
+    except (TimeoutError, ProtocolError) as err:
+        if require_layout:
+            # This collector answered the layout register for an inverter
+            # already verified, so an address that does not answer it has
+            # nothing listening. Reading two live maps against that silence
+            # buys nothing and spends the session.
+            raise
         protocol_number = 0
         layout_reported = False
+        del err
     last_error: Exception | None = None
     for register_map in _candidate_register_maps(protocol_number):
         selected = SmgRoute(
@@ -396,7 +491,11 @@ async def _read_discovery_snapshot(
             register_map,
         )
         try:
-            return selected, await poll_smg(send, selected)
+            return (
+                selected,
+                await poll_smg(send, selected, attempts=attempts),
+                layout_reported,
+            )
         except (TimeoutError, ProtocolError) as err:
             last_error = err
     # A collector that never answered register 184 has reported no layout, so
@@ -463,6 +562,8 @@ async def _poll_blocks(
     route: SmgRoute,
     blocks: tuple[tuple[int, int], ...],
     decode: Callable[[dict[int, int]], dict[str, Any]],
+    *,
+    attempts: int = 2,
 ) -> dict[str, Any]:
     """Read whole documented blocks without applying legacy status fields.
 
@@ -472,7 +573,9 @@ async def _poll_blocks(
     """
     registers: dict[int, int] = {}
     for start, count in blocks:
-        words = await read_holding_registers(send, route, start, count)
+        words = await read_holding_registers(
+            send, route, start, count, attempts=attempts
+        )
         registers.update((start + offset, word) for offset, word in enumerate(words))
     return decode(registers)
 

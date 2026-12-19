@@ -14,14 +14,19 @@ been obtained; see ``modbus.py``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from datetime import date, datetime, timezone
+from time import monotonic
+from types import SimpleNamespace
+from typing import Any, Protocol, runtime_checkable
 
+from . import felicity
 from .diagnostics import ProbeDiagnostics, failure_reason
 from .discovery import DiscoveryError, discover_p17, query_p17
-from .pi30 import discover_pi30, query_pi30
+from .pi30 import PV_ENERGY_TODAY, discover_pi30, query_pi30
 from .profile import CommandNotSupported
 from .protocol import P17_DEFAULT_DEVCODE, ProtocolError
 from .smg import (
@@ -41,6 +46,16 @@ SendCommand = Callable[[bytes, int, int], Awaitable[bytes]]
 P17_PROTOCOL = "p17"
 _LOGGER = logging.getLogger(__name__)
 
+try:
+    from homeassistant.util import dt as dt_util
+except ImportError:
+    # tools/cli loads this package without Home Assistant. Inside Home Assistant
+    # its configured time zone decides the QED day, so it is never replaced.
+    dt_util = SimpleNamespace(  # type: ignore[assignment]
+        now=lambda: datetime.now().astimezone(),
+        utcnow=lambda: datetime.now(timezone.utc),
+    )
+
 
 @dataclass(slots=True)
 class LocalDevice:
@@ -59,6 +74,51 @@ class LocalDevice:
     disabled_queries: set[str] = field(default_factory=set)
     optional_query_failures: dict[str, int] = field(default_factory=dict)
     address_verified: bool = True
+    pv_energy_day: date | None = None
+    next_pv_energy_poll: float = 0.0
+
+
+@dataclass(frozen=True)
+class ReadingPolicy:
+    """What a driver's readings mean when they stop arriving, and who they are.
+
+    Every field defaults to the answer the PI30, PI18/P17 and SMG drivers
+    want, so a driver states only where it differs - and the defaults are the
+    conservative ones, because each is a policy rather than a detail and
+    getting one wrong is visible on a dashboard. Holding a reading the
+    inverter has not confirmed is what put a stale state of charge on a
+    dashboard in #99; clearing one the inverter is still reporting would be
+    the same mistake the other way round.
+    """
+
+    #: Whether one poll carries the device's whole reading set, so a reading
+    #: missing from it is gone rather than unchanged. The default merges each
+    #: poll into the last, which is what a driver asking one command per
+    #: reading needs: a single failed inquiry must not retire the rest.
+    whole_snapshot: bool = False
+
+    #: Whether a reading is only true while the link is up, so a transport
+    #: failure clears the entry instead of retaining its last sample. The
+    #: default retains, and reports the silence after three rounds.
+    clears_on_failure: bool = False
+
+    #: Whether the driver dates each sample it returns, as
+    #: ``sample_timestamp`` and ``sample_source`` on every point. Where it
+    #: does, the cloud's own points are dated too, or a merge would mix dated
+    #: readings with undated ones and the entity could not say which it held.
+    sample_provenance: bool = False
+
+    #: Whether a reading the driver could not determine is omitted rather
+    #: than published empty, letting the cloud's value show through. Set
+    #: where a register legitimately has no value - a grid status with no
+    #: grid present, a charge stage while not charging.
+    omits_undetermined_readings: bool = False
+
+    #: Whether a local device is paired with its cloud twin by verified
+    #: collector route rather than by serial or device address. Set where the
+    #: driver synthesises the local serial, so it cannot equal the cloud's
+    #: and the address need not either.
+    matches_cloud_by_verified_route: bool = False
 
 
 class LocalDriver(Protocol):
@@ -67,6 +127,8 @@ class LocalDriver(Protocol):
     key: str
     #: Set only where a write can be acknowledged and then read back.
     settings: SettingsBackend | None
+    #: How this protocol's readings are handled; see ``ReadingPolicy``.
+    policy: ReadingPolicy
 
     async def discover(
         self,
@@ -86,11 +148,31 @@ class LocalDriver(Protocol):
         """Return one validated telemetry update."""
 
 
+@runtime_checkable
+class OptionalReadingsDriver(LocalDriver, Protocol):
+    """A driver with separately polled, expiring measurements."""
+
+    optional_titles: tuple[str, ...]
+
+    async def poll_optional(
+        self, send: SendCommand, device: LocalDevice, *, now: float, poll_interval: int
+    ) -> bool: ...
+
+    def retained_readings(
+        self, device: LocalDevice
+    ) -> tuple[dict[str, Any], dict[str, str]]: ...
+
+    def next_optional_expiry(self, device: LocalDevice) -> float | None: ...
+
+    def restore_optional(self, device: LocalDevice, previous: LocalDevice) -> None: ...
+
+
 class P17Driver:
     """PI18/P17 ASCII driver, with verified setting writes."""
 
     key = P17_PROTOCOL
     settings: SettingsBackend | None = P17SettingsBackend()
+    policy = ReadingPolicy()
 
     async def discover(
         self,
@@ -214,6 +296,7 @@ class SmgModbusDriver:
 
     key = SMG_PROTOCOL
     settings: SettingsBackend | None = None
+    policy = ReadingPolicy()
 
     async def discover(
         self,
@@ -284,6 +367,7 @@ class Pi30Driver:
 
     key = "pi30"
     settings: SettingsBackend | None = Pi30SettingsBackend()
+    policy = ReadingPolicy()
 
     async def discover(
         self,
@@ -392,15 +476,271 @@ class Pi30Driver:
             except CommandNotSupported:
                 device.disabled_queries.add("QMOD")
             except (TimeoutError, ProtocolError):
-                return values
+                pass
+        # Probe the extended PI30 variant that implements the Axpert MAX
+        # inquiries. Keep the optional energy read off the fast poll cadence.
+        if "PV Charge Power" in values:
+            values.update(await self._poll_pv_energy(send, device))
+        else:
+            device.values.pop(PV_ENERGY_TODAY, None)
         return values
+
+    async def _poll_pv_energy(
+        self, send: SendCommand, device: LocalDevice
+    ) -> dict[str, Any]:
+        today = dt_util.now().date()
+        if device.pv_energy_day != today:
+            device.values.pop(PV_ENERGY_TODAY, None)
+        if "QED" in device.disabled_queries or monotonic() < device.next_pv_energy_poll:
+            return {}
+        try:
+            values = await query_pi30(
+                send,
+                device.transport_device_code,
+                device.collector_address,
+                device.device_address,
+                f"QED{today:%Y%m%d}",
+            )
+        except CommandNotSupported:
+            device.disabled_queries.add("QED")
+        except (TimeoutError, ProtocolError):
+            device.next_pv_energy_poll = monotonic() + 300
+        else:
+            device.next_pv_energy_poll = monotonic() + 60
+            if dt_util.now().date() == today:
+                device.pv_energy_day = today
+                return values
+        device.values.pop(PV_ENERGY_TODAY, None)
+        return {}
+
+
+class FelicityDriver:
+    """IVEM5048 on the hardware-verified Eybond route."""
+
+    key = felicity.DRIVER_KEY
+    settings: SettingsBackend | None = None
+    optional_titles = ("BMS State of Charge", "Load Percent")
+
+    # One read of the documented block is the whole sample, and the sample is
+    # only true while the link is up: every figure is read live off the
+    # inverter rather than carried by a collector, so there is no sense in
+    # which a retained one is still the inverter's answer. Several registers
+    # legitimately have no value - the grid status with no grid present, the
+    # charge stage while not charging - and those are omitted so the cloud's
+    # own figure shows through instead of an empty reading. The local serial
+    # is synthesised from the collector's product number, so it cannot equal
+    # the cloud's and the pairing is made on the verified route.
+    policy = ReadingPolicy(
+        whole_snapshot=True,
+        clears_on_failure=True,
+        sample_provenance=True,
+        omits_undetermined_readings=True,
+        matches_cloud_by_verified_route=True,
+    )
+
+    async def discover(
+        self,
+        send: SendCommand,
+        *,
+        collector_product_number: str,
+        configured_device_code: int,
+        reported_device_code: int,
+        max_address: int,
+        device_address: int = 0,
+    ) -> tuple[LocalDevice, ...]:
+        if (
+            configured_device_code or reported_device_code
+        ) != felicity.TUNNEL_CODE or device_address not in (0, felicity.ADDRESS):
+            return ()
+        if await felicity.read(send, 0xF800, 2) != felicity.IDENTITY:
+            return ()
+        (version,) = await felicity.read(send, 0xF80B, 1)
+        major, minor = divmod(version, 1000)
+        firmware = "" if version == 0xFFFF else f"{major}.{minor:03d}"
+        return (
+            LocalDevice(
+                driver_key=self.key,
+                transport_device_code=felicity.TUNNEL_CODE,
+                collector_address=felicity.ADDRESS,
+                device_address=felicity.ADDRESS,
+                entity_device_code=2490,
+                serial=f"{collector_product_number}-{felicity.ADDRESS}",
+                model="Felicity Solar IVEM5048",
+                firmware=firmware,
+                metadata={"firmware_sample_timestamp": dt_util.utcnow().isoformat()},
+            ),
+        )
+
+    async def poll(
+        self,
+        send: SendCommand,
+        device: LocalDevice,
+        *,
+        cycle: int,
+    ) -> dict[str, Any]:
+        timestamps: dict[str, str] = {}
+
+        def discard_soc() -> None:
+            self._discard_optional(device, "BMS State of Charge")
+
+        try:
+            values = await felicity.read_telemetry(
+                send,
+                timestamps=timestamps,
+                on_battery_disconnected=discard_soc,
+            )
+        except (OSError, ProtocolError, asyncio.CancelledError):
+            # Withdraw core data even when the session ends mid-sample.
+            device.values, device.metadata["sample_timestamps"] = (
+                self.retained_readings(device)
+            )
+            raise
+        retained, retained_timestamps = self.retained_readings(device)
+        values.update(retained)
+        timestamps.update(retained_timestamps)
+        if device.firmware:
+            values["Software version"] = device.firmware
+            timestamps["Software version"] = device.metadata[
+                "firmware_sample_timestamp"
+            ]
+        device.metadata["sample_timestamps"] = timestamps
+        return values
+
+    @staticmethod
+    def _discard_optional(device: LocalDevice, title: str) -> bool:
+        device.metadata.get("sample_timestamps", {}).pop(title, None)
+        device.metadata.get("optional_deadlines", {}).pop(title, None)
+        held = device.metadata.get("optional_history", {}).pop(title, None)
+        return device.values.pop(title, None) is not None or held is not None
+
+    def retained_readings(
+        self, device: LocalDevice
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """Project optional readings that are still within their receipt deadlines."""
+        values: dict[str, Any] = {}
+        timestamps: dict[str, str] = {}
+        measured = device.metadata.get("sample_timestamps", {})
+        deadlines = device.metadata.get("optional_deadlines", {})
+        now = monotonic()
+        for title in self.optional_titles:
+            if (
+                title in measured
+                and title in device.values
+                and deadlines.get(title, 0) > now
+            ):
+                values[title] = device.values[title]
+                timestamps[title] = measured[title]
+        return values, timestamps
+
+    def next_optional_expiry(self, device: LocalDevice) -> float | None:
+        _, timestamps = self.retained_readings(device)
+        if not timestamps:
+            return None
+        deadlines = device.metadata["optional_deadlines"]
+        return min(deadlines[title] for title in timestamps)
+
+    @staticmethod
+    def same_route(device: LocalDevice, previous: LocalDevice) -> bool:
+        """Match the verified Felicity route within the same identified collector."""
+
+        def route(value: LocalDevice) -> tuple[str, str, str, str, int, int, int, int]:
+            return (
+                value.serial,
+                value.driver_key,
+                value.model,
+                value.firmware,
+                value.transport_device_code,
+                value.entity_device_code,
+                value.collector_address,
+                value.device_address,
+            )
+
+        return (
+            device.address_verified
+            and previous.address_verified
+            and route(device) == route(previous)
+        )
+
+    def restore_optional(self, device: LocalDevice, previous: LocalDevice) -> None:
+        """Carry eligible timestamps and deadlines onto the same verified route."""
+        if not self.same_route(device, previous):
+            return
+        values, timestamps = self.retained_readings(previous)
+        device.metadata["optional_history"] = previous.metadata.get(
+            "optional_history", {}
+        ).copy()
+        if due := previous.metadata.get("optional_due"):
+            device.metadata["optional_due"] = due.copy()
+        device.values.update(values)
+        device.metadata["sample_timestamps"] = timestamps
+        device.metadata["optional_deadlines"] = {
+            title: previous.metadata["optional_deadlines"][title]
+            for title in timestamps
+        }
+
+    async def poll_optional(
+        self, send: SendCommand, device: LocalDevice, *, now: float, poll_interval: int
+    ) -> bool:
+        """Read each due register once on the existing serialized core loop."""
+        if device.firmware != "1.401":
+            return False
+        # Round to a reachable core opportunity. At slow intervals both reads
+        # fit the same opportunity, in series.
+        period = ((30 + poll_interval - 1) // poll_interval) * poll_interval
+        if not (due := device.metadata.get("optional_due")):
+            due = {
+                self.optional_titles[0]: now,
+                self.optional_titles[1]: now + (15 if poll_interval < 30 else 0),
+            }
+            device.metadata["optional_due"] = due
+        changed = False
+        for title, read in zip(
+            self.optional_titles, (felicity.read_bms_soc, felicity.read_load_percent)
+        ):
+            if now < due[title]:
+                continue
+            if (
+                title == "BMS State of Charge"
+                and device.values.get("Battery Status") != "Battery connected"
+            ):
+                continue
+            due[title] = now + period
+            try:
+                value = await read(send)
+            except (OSError, ProtocolError):
+                _LOGGER.debug("Felicity optional %s read failed", title)
+                continue
+            if value is None:
+                changed = self._discard_optional(device, title) or changed
+                continue
+            stamp = dt_util.utcnow().isoformat()
+            device.values[title] = value
+            device.metadata["sample_timestamps"][title] = stamp
+            device.metadata.setdefault("optional_deadlines", {})[title] = (
+                monotonic() + 4 * period
+            )
+            device.metadata.setdefault("optional_history", {})[title] = (value, stamp)
+            changed = True
+        return changed
 
 
 DRIVERS: tuple[LocalDriver, ...] = (
     P17Driver(),
     SmgModbusDriver(),
     Pi30Driver(),
+    FelicityDriver(),
 )
+
+
+def driver_for(key: str | None) -> LocalDriver | None:
+    """Return the registered driver with this key, or None.
+
+    The coordinator stores a driver's key on each device it discovered rather
+    than the driver itself, and it asks here for the policy that goes with it.
+    """
+    if not key:
+        return None
+    return next((driver for driver in DRIVERS if driver.key == key), None)
 
 
 async def discover_supported_devices(

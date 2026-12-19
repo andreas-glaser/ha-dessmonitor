@@ -137,3 +137,52 @@ def test_every_diagnostic_sensor_says_so_in_one_place() -> None:
         f"these entries name a category nothing applies: {unknown}. "
         "Only 'diagnostic' is honoured."
     )
+
+
+def test_every_cumulative_reading_says_whether_it_resets() -> None:
+    """A counter classified by guesswork is the whole risk in holding a zero.
+
+    Only a lifetime counter can be said to have dropped a sample rather than
+    reset, and nothing in ``SENSOR_TYPES`` distinguishes the two: "Energy
+    Today" and "Energy Total" carry the same state class. So the two sets are
+    written out, and a new ``total_increasing`` key that lands in neither
+    fails here rather than being treated as whichever the code happens to
+    default to (#103).
+    """
+    from custom_components.dessmonitor.sensor_titles import (
+        LIFETIME_CUMULATIVE_KEYS,
+        RESETTING_CUMULATIVE_KEYS,
+    )
+
+    cumulative = {
+        key
+        for key, config in SENSOR_TYPES.items()
+        if config.get("state_class") == "total_increasing"
+    }
+
+    unclassified = sorted(
+        cumulative - LIFETIME_CUMULATIVE_KEYS - RESETTING_CUMULATIVE_KEYS
+    )
+    assert not unclassified, (
+        f"these counters say neither: {unclassified}. Add each to "
+        "LIFETIME_CUMULATIVE_KEYS if it never starts over, or to "
+        "RESETTING_CUMULATIVE_KEYS if a calendar boundary clears it."
+    )
+    assert not LIFETIME_CUMULATIVE_KEYS & RESETTING_CUMULATIVE_KEYS
+    # And neither set names a reading that is not a cumulative counter at all.
+    assert (LIFETIME_CUMULATIVE_KEYS | RESETTING_CUMULATIVE_KEYS) <= cumulative
+
+
+def test_only_a_lifetime_counter_resolves_as_one() -> None:
+    """Including through a devcode's own spelling for it."""
+    from custom_components.dessmonitor.sensor_titles import lifetime_cumulative_key
+
+    assert (
+        lifetime_cumulative_key("PV Cumulative Power Generation")
+        == "PV Cumulative Power Generation"
+    )
+    assert lifetime_cumulative_key("Energy Total") == "Energy Total"
+    assert lifetime_cumulative_key("Energy Today") is None
+    assert lifetime_cumulative_key("Energy Month") is None
+    assert lifetime_cumulative_key("Battery Voltage") is None
+    assert lifetime_cumulative_key("not a reading at all") is None

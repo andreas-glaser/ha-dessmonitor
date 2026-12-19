@@ -281,6 +281,42 @@ Assistant instance already owns it, briefly disable or stop that test instance
 for the probe and start it again afterward. The integration reconnects
 automatically.
 
+#### Asking whether the inverter answers one more command
+
+A reading the vendor app shows and a local entry does not usually comes from
+an inquiry this integration does not send. Whether a particular inverter
+answers it can only be found out on that inverter, so `--try-command` sends
+one extra read-only inquiry after the normal probe and reports what came back:
+
+```bash
+python3 dessmonitor_cli.py local-probe \
+  --listen-ip 192.168.1.10 \
+  --collector-ip 192.168.1.50 \
+  --confirm-callback \
+  --try-command QPIGS2 \
+  --try-command QED20261207 \
+  --output local-probe.json
+```
+
+Each one is reported under `tried_commands` with its outcome, the reply's
+bytes as hex and as printable ASCII, and whatever the existing parser could
+make of it. The bytes come first on purpose: the layout of a command nobody
+has confirmed is not something to guess at, and a hex reply beside the figure
+the vendor app shows for the same moment is what a decoder gets written from.
+
+Repeatable up to twelve times. **Inquiries only.** A command that does not read
+as one, or whose name begins with a setter the protocol tables declare, is
+refused before anything is sent - you are running this against your own live
+inverter, over a link that carries one transaction at a time, and an
+accidental setter there is a setting changed rather than a typo.
+
+Add `--try-protocol pi30` (or `p17`, `pi18`) to frame the commands yourself.
+That is needed when discovery found nothing, which is also when trying a
+command by hand is worth the most: the collector answered, no driver
+recognised the inverter, and the open question is what it does speak. The
+commands are then sent while that session is still up, before the failure is
+reported.
+
 ## Workflow for Contributors
 
 ### 1. Device Discovery

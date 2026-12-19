@@ -30,6 +30,24 @@ _LOGGER = logging.getLogger(__name__)
 # the API keeps returning full pages and never reports a total.
 MAX_COLLECTOR_PAGES = 20
 
+# The platform's own words for "this token will not do", as every report of it
+# quotes them. The vendor publishes no table of its ``err`` numbers, and the
+# same number carries different descriptions on the two platforms, so the
+# description is the only part of the rejection that can be relied on.
+TOKEN_REJECTION_DESCRIPTIONS = ("ERR_NO_AUTH", "ERR_SIGN")
+
+# Shortest gap between two token rejections forcing a fresh login. A platform
+# that is refusing every signed request refuses the login too, and a refresh
+# every five minutes is a cloud refresh's worth of attempts rather than one
+# per request in flight.
+TOKEN_REJECTION_REAUTH_INTERVAL_SECONDS = 60
+
+
+def _is_token_rejection(err: Exception) -> bool:
+    """Say whether the platform refused the credentials this request carried."""
+    message = str(err).upper()
+    return any(word in message for word in TOKEN_REJECTION_DESCRIPTIONS)
+
 
 def _mask_identifier(value: str | None) -> str:
     """Return a redacted identifier for logging."""
@@ -75,6 +93,7 @@ class DessMonitorAPI:
         self.secret: str | None = None
         self.token_expire: int | None = None
         self._store = store
+        self._last_forced_reauth: float | None = None
 
         if self._session is None:
             self._session = aiohttp.ClientSession()
@@ -134,6 +153,26 @@ class DessMonitorAPI:
         self._ensure_session()
         await self._ensure_token(action)
 
+        try:
+            return await self._send_signed_request(
+                action, params, caller_reports_failure=caller_reports_failure
+            )
+        except DessMonitorError as err:
+            if not await self._async_renew_rejected_token(action, err):
+                raise
+
+        return await self._send_signed_request(
+            action, params, caller_reports_failure=caller_reports_failure
+        )
+
+    async def _send_signed_request(
+        self,
+        action: str,
+        params: dict[str, Any] | None,
+        *,
+        caller_reports_failure: bool = False,
+    ) -> dict[str, Any]:
+        """Sign and send one request with the credentials held right now."""
         salt = str(int(time.time() * 1000))
         action_string = self._build_action_string(action, params)
         signature = self._generate_signature(salt, action_string)
@@ -150,6 +189,60 @@ class DessMonitorAPI:
             action, response_data, caller_reports_failure=caller_reports_failure
         )
 
+    async def _async_renew_rejected_token(self, action: str, err: Exception) -> bool:
+        """Log in again when the platform refused the token we hold.
+
+        A token was only ever replaced when the expiry the platform issued it
+        with had passed. The platform can invalidate one long before then, and
+        during the DessMonitor maintenance window of 4-7 December 2026 it did:
+        every signed request answered ``ERR_NO_AUTH`` or ``ERR_SIGN`` while the
+        same account worked in the vendor app and on the portal. Nothing asked
+        for a new token, the cached one survived restarts and reloads because
+        its stored expiry was still in the future, and the entry served its
+        cached snapshot for days. The reporter in #99 got the cloud back by
+        editing the expiry out of Home Assistant's storage by hand, which is
+        the whole diagnosis (#103).
+
+        A signature is checked before the action behind it is dispatched, so a
+        rejection means the request was not carried out and re-sending it after
+        a fresh login repeats nothing - that holds for a control write as much
+        as for a read.
+
+        Bounded on both sides: one retry per request, never for the login
+        action itself, and no more than one forced login per
+        ``TOKEN_REJECTION_REAUTH_INTERVAL_SECONDS``, so a platform that is
+        refusing everything - the login included - is not asked once per
+        request in flight.
+        """
+        if action == self._auth_action or not self.token:
+            return False
+        if not _is_token_rejection(err):
+            return False
+        if not self._may_login_again():
+            _LOGGER.debug(
+                "The platform refused action '%s' as well, less than %ds after "
+                "the last login attempt; reporting it rather than logging in",
+                action,
+                TOKEN_REJECTION_REAUTH_INTERVAL_SECONDS,
+            )
+            return False
+
+        _LOGGER.warning(
+            "The platform refused this entry's token for action '%s' (%s); "
+            "discarding it and logging in again",
+            action,
+            err,
+        )
+        await self.clear_saved_token()
+        try:
+            await self._async_login_again(f"action '{action}' was refused")
+        except DessMonitorError as auth_err:
+            # authenticate() has already reported this. The caller raises the
+            # original rejection, which is what the platform actually said.
+            _LOGGER.debug("The renewed login was refused as well: %s", auth_err)
+            return False
+        return True
+
     def _ensure_session(self) -> None:
         """Ensure that an aiohttp session is available."""
         if not self._session:
@@ -159,9 +252,42 @@ class DessMonitorAPI:
         """Refresh authentication token when required."""
         if action == self._auth_action:
             return
+        if not self.token or not self.secret:
+            # A request signed without a token is refused, and that refusal
+            # cannot renew a token that is not there. Without this, a login
+            # the platform turned down once left the entry signing every
+            # later request with nothing, for as long as it ran.
+            await self._async_login_again(f"no token is held for action '{action}'")
+            return
         if self._is_token_expired():
             _LOGGER.info("Token expired for action '%s', re-authenticating...", action)
-            await self.authenticate()
+            await self._async_login_again(f"the token for action '{action}' expired")
+
+    async def _async_login_again(self, reason: str) -> None:
+        """Authenticate, but no more often than once per interval.
+
+        Every path that asks for a new token mid-session comes through here, so
+        a platform that is refusing signed requests *and* logins - which is
+        what a vendor maintenance window looks like from outside - is asked
+        once a minute rather than once per request in flight. A cloud refresh
+        asks after several devices at a time, and each control read is its own
+        request.
+        """
+        if not self._may_login_again():
+            raise DessMonitorError(
+                f"Not authenticated with the platform ({reason}); the last "
+                f"login attempt was less than "
+                f"{TOKEN_REJECTION_REAUTH_INTERVAL_SECONDS}s ago"
+            )
+        self._last_forced_reauth = time.monotonic()
+        await self.authenticate()
+
+    def _may_login_again(self) -> bool:
+        """Say whether enough time has passed since the last login attempt."""
+        if self._last_forced_reauth is None:
+            return True
+        elapsed = time.monotonic() - self._last_forced_reauth
+        return elapsed >= TOKEN_REJECTION_REAUTH_INTERVAL_SECONDS
 
     def _build_action_string(self, action: str, params: dict[str, Any] | None) -> str:
         """Construct action string used by the API.

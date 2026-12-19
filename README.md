@@ -55,11 +55,13 @@ SmartClient for Solar is listed as **SmartClient** on Google Play.
 
 ## Supported Inverters
 
-The device profiles include known models from ANENJI, Axpert, BYD, EASUN, MUST, Novopal, PowMr, PV1800, SILA, SRNE, and WKS.
+The device profiles include known models from ANENJI, Axpert, BYD, EASUN, Felicity Solar, MUST, Novopal, PowMr, PV1800, SILA, SRNE, and WKS.
 
-**Known models:** ANENJI 5KW 48V Hybrid Solar Inverter, ANENJI ANJ-6200W-48PL-WIFI, ANENJI ANJ-HHS-11KW-48V, ANENJI ANJ-HHS-11KW-48V-WIFI, ANENJI ANJ-11KW-48V-W-P, Axpert MKS IV 5600VA, BYD BYD-S-1P5K-2M, EASUN 6.2KW Hybrid Solar Inverter, EASUN 8KWA, EASUN 11KWA, EASUN hybrid (devcode 2341), iSolar SMH-III 6.2 kW, JSD Solar 5.5 kW 48 V hybrid, Maxsky EM11000 11kW 48V, Aninerel 6.2KW 48V, Aninerel 4.2KW 24V, MUST PH18 5.5KW, MUST PH19-6048 EXP, Novopal NP35PEU24, Panther Solar PES-3000TL-SS, PowMr MPS-V plus 3.5 kW, PowMr POW-HVM6.2K-48V-LIP, PowMr POW-HVM6.2M-48V-N, PV1800 MD PV18-5048 VHM 5 kW 48 V, SILA MAX 7200MH, SPI-12K-H3 (ASF48120S260-H) 12 kW three-phase, SRNE SR-EOV24-3.5K-5KWh, WKS Evo MAX II 10kVA 48V, Windon LT21HD, ZAMDON all-in-one off-grid.
+**Known models:** ANENJI 5KW 48V Hybrid Solar Inverter, ANENJI ANJ-6200W-48PL-WIFI, ANENJI ANJ-HHS-11KW-48V, ANENJI ANJ-HHS-11KW-48V-WIFI, ANENJI ANJ-11KW-48V-W-P, Axpert MKS IV 5600VA, BYD BYD-S-1P5K-2M, EASUN 6.2KW Hybrid Solar Inverter, EASUN 8KWA, EASUN 11KWA, EASUN hybrid (devcode 2341), iSolar SMH-III 6.2 kW, JSD Solar 5.5 kW 48 V hybrid, Kstar KSG 5K DM, Maxsky EM11000 11kW 48V, Aninerel 6.2KW 48V, Aninerel 4.2KW 24V, MPPT24V-60A-5000W, MUST PH18 5.5KW, MUST PH19-6048 EXP, Novopal NP35PEU24, Panther Solar PES-3000TL-SS, PowMr MPS-V plus 3.5 kW, PowMr POW-HVM6.2K-48V-LIP, PowMr POW-HVM6.2M-48V-N, PV1800 MD PV18-5048 VHM 5 kW 48 V, SILA MAX 7200MH, SPI-12K-H3 (ASF48120S260-H) 12 kW three-phase, SRNE SR-EOV24-3.5K-5KWh, WKS Evo MAX II 10kVA 48V, Windon LT21HD, ZAMDON all-in-one off-grid.
 
-Devcodes 518, 567, 632, 659, 684 and 4743 cover grid-connected PV inverters, which report strings, AC export and energy counters but no battery, charger or priority settings; devcode 567 is three-phase with up to four trackers and twenty strings, and devcode 659 is three-phase measured per phase. Other profiles cover rebranded Axpert PI18 inverters and units whose exact model is not yet recorded. See the [device support reference](custom_components/dessmonitor/device_support/README.md#currently-supported-collectors) for the full devcode list and known pairings.
+Devcodes 518, 567, 632, 659, 684, 752 and 4743 cover grid-connected PV inverters, which report strings, AC export and energy counters but no battery, charger or priority settings; devcode 567 is three-phase with up to four trackers and twenty strings, and devcode 659 is three-phase measured per phase. Other profiles cover rebranded Axpert PI18 inverters and units whose exact model is not yet recorded. See the [device support reference](custom_components/dessmonitor/device_support/README.md#currently-supported-collectors) for the full devcode list and known pairings.
+
+**Felicity Solar IVEM5048 (devcode 2490)** supports read-only cloud telemetry for utility input, operating mode, BMS SOC, power flow, and PV and load energy. See the [Felicity device notes](custom_components/dessmonitor/device_support/README.md#felicity-solar-ivem5048-devcode-2490). Firmware 1.401 also supports local BMS SOC and load percentage. See [local driver notes](docs/LOCAL_MODE.md#supported-read-only-drivers).
 
 Sensors, cloud controls, and local monitoring depend on the inverter and collector model. A listed model does not imply support for every feature or local protocol. Unrecognized devices may expose basic readings without model-specific names or value mappings. If a reading or a setting is missing, Home Assistant raises a **Repairs** card naming the devcode and how many readings are unmapped, and **Download diagnostics**, on the integration entry or on the inverter's own device page, produces the file needed to add them, with credentials and identifiers removed. See the [support request guide](docs/ADDING_DEVCODES.md#request-support).
 
@@ -67,17 +69,21 @@ Sensors, cloud controls, and local monitoring depend on the inverter and collect
 
 Requires **Home Assistant 2024.1.0 or newer**. Cloud and hybrid modes need an internet connection and a DessMonitor or ShineMonitor account that shows your inverter. Local-only mode needs compatible hardware and fixed private LAN addresses; see the [local setup requirements](docs/LOCAL_MODE.md#before-setup).
 
-### HACS (recommended)
+### Marketplace or HACS (recommended)
 
-With [HACS](https://www.hacs.xyz/) installed, use this button to open the repository:
+Home Assistant 2026.11 folded HACS into the core software as **Marketplace**, at Settings > Marketplace. An existing HACS installation migrates by itself on the first start after that update, and this integration is downloaded the same way from either.
+
+Use this button to open the repository:
 
 [![Open this repository in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=andreas-glaser&repository=ha-dessmonitor&category=Integration)
 
-Alternatively, add `https://github.com/andreas-glaser/ha-dessmonitor` as a custom repository in HACS with category **Integration**.
+Alternatively add `https://github.com/andreas-glaser/ha-dessmonitor` by hand, with category **Integration**: in Marketplace through **Add from link** in the upper right, or in HACS as a custom repository.
 
-1. Find **DessMonitor / ShineMonitor (Local & Cloud)** in HACS and download the latest stable release.
-2. Restart Home Assistant.
+1. Find **DessMonitor / ShineMonitor (Local & Cloud)** and download the latest stable release.
+2. Restart Home Assistant. Marketplace does not need a restart to install, but it does need one to load a new version of an integration.
 3. Continue with [Configuration](#configuration).
+
+Pressing **Update** installs the latest *stable* release. If you are testing a release candidate, see [the installation steps for one](docs/RELEASE_CANDIDATES.md#install-the-rc-manually) instead - an update overwrites it.
 
 ### Manual installation
 
@@ -194,7 +200,7 @@ The trigger fires when the reading crosses the threshold. Adjust the threshold t
 | Settings are missing | Confirm you use cloud or hybrid mode, allow background discovery to finish, and check the logs. Controls depend on what the device exposes. |
 | Diagnostic sensors are missing | Check disabled entities on the device page; see [Available sensors](#available-sensors). |
 | One inverter's readings look stale while others update | A device the cloud API failed to answer for keeps its last readings and reports `Data Source` `Cached Cloud`; its `Timestamp` shows when the cloud last answered. A device the API stops listing is removed instead. |
-| Reporting a problem | Open the inverter's device page under **Settings > Devices & Services > DessMonitor** and select **Download diagnostics**. Review the file for serial numbers and other personal details before attaching it to an issue. |
+| Reporting a problem | Open the inverter's device page under **Settings > Devices & Services > DessMonitor** and select **Download diagnostics**. For anything about local mode, the local link, or a control that will not hold, take the download on the **integration entry** instead - it carries the local transports, their session timings and the write history, which the device download does not. Review either file for serial numbers and other personal details before attaching it to an issue. |
 
 ### Debug Logging
 
@@ -225,6 +231,101 @@ Bug fixes, device reports, documentation improvements, and translations are welc
 - [Adding device support](docs/ADDING_DEVCODES.md): create and validate a device profile.
 - [Device support reference](custom_components/dessmonitor/device_support/README.md): supported devcodes and their mappings.
 - [Home Assistant Community](https://community.home-assistant.io/): broader Home Assistant discussion.
+
+## Contributors
+
+Most releases here rest on somebody running a probe against their own inverter, or taking a diagnostics download during a vendor outage at six in the morning. Both kinds of contribution are listed, and the lists are regenerated from the GitHub API and the changelog's own credits rather than kept by hand.
+
+<!-- contributors:start -->
+
+### Code
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/jay0x"><img src="https://github.com/jay0x.png?size=64" width="64" height="64" alt="jay0x" /><br /><sub>jay0x</sub></a></td>
+    <td align="center"><a href="https://github.com/gander88"><img src="https://github.com/gander88.png?size=64" width="64" height="64" alt="gander88" /><br /><sub>gander88</sub></a></td>
+    <td align="center"><a href="https://github.com/statvms"><img src="https://github.com/statvms.png?size=64" width="64" height="64" alt="statvms" /><br /><sub>statvms</sub></a></td>
+    <td align="center"><a href="https://github.com/frenck"><img src="https://github.com/frenck.png?size=64" width="64" height="64" alt="frenck" /><br /><sub>frenck</sub></a></td>
+    <td align="center"><a href="https://github.com/xxvetalxx"><img src="https://github.com/xxvetalxx.png?size=64" width="64" height="64" alt="xxvetalxx" /><br /><sub>xxvetalxx</sub></a></td>
+    <td align="center"><a href="https://github.com/mmchokor"><img src="https://github.com/mmchokor.png?size=64" width="64" height="64" alt="mmchokor" /><br /><sub>mmchokor</sub></a></td>
+  </tr>
+</table>
+
+### Reports, measurements and evidence
+
+Everyone the changelog credits for a report, a diagnostics
+download, a probe run against their own inverter, or a
+measurement that settled a question.
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/TBRoach"><img src="https://github.com/TBRoach.png?size=64" width="64" height="64" alt="TBRoach" /><br /><sub>TBRoach</sub></a></td>
+    <td align="center"><a href="https://github.com/Neohova"><img src="https://github.com/Neohova.png?size=64" width="64" height="64" alt="Neohova" /><br /><sub>Neohova</sub></a></td>
+    <td align="center"><a href="https://github.com/albertdb"><img src="https://github.com/albertdb.png?size=64" width="64" height="64" alt="albertdb" /><br /><sub>albertdb</sub></a></td>
+    <td align="center"><a href="https://github.com/nasko77"><img src="https://github.com/nasko77.png?size=64" width="64" height="64" alt="nasko77" /><br /><sub>nasko77</sub></a></td>
+    <td align="center"><a href="https://github.com/banyaigabor-web"><img src="https://github.com/banyaigabor-web.png?size=64" width="64" height="64" alt="banyaigabor-web" /><br /><sub>banyaigabor-web</sub></a></td>
+    <td align="center"><a href="https://github.com/ebolysoft-sl"><img src="https://github.com/ebolysoft-sl.png?size=64" width="64" height="64" alt="ebolysoft-sl" /><br /><sub>ebolysoft-sl</sub></a></td>
+    <td align="center"><a href="https://github.com/DastardlyBaker"><img src="https://github.com/DastardlyBaker.png?size=64" width="64" height="64" alt="DastardlyBaker" /><br /><sub>DastardlyBaker</sub></a></td>
+    <td align="center"><a href="https://github.com/DennisAppelman"><img src="https://github.com/DennisAppelman.png?size=64" width="64" height="64" alt="DennisAppelman" /><br /><sub>DennisAppelman</sub></a></td>
+    <td align="center"><a href="https://github.com/Vovchykd"><img src="https://github.com/Vovchykd.png?size=64" width="64" height="64" alt="Vovchykd" /><br /><sub>Vovchykd</sub></a></td>
+    <td align="center"><a href="https://github.com/yurkila"><img src="https://github.com/yurkila.png?size=64" width="64" height="64" alt="yurkila" /><br /><sub>yurkila</sub></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/DmitryKudashev"><img src="https://github.com/DmitryKudashev.png?size=64" width="64" height="64" alt="DmitryKudashev" /><br /><sub>DmitryKudashev</sub></a></td>
+    <td align="center"><a href="https://github.com/Unkie-NL"><img src="https://github.com/Unkie-NL.png?size=64" width="64" height="64" alt="Unkie-NL" /><br /><sub>Unkie-NL</sub></a></td>
+    <td align="center"><a href="https://github.com/Alixgrim"><img src="https://github.com/Alixgrim.png?size=64" width="64" height="64" alt="Alixgrim" /><br /><sub>Alixgrim</sub></a></td>
+    <td align="center"><a href="https://github.com/Position59"><img src="https://github.com/Position59.png?size=64" width="64" height="64" alt="Position59" /><br /><sub>Position59</sub></a></td>
+    <td align="center"><a href="https://github.com/spintexroad"><img src="https://github.com/spintexroad.png?size=64" width="64" height="64" alt="spintexroad" /><br /><sub>spintexroad</sub></a></td>
+    <td align="center"><a href="https://github.com/eimantasq"><img src="https://github.com/eimantasq.png?size=64" width="64" height="64" alt="eimantasq" /><br /><sub>eimantasq</sub></a></td>
+    <td align="center"><a href="https://github.com/ballhtml"><img src="https://github.com/ballhtml.png?size=64" width="64" height="64" alt="ballhtml" /><br /><sub>ballhtml</sub></a></td>
+    <td align="center"><a href="https://github.com/onslaugh2"><img src="https://github.com/onslaugh2.png?size=64" width="64" height="64" alt="onslaugh2" /><br /><sub>onslaugh2</sub></a></td>
+    <td align="center"><a href="https://github.com/clubdeportivotenisitas"><img src="https://github.com/clubdeportivotenisitas.png?size=64" width="64" height="64" alt="clubdeportivotenisitas" /><br /><sub>clubdeportivotenisitas</sub></a></td>
+    <td align="center"><a href="https://github.com/hendrikt1479"><img src="https://github.com/hendrikt1479.png?size=64" width="64" height="64" alt="hendrikt1479" /><br /><sub>hendrikt1479</sub></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/zaSeplos"><img src="https://github.com/zaSeplos.png?size=64" width="64" height="64" alt="zaSeplos" /><br /><sub>zaSeplos</sub></a></td>
+    <td align="center"><a href="https://github.com/HVSik"><img src="https://github.com/HVSik.png?size=64" width="64" height="64" alt="HVSik" /><br /><sub>HVSik</sub></a></td>
+    <td align="center"><a href="https://github.com/trentas"><img src="https://github.com/trentas.png?size=64" width="64" height="64" alt="trentas" /><br /><sub>trentas</sub></a></td>
+    <td align="center"><a href="https://github.com/mathispp"><img src="https://github.com/mathispp.png?size=64" width="64" height="64" alt="mathispp" /><br /><sub>mathispp</sub></a></td>
+    <td align="center"><a href="https://github.com/vrabi-cv"><img src="https://github.com/vrabi-cv.png?size=64" width="64" height="64" alt="vrabi-cv" /><br /><sub>vrabi-cv</sub></a></td>
+    <td align="center"><a href="https://github.com/pletik11-sketch"><img src="https://github.com/pletik11-sketch.png?size=64" width="64" height="64" alt="pletik11-sketch" /><br /><sub>pletik11-sketch</sub></a></td>
+    <td align="center"><a href="https://github.com/pivanet"><img src="https://github.com/pivanet.png?size=64" width="64" height="64" alt="pivanet" /><br /><sub>pivanet</sub></a></td>
+    <td align="center"><a href="https://github.com/vyore1980"><img src="https://github.com/vyore1980.png?size=64" width="64" height="64" alt="vyore1980" /><br /><sub>vyore1980</sub></a></td>
+    <td align="center"><a href="https://github.com/realjohndo"><img src="https://github.com/realjohndo.png?size=64" width="64" height="64" alt="realjohndo" /><br /><sub>realjohndo</sub></a></td>
+    <td align="center"><a href="https://github.com/shanidks"><img src="https://github.com/shanidks.png?size=64" width="64" height="64" alt="shanidks" /><br /><sub>shanidks</sub></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/FifoTheHein"><img src="https://github.com/FifoTheHein.png?size=64" width="64" height="64" alt="FifoTheHein" /><br /><sub>FifoTheHein</sub></a></td>
+    <td align="center"><a href="https://github.com/infordbf"><img src="https://github.com/infordbf.png?size=64" width="64" height="64" alt="infordbf" /><br /><sub>infordbf</sub></a></td>
+    <td align="center"><a href="https://github.com/sabiwa"><img src="https://github.com/sabiwa.png?size=64" width="64" height="64" alt="sabiwa" /><br /><sub>sabiwa</sub></a></td>
+    <td align="center"><a href="https://github.com/olegvsh"><img src="https://github.com/olegvsh.png?size=64" width="64" height="64" alt="olegvsh" /><br /><sub>olegvsh</sub></a></td>
+    <td align="center"><a href="https://github.com/starpoltava15-netizen"><img src="https://github.com/starpoltava15-netizen.png?size=64" width="64" height="64" alt="starpoltava15-netizen" /><br /><sub>starpoltava15-netizen</sub></a></td>
+    <td align="center"><a href="https://github.com/respira-crece-lidera"><img src="https://github.com/respira-crece-lidera.png?size=64" width="64" height="64" alt="respira-crece-lidera" /><br /><sub>respira-crece-lidera</sub></a></td>
+    <td align="center"><a href="https://github.com/ufika"><img src="https://github.com/ufika.png?size=64" width="64" height="64" alt="ufika" /><br /><sub>ufika</sub></a></td>
+    <td align="center"><a href="https://github.com/v7"><img src="https://github.com/v7.png?size=64" width="64" height="64" alt="v7" /><br /><sub>v7</sub></a></td>
+    <td align="center"><a href="https://github.com/blihtar"><img src="https://github.com/blihtar.png?size=64" width="64" height="64" alt="blihtar" /><br /><sub>blihtar</sub></a></td>
+    <td align="center"><a href="https://github.com/arasuludag"><img src="https://github.com/arasuludag.png?size=64" width="64" height="64" alt="arasuludag" /><br /><sub>arasuludag</sub></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Dymyk"><img src="https://github.com/Dymyk.png?size=64" width="64" height="64" alt="Dymyk" /><br /><sub>Dymyk</sub></a></td>
+    <td align="center"><a href="https://github.com/Obibokhomie"><img src="https://github.com/Obibokhomie.png?size=64" width="64" height="64" alt="Obibokhomie" /><br /><sub>Obibokhomie</sub></a></td>
+    <td align="center"><a href="https://github.com/mullerpetr76"><img src="https://github.com/mullerpetr76.png?size=64" width="64" height="64" alt="mullerpetr76" /><br /><sub>mullerpetr76</sub></a></td>
+    <td align="center"><a href="https://github.com/Rybriz"><img src="https://github.com/Rybriz.png?size=64" width="64" height="64" alt="Rybriz" /><br /><sub>Rybriz</sub></a></td>
+    <td align="center"><a href="https://github.com/algrishina"><img src="https://github.com/algrishina.png?size=64" width="64" height="64" alt="algrishina" /><br /><sub>algrishina</sub></a></td>
+    <td align="center"><a href="https://github.com/KIBkz"><img src="https://github.com/KIBkz.png?size=64" width="64" height="64" alt="KIBkz" /><br /><sub>KIBkz</sub></a></td>
+    <td align="center"><a href="https://github.com/dekov3"><img src="https://github.com/dekov3.png?size=64" width="64" height="64" alt="dekov3" /><br /><sub>dekov3</sub></a></td>
+    <td align="center"><a href="https://github.com/baziliolg"><img src="https://github.com/baziliolg.png?size=64" width="64" height="64" alt="baziliolg" /><br /><sub>baziliolg</sub></a></td>
+    <td align="center"><a href="https://github.com/AndyTempleman"><img src="https://github.com/AndyTempleman.png?size=64" width="64" height="64" alt="AndyTempleman" /><br /><sub>AndyTempleman</sub></a></td>
+    <td align="center"><a href="https://github.com/TheJudge01"><img src="https://github.com/TheJudge01.png?size=64" width="64" height="64" alt="TheJudge01" /><br /><sub>TheJudge01</sub></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/mielune"><img src="https://github.com/mielune.png?size=64" width="64" height="64" alt="mielune" /><br /><sub>mielune</sub></a></td>
+    <td align="center"><a href="https://github.com/pjJedi"><img src="https://github.com/pjJedi.png?size=64" width="64" height="64" alt="pjJedi" /><br /><sub>pjJedi</sub></a></td>
+    <td align="center"><a href="https://github.com/tosstosstoss"><img src="https://github.com/tosstosstoss.png?size=64" width="64" height="64" alt="tosstosstoss" /><br /><sub>tosstosstoss</sub></a></td>
+  </tr>
+</table>
+
+<!-- contributors:end -->
 
 ## License
 

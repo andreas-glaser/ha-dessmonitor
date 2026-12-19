@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import copy
 from binascii import crc_hqx
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
@@ -18,10 +20,12 @@ from custom_components.dessmonitor.const import (
     CONF_LOCAL_TCP_PORT,
     CONF_LOCAL_UDP_PORT,
 )
+from custom_components.dessmonitor.local import felicity, hybrid
 from custom_components.dessmonitor.local.hybrid import (
     DessMonitorHybridCoordinator,
     merge_cloud_and_local,
 )
+from custom_components.dessmonitor.sensor import _build_sensor_entities
 
 
 def _cloud_payload() -> dict:
@@ -294,7 +298,9 @@ def test_partial_local_availability_falls_back_per_collector() -> None:
     assert second["Grid voltage"] == 229
 
 
-def _hybrid_coordinator(hass: HomeAssistant) -> DessMonitorHybridCoordinator:
+def _hybrid_coordinator(
+    hass: HomeAssistant, *collector_ips: str
+) -> DessMonitorHybridCoordinator:
     """Create a hybrid coordinator without opening sockets."""
     api = MagicMock()
     api.token = "token"
@@ -307,6 +313,9 @@ def _hybrid_coordinator(hass: HomeAssistant) -> DessMonitorHybridCoordinator:
         {
             CONF_LOCAL_LISTEN_IP: "127.0.0.1",
             CONF_LOCAL_COLLECTOR_IP: "127.0.0.2",
+            **(
+                {CONF_LOCAL_COLLECTOR_IPS: list(collector_ips)} if collector_ips else {}
+            ),
             CONF_LOCAL_TCP_PORT: 0,
             CONF_LOCAL_UDP_PORT: 9,
         },
@@ -762,3 +771,661 @@ async def test_no_cloud_titles_are_recorded_without_a_live_overlay(
         assert coordinator.cloud_readings_under_overlay("CLOUD-SERIAL") == []
     finally:
         await coordinator.async_shutdown()
+
+
+async def test_qed_uses_existing_daily_entity_and_holds_only_for_its_day(
+    hass: HomeAssistant, monkeypatch
+) -> None:
+    today = datetime(2026, 12, 5, 10)
+    monkeypatch.setattr(hybrid.dt_util, "now", lambda: today)
+    coordinator = DessMonitorHybridCoordinator(
+        hass,
+        MagicMock(),
+        300,
+        {CONF_LOCAL_COLLECTOR_IP: "192.168.1.50", CONF_LOCAL_LISTEN_IP: "127.0.0.1"},
+        "qed-test",
+    )
+    coordinator._qed_store = MagicMock()
+    cloud = _cloud_payload()
+    local = _local_payload()
+    device = cloud["CLOUD-SERIAL"]
+    device["device"]["devcode"] = 2449
+    cloud_reading = {"title": "Today generation", "val": 23594, "unit": "Wh"}
+    device["data"].append(cloud_reading)
+    local_reading = {
+        "title": "Energy Today",
+        "val": 2.041,
+        "unit": "kWh",
+        "qed_day": "2026-12-05",
+    }
+    local["LOCAL-SERIAL"]["data"].append(local_reading)
+
+    def merged_daily(local_data, **kwargs):
+        merged = coordinator._merge(
+            cloud, local_data, local_available=bool(local_data), **kwargs
+        )
+        data = merged["CLOUD-SERIAL"]["data"]
+        assert not any(point["title"] == "Energy Today" for point in data)
+        return next(point for point in data if point["title"] == "Today generation")
+
+    assert merged_daily(local) == {**local_reading, "title": "Today generation"}
+    coordinator._qed_store.async_delay_save.assert_called_once()
+    cloud_reading["val"] = 106
+    assert merged_daily({})["val"] == 2.041
+    cloud_reading["val"] = 23594
+    assert merged_daily({})["val"] == 2.041
+    assert cloud_reading["val"] == 23594
+    local_reading["val"] = 0.1
+    assert merged_daily(local)["val"] == 2.041
+
+    today = datetime(2026, 12, 6, 0)
+    assert merged_daily({})["val"] is None
+    device["data"].append({"title": "Timestamp", "val": "2026-12-05T12:00:00+00:00"})
+    assert merged_daily({})["val"] is None
+    local_reading.update(qed_day="2026-12-06", val=0.0)
+    assert merged_daily(local)["val"] == 0.0
+
+    today = datetime(2026, 12, 6, 13)
+    device["data"][-1]["val"] = "2026-12-06T12:00:00+00:00"
+    cloud_reading["val"] = 25
+    assert merged_daily({})["val"] == 0.0
+
+
+async def test_live_undated_cloud_after_midnight_cannot_block_first_qed(
+    hass, monkeypatch
+):
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._qed_store = MagicMock()
+    today = datetime(2026, 12, 6, 0, 0, 11)
+    monkeypatch.setattr(hybrid.dt_util, "now", lambda: today)
+    coordinator._qed_readings["CLOUD-SERIAL"] = ("2026-12-05", 23.6)
+    cloud = _cloud_payload()
+    local = _local_payload()
+    raw = {"title": "energyToday", "val": "23.6", "unit": "kWh"}
+    cloud["CLOUD-SERIAL"]["data"].extend(
+        [{"title": "Timestamp", "val": "2026-12-05 15:00:00"}, raw]
+    )
+
+    def daily(local_data=None, **options):
+        merged = coordinator._merge(
+            cloud, local_data or {}, local_available=bool(local_data), **options
+        )
+        return next(
+            point
+            for point in merged["CLOUD-SERIAL"]["data"]
+            if point["title"] == "energyToday"
+        )
+
+    try:
+        with patch.object(
+            DessMonitorDataUpdateCoordinator,
+            "_async_update_data",
+            new=AsyncMock(return_value=cloud),
+        ):
+            refreshed = await coordinator._async_update_data()
+        assert (
+            next(
+                point["val"]
+                for point in refreshed["CLOUD-SERIAL"]["data"]
+                if point["title"] == "energyToday"
+            )
+            is None
+        )
+
+        # A local publication cannot turn cached cloud into a fresh response.
+        assert daily()["val"] is None
+        assert daily(stale_serials={"CLOUD-SERIAL"})["val"] is None
+        assert daily(cloud_source="Cached Cloud")["val"] is None
+        raw["val"] = "0.0"
+        assert daily()["val"] is None
+        assert daily(cloud_source="Cached Cloud")["val"] is None
+        raw["val"] = "18.4"
+        assert daily()["val"] is None
+        local_reading = {
+            "title": "Energy Today",
+            "val": 23.6,
+            "unit": "kWh",
+            "qed_day": "2026-12-05",
+        }
+        local["LOCAL-SERIAL"]["data"].append(local_reading)
+        assert daily(local)["val"] is None
+        local_reading.update(qed_day="2026-12-06", val=17.9)
+        assert daily(local)["val"] == 17.9
+        local_reading["val"] = 19.0
+        assert daily(local)["val"] == 19.0
+        assert daily(cloud_source="Cached Cloud")["val"] == 19.0
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_device_without_qed_keeps_undated_cloud_daily_energy(hass, monkeypatch):
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._qed_store = MagicMock()
+    monkeypatch.setattr(hybrid.dt_util, "now", lambda: datetime(2026, 12, 6, 0, 0, 11))
+    cloud, local = _cloud_payload(), _local_payload()
+    daily = {"title": "energyToday", "val": "23.6", "unit": "kWh"}
+    cloud["CLOUD-SERIAL"]["data"].append(daily)
+
+    try:
+        # The local device answers normal polls, but has never reported QED.
+        with patch.object(coordinator, "_current_local_data", return_value=local):
+            with patch.object(
+                DessMonitorDataUpdateCoordinator,
+                "_async_update_data",
+                new=AsyncMock(return_value=cloud),
+            ):
+                refreshed = await coordinator._async_update_data()
+
+        assert daily in refreshed["CLOUD-SERIAL"]["data"]
+        fallback = coordinator._merge(
+            cloud, {}, local_available=False, cloud_source="Cached Cloud"
+        )
+        assert daily in fallback["CLOUD-SERIAL"]["data"]
+        assert not coordinator._qed_readings
+        coordinator._qed_store.async_delay_save.assert_not_called()
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_qed_dated_cloud_fallback_is_not_persisted_as_local(hass, monkeypatch):
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._qed_store = MagicMock()
+    monkeypatch.setattr(
+        hybrid.dt_util, "now", lambda: datetime(2026, 12, 6, 13, tzinfo=timezone.utc)
+    )
+    coordinator._legacy_qed_devices.add("CLOUD-SERIAL")
+    cloud, local = _cloud_payload(), _local_payload()
+    stamp = {"title": "Timestamp", "val": "2026-12-06T14:00:00+00:00"}
+    cloud["CLOUD-SERIAL"]["device"]["devcode"] = 2449
+    cloud["CLOUD-SERIAL"]["data"].extend(
+        [stamp, {"title": "Today generation", "val": 4600, "unit": "Wh"}]
+    )
+    local["LOCAL-SERIAL"]["data"].append(
+        {"title": "Energy Today", "val": 4.5, "unit": "kWh", "qed_day": "2026-12-06"}
+    )
+
+    def daily(local_data, **kwargs):
+        merged = coordinator._merge(
+            cloud, local_data, local_available=bool(local_data), **kwargs
+        )
+        return next(
+            point["val"]
+            for point in merged["CLOUD-SERIAL"]["data"]
+            if point["title"] == "Today generation"
+        )
+
+    try:
+        assert daily({}) is None  # Future timestamp
+        stamp["val"] = "2026-12-06 12:00:00"
+        assert daily({}) is None  # Unknown device timezone
+        stamp["val"] = "2026-12-06T12:00:00+00:00"
+        assert daily({}, stale_serials={"CLOUD-SERIAL"}) is None
+        assert daily({}) == 4.6
+        assert daily(local) == 4.6
+        assert coordinator._qed_readings == {"CLOUD-SERIAL": ("2026-12-06", 4.5)}
+        save = coordinator._qed_store.async_delay_save.call_args.args[0]
+        assert save() == {"CLOUD-SERIAL": ["2026-12-06", 4.5, "local_qed"]}
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_qed_never_adds_a_hybrid_entity_without_cloud_daily_counter(
+    hass, monkeypatch
+):
+    coordinator = _hybrid_coordinator(hass)
+    old_day = "2026-12-05"
+    monkeypatch.setattr(hybrid.dt_util, "now", lambda: datetime(2026, 12, 6))
+    coordinator._qed_readings["CLOUD-SERIAL"] = (old_day, 23.6)
+    cloud, local = _cloud_payload(), _local_payload()
+    cloud["CLOUD-SERIAL"]["data"].append(
+        {"title": "Energy Total", "val": 60, "unit": "kWh"}
+    )
+    local["LOCAL-SERIAL"]["data"].append(
+        {"title": "Energy Today", "val": 0.1, "unit": "kWh", "qed_day": "2026-12-06"}
+    )
+    try:
+        for local_data in ({}, local):
+            merged = coordinator._merge(
+                cloud, local_data, local_available=bool(local_data)
+            )
+            titles = {point["title"] for point in merged["CLOUD-SERIAL"]["data"]}
+            assert "Energy Total" in titles
+            assert "Energy Today" not in titles
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_qed_store_skips_invalid_records_at_startup(hass):
+    coordinator = _hybrid_coordinator(hass)
+    coordinator.async_setup_cloud_cache = AsyncMock()
+    coordinator.local.async_setup = AsyncMock()
+    coordinator._qed_store = MagicMock()
+    coordinator._qed_store.async_load = AsyncMock(
+        return_value={
+            "ok": ["2026-12-05", 23.6, "local_qed"],
+            "legacy": ["2026-12-05", 23.899],
+            "long": ["2026-12-05", 23.6, 42],
+            "short": ["2026-12-05"],
+            "bad_day": ["2026-99-05", 1],
+            "bad_value": ["2026-12-05", "broken"],
+            "negative": ["2026-12-05", -1],
+            "infinite": ["2026-12-05", float("inf")],
+        }
+    )
+    try:
+        await coordinator.async_setup_local()
+        assert coordinator._qed_readings == {"ok": ("2026-12-05", 23.6)}
+        assert coordinator._legacy_qed_devices == {"legacy"}
+        coordinator.local.async_setup.assert_awaited_once()
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_a_retained_snapshot_does_not_walk_a_reading_back(
+    hass: HomeAssistant,
+) -> None:
+    """Nothing live means nothing newer to say, so the published values stay.
+
+    The hybrid entry in #99 had a cloud refusing since the previous morning
+    and a local link that reconnected a dozen times a day. Each reconnect
+    republished the retained payload, so State of Charge went back to the 42%
+    the cloud last answered with while the battery was really at 26%, for ten
+    to twenty seconds at a time and once for almost two minutes.
+    """
+    coordinator = _hybrid_coordinator(hass)
+    cached = _cloud_payload()
+    cached["CLOUD-SERIAL"]["data"].extend(
+        [
+            {"title": "Battery capacity", "val": 42, "unit": "%"},
+            {"title": "Timestamp", "val": "2026-12-12 06:59:46", "unit": ""},
+        ]
+    )
+    coordinator._cached_cloud_data = cached
+    # What the entry is publishing when the local link drops: the inverter's
+    # own reading, taken long after the cloud stopped answering.
+    published = copy.deepcopy(cached)
+    for point in published["CLOUD-SERIAL"]["data"]:
+        if point["title"] == "Battery capacity":
+            point.update(
+                val=26, sample_timestamp="original-local", sample_source="Local"
+            )
+    coordinator.data = published
+    coordinator.local.async_set_update_error(UpdateFailed("local reconnecting"))
+    try:
+        with patch.object(
+            DessMonitorDataUpdateCoordinator,
+            "_async_update_data",
+            new=AsyncMock(side_effect=UpdateFailed("ERR_SYSTEM_EXCEPTION")),
+        ):
+            result = await coordinator._async_update_data()
+        points = {
+            point["title"]: point["val"] for point in result["CLOUD-SERIAL"]["data"]
+        }
+        assert points["Battery capacity"] == 26
+        held = next(
+            point
+            for point in result["CLOUD-SERIAL"]["data"]
+            if point["title"] == "Battery capacity"
+        )
+        assert held["sample_timestamp"] == "original-local"
+        assert held["sample_source"] == "Local"
+        # Still not live, and still saying so: an automation gated on live
+        # telemetry has to see the outage.
+        assert points["Data Source"] == "Cached Cloud"
+        # The cloud payload's own clock is not a measurement and is not held,
+        # so the freshness sensor does not advance on a held reading.
+        assert points["Timestamp"] == "2026-12-12 06:59:46"
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_a_retained_snapshot_is_published_when_nothing_was_published_yet(
+    hass: HomeAssistant,
+) -> None:
+    """With no previous snapshot the cached payload is all the entry has."""
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._cached_cloud_data = _cloud_payload()
+    assert coordinator.data is None
+    coordinator.local.async_set_update_error(UpdateFailed("local unavailable"))
+    try:
+        with patch.object(
+            DessMonitorDataUpdateCoordinator,
+            "_async_update_data",
+            new=AsyncMock(side_effect=UpdateFailed("cloud unavailable")),
+        ):
+            result = await coordinator._async_update_data()
+        points = {
+            point["title"]: point["val"] for point in result["CLOUD-SERIAL"]["data"]
+        }
+        assert points["Grid voltage"] == 228
+        assert points["Data Source"] == "Cached Cloud"
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_a_local_push_during_a_cloud_outage_holds_readings_too(
+    hass: HomeAssistant,
+) -> None:
+    """A dropped local link notifies listeners without any cloud refresh."""
+    coordinator = _hybrid_coordinator(hass)
+    coordinator._cached_cloud_data = _cloud_payload()
+    published = _cloud_payload()
+    for point in published["CLOUD-SERIAL"]["data"]:
+        if point["title"] == "Grid voltage":
+            point["val"] = 999
+    coordinator.data = published
+    coordinator._cloud_stale = True
+    coordinator.local.async_set_update_error(UpdateFailed("local reconnecting"))
+    try:
+        coordinator._publish_local_update()
+        points = {
+            point["title"]: point["val"]
+            for point in coordinator.data["CLOUD-SERIAL"]["data"]
+        }
+        assert points["Grid voltage"] == 999
+        assert points["Data Source"] == "Cached Cloud"
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_outage_hold_cannot_restore_withdrawn_readings(
+    hass: HomeAssistant,
+) -> None:
+    """A cloud refresh racing expiry cannot restore optional or failed core data."""
+    coordinator = _hybrid_coordinator(hass)
+    cached = _cloud_payload()
+    cached_points = cached["CLOUD-SERIAL"]["data"]
+    cached_points.extend(
+        [
+            {"title": "BMS State of Charge", "val": 37, "unit": "%"},
+            {"title": "Timestamp", "val": "2026-12-12 06:59:46", "unit": ""},
+        ]
+    )
+    coordinator._cached_cloud_data = cached
+    published = copy.deepcopy(cached)
+    published["CLOUD-SERIAL"]["clears_local_on_failure"] = True
+    for point in published["CLOUD-SERIAL"]["data"]:
+        if point["title"] in ("BMS State of Charge", "Grid voltage"):
+            point.update(val=55, sample_source="Local", sample_timestamp="local-stamp")
+    coordinator.data = published
+    coordinator.local.async_set_update_error(UpdateFailed("local reconnecting"))
+
+    try:
+        with patch.object(
+            DessMonitorDataUpdateCoordinator,
+            "_async_update_data",
+            new=AsyncMock(side_effect=UpdateFailed("ERR_SYSTEM_EXCEPTION")),
+        ):
+            result = await coordinator._async_update_data()
+
+        payload = result["CLOUD-SERIAL"]
+        points = {point["title"]: point for point in payload["data"]}
+        assert payload["skip_reading_freshness"]
+        assert points["Data Source"]["val"] == "Cached Cloud"
+        assert points["BMS State of Charge"]["val"] == 37
+        assert points["Grid voltage"]["val"] == 228
+        assert points["BMS State of Charge"]["sample_source"] == "Cached Cloud"
+        assert (
+            points["BMS State of Charge"]["sample_timestamp"] == "2026-12-12 06:59:46"
+        )
+    finally:
+        await coordinator.async_shutdown()
+
+
+def _felicity_pair():
+    stamp = "2026-01-01T00:00:00+00:00"
+    cloud = {
+        "FELICITY-CLOUD": {
+            "collector": {"pn": "COLLECTOR-2"},
+            "device": {"devcode": 2490, "devaddr": 1},
+            "data": [
+                {"title": "Timestamp", "val": stamp},
+                {"title": "BMS State of Charge", "val": 37},
+            ],
+        }
+    }
+    local = {
+        "FELICITY-LOCAL": {
+            "collector": {"pn": "COLLECTOR-2"},
+            "device": {
+                "devcode": 2490,
+                "devaddr": 1,
+                "local_protocol": felicity.DRIVER_KEY,
+                "local_address_verified": True,
+            },
+            "data": [
+                {"title": "Timestamp", "val": "2026-01-01T00:00:05+00:00"},
+                {
+                    "title": "BMS State of Charge",
+                    "val": 55,
+                    "sample_source": "Local",
+                    "sample_timestamp": "2026-01-01T00:00:05+00:00",
+                },
+            ],
+        }
+    }
+    return cloud, local
+
+
+def _reading(payloads, serial, title):
+    return next(point for point in payloads[serial]["data"] if point["title"] == title)
+
+
+async def test_retained_only_route_does_not_disable_another_collectors_outage_hold(
+    hass,
+):
+    coordinator = _hybrid_coordinator(hass, "127.0.0.2", "127.0.0.3")
+    assert len(coordinator.locals) == 2
+    cloud, local = _felicity_pair()
+    cached = _cloud_payload() | cloud
+    coordinator._cached_cloud_data = cached
+    coordinator.data = copy.deepcopy(cached)
+    _reading(coordinator.data, "CLOUD-SERIAL", "Grid voltage")["val"] = 230
+    coordinator.locals[0].async_set_update_error(
+        UpdateFailed("Other collector disconnected")
+    )
+    coordinator.locals[1].async_set_update_error(UpdateFailed("Felicity disconnected"))
+    local["FELICITY-LOCAL"]["retained_only"] = True
+    try:
+        with (
+            patch.object(coordinator.locals[1], "hybrid_data", side_effect=[local, {}]),
+            patch.object(
+                DessMonitorDataUpdateCoordinator,
+                "_async_update_data",
+                new=AsyncMock(side_effect=UpdateFailed("cloud unavailable")),
+            ),
+        ):
+            coordinator.data = await coordinator._async_update_data()
+            assert (
+                _reading(coordinator.data, "CLOUD-SERIAL", "Grid voltage")["val"] == 230
+            )
+            retained = _reading(
+                coordinator.data, "FELICITY-CLOUD", "BMS State of Charge"
+            )
+            assert retained["val"] == 55
+            assert retained["sample_timestamp"] == "2026-01-01T00:00:05+00:00"
+            assert (
+                _reading(coordinator.data, "FELICITY-CLOUD", "Data Source")["val"]
+                == "Cached Cloud"
+            )
+            coordinator._publish_local_update()
+            assert (
+                _reading(coordinator.data, "CLOUD-SERIAL", "Grid voltage")["val"] == 230
+            )
+            assert (
+                _reading(coordinator.data, "FELICITY-CLOUD", "BMS State of Charge")[
+                    "val"
+                ]
+                == 37
+            )
+    finally:
+        await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize("new_sample", [False, True])
+async def test_cloud_snapshot_advances_freshness_only_when_new_after_local_loss(
+    hass, new_sample
+):
+    coordinator = _hybrid_coordinator(hass)
+    cloud, local = _felicity_pair()
+    coordinator._cached_cloud_data = cloud
+    coordinator.data = cloud
+    freshness = next(
+        sensor
+        for sensor in _build_sensor_entities(coordinator, set())
+        if sensor.unique_id == "FELICITY-CLOUD_last_reading_received"
+    )
+    snapshot = copy.deepcopy(cloud)
+    cloud_stamp = (
+        "2026-01-01T00:01:00+00:00" if new_sample else "2026-01-01T00:00:00+00:00"
+    )
+    _reading(snapshot, "FELICITY-CLOUD", "Timestamp")["val"] = cloud_stamp
+
+    async def fetch():
+        coordinator._cached_cloud_data = snapshot
+        return snapshot
+
+    try:
+        with patch.object(coordinator.local, "hybrid_data", return_value=local):
+            coordinator._publish_local_update()
+            freshness._note_reported_stamp()
+            local_received = freshness.native_value
+            local_stamp = freshness.extra_state_attributes["payload_timestamp"]
+            assert local_stamp == "2026-01-01T00:00:05+00:00"
+            local["FELICITY-LOCAL"]["retained_only"] = True
+            coordinator._publish_local_update()
+            assert (
+                _reading(coordinator.data, "FELICITY-CLOUD", "Data Source")["val"]
+                == "Cloud"
+            )
+            freshness._note_reported_stamp()
+            assert freshness.native_value == local_received
+            assert freshness.extra_state_attributes["payload_timestamp"] == local_stamp
+            with patch.object(
+                DessMonitorDataUpdateCoordinator,
+                "_async_update_data",
+                side_effect=fetch,
+            ):
+                coordinator.data = await coordinator._async_update_data()
+            freshness._note_reported_stamp()
+            assert freshness.extra_state_attributes["payload_timestamp"] == (
+                cloud_stamp if new_sample else local_stamp
+            )
+            if not new_sample:
+                assert freshness.native_value == local_received
+    finally:
+        await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize(
+    "cloud_stamp,cloud_value,expected",
+    [
+        (None, 37, 55),
+        ("2026-01-01T11:59:00+00:00", 37, 55),
+        ("2026-01-01T12:00:00+00:00", 37, 55),
+        ("2026-01-01T12:10:00+00:00", 0, 0),
+        ("2026-01-01T12:10:00", 37, 55),
+        ("invalid", 37, 55),
+        ("2026-01-01T13:00:00+00:00", 37, 55),
+        ("2026-01-01T12:10:00+00:00", None, 55),
+        ("2026-01-01T12:10:00+00:00", "", 55),
+        ("2026-01-01T12:10:00+00:00", 101, 55),
+        ("2026-01-01T12:10:00+00:00", float("nan"), 55),
+    ],
+)
+def test_optional_cloud_candidate_requires_original_time_and_valid_value(
+    monkeypatch, cloud_stamp, cloud_value, expected
+):
+    monkeypatch.setattr(
+        hybrid.dt_util,
+        "utcnow",
+        lambda: datetime.fromisoformat("2026-01-01T12:40:00+00:00"),
+    )
+    cloud, local = _felicity_pair()
+    local["FELICITY-LOCAL"].update(
+        retained_only=True,
+        data=[],
+        held_optional={
+            "BMS State of Charge": (55, "2026-01-01T12:00:00+00:00"),
+            "Load Percent": (14, "2026-01-01T12:00:00+00:00"),
+        },
+    )
+    candidate = {"title": "BMSSoc", "val": cloud_value}
+    if cloud_stamp is not None:
+        candidate["sample_timestamp"] = cloud_stamp
+    cloud["FELICITY-CLOUD"]["data"] = [
+        {"title": "Timestamp", "val": "2026-01-01T12:30:00+00:00"},
+        candidate,
+    ]
+    result = merge_cloud_and_local(cloud, local, local_available=True)
+    points = result["FELICITY-CLOUD"]["data"]
+    soc = next(p for p in points if p["title"] in ("BMSSoc", "BMS State of Charge"))
+    assert soc["val"] == expected
+    assert soc["sample_source"] == ("Cloud" if expected == 0 else "Held Local")
+    assert soc["sample_timestamp"] == (
+        cloud_stamp if expected == 0 else "2026-01-01T12:00:00+00:00"
+    )
+    assert _reading(result, "FELICITY-CLOUD", "Load Percent")["val"] == 14
+
+
+async def test_duplicate_optional_aliases_and_cached_republication(hass, monkeypatch):
+    monkeypatch.setattr(
+        hybrid.dt_util,
+        "utcnow",
+        lambda: datetime.fromisoformat("2026-01-01T12:40:00+00:00"),
+    )
+    coordinator = _hybrid_coordinator(hass)
+    cloud, local = _felicity_pair()
+    serial = "FELICITY-CLOUD"
+    old = "2026-01-01T12:00:00+00:00"
+    newer = "2026-01-01T12:10:00+00:00"
+    local["FELICITY-LOCAL"].update(
+        retained_only=True,
+        data=[],
+        held_optional={"BMS State of Charge": (55, old), "Load Percent": (14, old)},
+    )
+    cloud[serial]["data"] = [
+        {"title": "Timestamp", "val": "2026-01-01T12:30:00+00:00"},
+        {"title": "BMSSoc", "val": 37},
+        {"title": "Load percentage", "val": ""},
+    ]
+    coordinator._cached_cloud_data = cloud
+    with patch.object(coordinator.local, "hybrid_data", return_value=local):
+        try:
+            coordinator._publish_local_update()
+            entities = {
+                e.unique_id: e for e in _build_sensor_entities(coordinator, set())
+            }
+            soc = entities[f"{serial}_bms_state_of_charge"]
+            load = entities[f"{serial}_load_percent"]
+            freshness = entities[f"{serial}_last_reading_received"]
+            assert soc.native_value == 55
+            assert load.native_value == 14
+            cloud[serial]["data"].extend(
+                [
+                    {
+                        "title": "BMS State of Charge",
+                        "val": 0,
+                        "sample_timestamp": newer,
+                    },
+                    {
+                        "title": "BMSSoc",
+                        "val": 12,
+                        "sample_timestamp": "2026-01-01T12:05:00+00:00",
+                    },
+                    {"title": "Load Percent", "val": 135, "sample_timestamp": newer},
+                ]
+            )
+            for source in ("Cloud", "Cached Cloud"):
+                coordinator._cloud_stale = source == "Cached Cloud"
+                before = freshness.native_value
+                coordinator._publish_local_update()
+                freshness._note_reported_stamp()
+                assert freshness.native_value == before
+                assert not coordinator.local_overlay_active
+                for entity, value in ((soc, 0), (load, 135)):
+                    assert entity.native_value == value
+                    assert entity.extra_state_attributes["reading_source"] == source
+                    assert entity.extra_state_attributes["last_updated"] == newer
+        finally:
+            await coordinator.async_shutdown()

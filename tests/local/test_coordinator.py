@@ -730,3 +730,153 @@ async def test_a_silence_outliving_its_grace_forces_a_fresh_discovery(
         await first.stop()
         await second.stop()
         await coordinator.async_shutdown()
+
+
+async def test_a_collector_taken_away_is_asked_again_on_a_growing_delay(
+    hass: HomeAssistant,
+) -> None:
+    """A run of sessions that read nothing stops costing one restart a second.
+
+    The log in #98 carried 154 sessions in four minutes: a collector that
+    something else on the network keeps claiming reconnects inside a second,
+    discovery spends its first frame on a link that is already gone, and the
+    session ends again. Its reporter read that as the integration flooding the
+    collector, and he was right about the traffic even though the cause was
+    not ours.
+
+    The first few restarts stay immediate, because one dropped session is
+    ordinary and recovering inside a second is worth more than politeness.
+    """
+    coordinator = DessMonitorLocalCoordinator(
+        hass,
+        {
+            CONF_LOCAL_LISTEN_IP: "127.0.0.1",
+            CONF_LOCAL_COLLECTOR_IP: "127.0.0.1",
+            CONF_LOCAL_TCP_PORT: 0,
+            CONF_LOCAL_UDP_PORT: 9,
+            CONF_LOCAL_DEVICE_CODE: 0,
+            CONF_LOCAL_DEVICE_ADDRESS: 0,
+            CONF_LOCAL_POLL_INTERVAL: 5,
+        },
+    )
+    identity = CollectorIdentity(
+        product_number="PN", peer_ip="127.0.0.1", reported_device_code=0
+    )
+    slept: list[float] = []
+
+    async def _fake_sleep(delay: float) -> None:
+        slept.append(delay)
+
+    with (
+        patch.object(
+            coordinator,
+            "_serve_collector",
+            AsyncMock(side_effect=ConnectionError("collector disconnected")),
+        ),
+        patch.object(coordinator._server, "disconnect", AsyncMock()),
+        patch(
+            "custom_components.dessmonitor.local.coordinator.asyncio.sleep",
+            _fake_sleep,
+        ),
+    ):
+        for _ in range(8):
+            await coordinator._run_session(identity)
+
+    # Three immediate restarts, then 1, 2, 4, 8 and 16 seconds. Nothing is
+    # slept for the first three, so they are absent rather than zero.
+    assert slept == [1.0, 2.0, 4.0, 8.0, 16.0]
+    assert coordinator._failed_sessions == 8
+
+
+async def test_one_local_reading_clears_the_restart_delay(
+    hass: HomeAssistant,
+) -> None:
+    """The run is sessions that read nothing, not sessions that ended quickly.
+
+    That distinction only matters once there is a delay: a session held open
+    while we wait outlives the server's immediate-disconnect window without
+    ever having been used, so counting those would clear the run and start the
+    flap again at full speed.
+    """
+    coordinator = DessMonitorLocalCoordinator(
+        hass,
+        {
+            CONF_LOCAL_LISTEN_IP: "127.0.0.1",
+            CONF_LOCAL_COLLECTOR_IP: "127.0.0.1",
+            CONF_LOCAL_TCP_PORT: 0,
+            CONF_LOCAL_UDP_PORT: 9,
+            CONF_LOCAL_DEVICE_CODE: 0,
+            CONF_LOCAL_DEVICE_ADDRESS: 0,
+            CONF_LOCAL_POLL_INTERVAL: 5,
+        },
+    )
+
+    coordinator._failed_sessions = 9
+    assert coordinator._session_restart_delay() == 60.0
+
+    coordinator._note_inverter_answered()
+
+    assert coordinator._failed_sessions == 0
+    assert coordinator._session_restart_delay() == 0.0
+
+
+async def test_a_session_cancelled_while_it_waits_still_counts(
+    hass: HomeAssistant,
+) -> None:
+    """The delay has to grow in the case it exists for.
+
+    #98's collector dropped every session while it was still waiting out its
+    own delay, and the disconnect callback cancels the session task. The
+    ConnectionError that used to do the counting therefore never arrived: that
+    log carries 173 restarts, every one of them announcing a one-second wait
+    after "3 in a row", while the server's own counter climbed past 190.
+    """
+    coordinator = DessMonitorLocalCoordinator(
+        hass,
+        {
+            CONF_LOCAL_LISTEN_IP: "127.0.0.1",
+            CONF_LOCAL_COLLECTOR_IP: "127.0.0.1",
+            CONF_LOCAL_TCP_PORT: 0,
+            CONF_LOCAL_UDP_PORT: 9,
+            CONF_LOCAL_DEVICE_CODE: 0,
+            CONF_LOCAL_DEVICE_ADDRESS: 0,
+            CONF_LOCAL_POLL_INTERVAL: 5,
+        },
+    )
+    identity = CollectorIdentity(
+        product_number="PN", peer_ip="127.0.0.1", reported_device_code=0
+    )
+    waited: list[float] = []
+
+    async def _dropped_while_waiting(delay: float) -> None:
+        waited.append(delay)
+        raise asyncio.CancelledError
+
+    with (
+        patch.object(
+            coordinator,
+            "_serve_collector",
+            AsyncMock(side_effect=asyncio.CancelledError),
+        ),
+        patch.object(coordinator._server, "disconnect", AsyncMock()),
+        patch(
+            "custom_components.dessmonitor.local.coordinator.asyncio.sleep",
+            _dropped_while_waiting,
+        ),
+    ):
+        for _ in range(8):
+            with pytest.raises(asyncio.CancelledError):
+                await coordinator._run_session(identity)
+
+    assert waited == [1.0, 2.0, 4.0, 8.0, 16.0]
+    assert coordinator._failed_sessions == 8
+
+    # And one reading still clears the run, cancellation or not.
+    coordinator._note_inverter_answered()
+    assert coordinator._session_restart_delay() == 0.0
+
+    # A run nothing clears is bounded by the cap and not by the arithmetic:
+    # 2.0 ** 1024 raises rather than returning a figure the cap can clamp, and
+    # a collector nothing else gives up on flaps for days.
+    coordinator._failed_sessions = 100_000
+    assert coordinator._session_restart_delay() == 60.0

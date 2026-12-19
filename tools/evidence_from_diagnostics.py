@@ -10,11 +10,16 @@ which is a decision nobody should make twice. This makes it one command:
     .venv/bin/python tools/evidence_from_diagnostics.py ~/Downloads/config_entry-dessmonitor-01ABC.json
 
 It keeps the integration's own sections verbatim - ``integration``,
-``coordinator``, ``local`` and every ``devices`` entry, whose checksums cover
-them - and drops the host metadata Home Assistant adds around them, which says
-nothing about the devcode and names the instance: ``home_assistant``,
-``custom_components``, ``integration_manifest``, ``issues``, ``setup_times``,
-and the entry's own ``entry_data`` and ``entry_options``.
+``coordinator``, ``local``, ``local_control`` and every ``devices`` entry,
+whose checksums cover them - and drops the host metadata Home Assistant adds
+around them, which says nothing about the devcode and names the instance:
+``home_assistant``, ``custom_components``, ``integration_manifest``,
+``issues``, ``setup_times``, and the entry's own ``entry_data`` and
+``entry_options``.
+
+A device download's ``local_control`` section is not inside any checksum, and
+the tool says so when it keeps one: a declaration drawn from it rests on the
+file being the reporter's unedited download rather than on the signature.
 
 It then verifies every device checksum and refuses to write if one fails, so a
 file edited after the download cannot be committed as evidence of anything.
@@ -51,7 +56,22 @@ _HOST_SECTIONS = (
     "setup_times",
 )
 _ENTRY_SECTIONS = ("entry_data", "entry_options")
-_KEPT_SECTIONS = ("integration", "coordinator", "local", "devices")
+# ``local_control`` is a device download's own name for what a config-entry
+# download carries inside ``local``: the inverter's read-back, the settings it
+# does not report, and the pairing report a profile's ``local_control_settings``
+# is declared from. It was not kept, so committing a device download - which is
+# what reporters attach - dropped the only half of a pairing that names the
+# inverter's side, and devcode 2428's five pairings had to be read out of the
+# issue attachment instead (#99). It sits outside the report's checksum, which
+# ``note_unsigned_sections`` says out loud rather than leaving to be discovered.
+_KEPT_SECTIONS = (
+    "integration",
+    "coordinator",
+    "local",
+    "local_control",
+    "devices",
+)
+_UNSIGNED_SECTIONS = ("local_control",)
 
 _DEFAULT_OUTPUT_DIR = Path("docs/evidence/devcodes")
 _MAX_INPUT_BYTES = 8 * 1024 * 1024
@@ -98,6 +118,23 @@ def evidence_from(payload: dict[str, Any]) -> dict[str, Any]:
 
     kept = {section: data[section] for section in _KEPT_SECTIONS if section in data}
     return {"data": kept}
+
+
+def note_unsigned_sections(evidence: dict[str, Any]) -> list[str]:
+    """Return one line per kept section the report's checksum does not cover.
+
+    Everything under ``devices`` is signed. A device download's
+    ``local_control`` is not, because the checksum covers the support report
+    and that section sits beside it, so a pairing declared from one is only as
+    good as the file being unedited.
+    """
+    data = evidence["data"]
+    return [
+        f"{section} is kept but no checksum covers it; it is evidence only as "
+        "the reporter's unedited download"
+        for section in _UNSIGNED_SECTIONS
+        if section in data
+    ]
 
 
 def _devcodes(evidence: dict[str, Any]) -> list[Any]:
@@ -247,6 +284,8 @@ def main() -> int:
         return 1
 
     print("  every device report matches its own checksum")
+    for note in note_unsigned_sections(evidence):
+        print(f"  ! {note}")
     _report_disagreements(evidence)
 
     if args.dry_run:

@@ -141,6 +141,42 @@ async def discover_p17(
     seen_serials: set[str] = set()
     if selected_route == 255:
         addresses = range(first_address, first_address + 1)
+    # A session lost during the address sweep keeps the inverters already
+    # verified on this route, for the reason written out in
+    # ``smg.discover_smg``: an identified inverter carried out by an OSError
+    # is reported as no protocol at all. With none yet verified the
+    # connection failure is raised unchanged, because "a protocol responded
+    # but no inverter address was found" is what sends a reporter down the
+    # devcode-support path.
+    try:
+        await _sweep_p17_addresses(
+            send,
+            discovered,
+            addresses,
+            selected_code,
+            selected_route,
+            seen_serials,
+            collector_product_number,
+        )
+    except OSError:
+        if not discovered:
+            raise
+
+    if not discovered:
+        raise DiscoveryError("a protocol responded but no inverter address was found")
+    return DiscoveryResult(selected_code, tuple(discovered))
+
+
+async def _sweep_p17_addresses(
+    send: SendCommand,
+    discovered: list[DiscoveredInverter],
+    addresses: range,
+    selected_code: int,
+    selected_route: int,
+    seen_serials: set[str],
+    collector_product_number: str,
+) -> None:
+    """Append every inverter that identifies on this already-answering route."""
     for address in addresses:
         route = 255 if selected_route == 255 else address
         try:
@@ -186,7 +222,3 @@ async def discover_p17(
         # address could manufacture identical phantom devices indefinitely.
         if not serial:
             break
-
-    if not discovered:
-        raise DiscoveryError("a protocol responded but no inverter address was found")
-    return DiscoveryResult(selected_code, tuple(discovered))

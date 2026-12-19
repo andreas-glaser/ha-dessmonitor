@@ -209,6 +209,7 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         self._control_transport = TRANSPORT_CLOUD
         self._last_cloud_sample: object = None
         self._last_raw_value = initial_value
+        self._value_is_readback = False
         self._attr_native_unit_of_measurement = unit
 
         # Initialize identity
@@ -290,8 +291,16 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
 
     def _value_from_coordinator(self) -> float | None:
         """Read this control from the regular polled device payload when present."""
+        self._value_is_readback = False
         coordinator = cast(DessMonitorDataUpdateCoordinator, self.coordinator)
         stamp, points = cloud_control_snapshot(coordinator, self._device_sn)
+        confirmed = getattr(coordinator, "confirmed_write", None)
+        if confirmed is not None:
+            written = control_value(confirmed(self._device_sn, self._param_id))
+            if written is not None:
+                self._last_cloud_sample = stamp
+                self._last_raw_value = written
+                return self._coerce_value(written)
         if stamp != self._last_cloud_sample:
             self._last_cloud_sample = stamp
             raw = find_control_value(points, self._api_name, self._param_name)
@@ -303,6 +312,16 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         raw = control_value(
             coordinator.ctrl_value_cache.get(self._device_sn, {}).get(self._param_id)
         )
+        # Only where the cloud has nothing: the inverter's own read-back of a
+        # paired setting, which a hybrid entry with local control on can
+        # answer when the cloud has not (#111). It is deliberately not cached
+        # - see ``control_readback`` - so the cloud's value replaces it the
+        # moment one arrives.
+        if raw is None:
+            readback = getattr(coordinator, "control_readback", None)
+            if readback is not None:
+                raw = control_value(readback(self._device_sn, self._param_id))
+                self._value_is_readback = raw is not None
         if raw is not None:
             self._last_raw_value = raw
         return self._coerce_value(raw)
@@ -339,7 +358,10 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
             self._expand_range_to_include(value)
 
             coordinator = cast(DessMonitorDataUpdateCoordinator, self.coordinator)
-            if self._device_sn in coordinator.ctrl_value_cache:
+            if (
+                not self._value_is_readback
+                and self._device_sn in coordinator.ctrl_value_cache
+            ):
                 cached = coordinator.ctrl_value_cache[self._device_sn]
                 if self._coerce_value(cached.get(self._param_id)) != value:
                     cached[self._param_id] = _format_control_value(value)

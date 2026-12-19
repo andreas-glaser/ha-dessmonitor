@@ -13,6 +13,16 @@ they are declared in ``SETTING_READINGS`` rather than mapped onto a sensor
 each. Without that the support report counted all fourteen as readings that
 reach no entity and the Repairs card said readings were missing when none
 were.
+
+``Model`` is reported and deliberately not mapped. It carries the running
+state - "Battery Mode", "Line Mode" - and so does ``Operating mode``, which
+this collector sends in the same payload as "Battery" or "Line" and which
+resolves to the canonical reading on its own. Routing ``Model`` there as well
+would give one key two readings, so one of the two is dropped in silence and
+whichever wins decides the state every installation of this devcode publishes
+(#116). Devcode 6400 maps it because that collector sends no ``Operating
+mode`` title at all. The title carries no unit, so it holds no support card
+open and costs an owner nothing where it is.
 """
 
 from __future__ import annotations

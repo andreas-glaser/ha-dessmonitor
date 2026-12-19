@@ -50,11 +50,18 @@ class CollectorAnnouncer:
         """Return bounded callback variants for firmware compatibility."""
         return build_callback_messages(self.server_ip, self.server_port)
 
-    async def start(self) -> None:
-        """Start sending callback requests; repeated calls are harmless."""
+    async def start(self, *, delay: float = 0.0) -> None:
+        """Start sending callback requests; repeated calls are harmless.
+
+        ``delay`` holds the first redirect back. A collector only reconnects
+        because it was asked to, so a redirect sent the moment a session dies
+        is what paces a flap the collector is not going to survive anyway
+        (#98). It is zero everywhere except after a run of sessions that read
+        nothing.
+        """
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(
-                self._run(), name="dessmonitor_local_announcer"
+                self._run(max(0.0, delay)), name="dessmonitor_local_announcer"
             )
 
     async def stop(self) -> None:
@@ -66,8 +73,16 @@ class CollectorAnnouncer:
             await self._task
         self._task = None
 
-    async def _run(self) -> None:
+    async def _run(self, delay: float = 0.0) -> None:
         """Send a targeted datagram immediately and at the configured interval."""
+        if delay:
+            _LOGGER.debug(
+                "Waiting %.0f seconds before asking local collector %s to call "
+                "back again",
+                delay,
+                self.collector_ip,
+            )
+            await asyncio.sleep(delay)
         loop = asyncio.get_running_loop()
         started = loop.time()
         warning_logged = False

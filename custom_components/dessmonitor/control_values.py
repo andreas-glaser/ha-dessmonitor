@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 TRANSPORT_CLOUD = "cloud"
 TRANSPORT_LOCAL = "local"
@@ -23,6 +23,50 @@ class ControlWriteResult:
     value: str
     transport: str
     verified: bool
+
+
+@runtime_checkable
+class ControlCoordinator(Protocol):
+    """What the control platforms need of whichever coordinator they are given.
+
+    ``select``, ``number``, ``button``, ``time`` and ``text`` are forwarded
+    for a local entry as well as a cloud one, so they are set up against two
+    classes that share no base: ``DessMonitorDataUpdateCoordinator`` and
+    ``DessMonitorLocalCoordinator``. Everything below is reached on the
+    coordinator by name, from entity code that cannot tell which one it has,
+    and a name present on one and absent on the other is an ``AttributeError``
+    on the first coordinator update - in local-only mode only, where the test
+    suite is thinnest and no maintainer runs a collector.
+
+    So the surface is written down here and
+    ``tests/test_control_coordinator_contract.py`` holds both classes to it.
+    Anything a platform reaches for through ``getattr`` with a default is
+    deliberately *not* here: that is how an attribute only one transport has
+    is consumed safely, and ``cloud_control_snapshot`` below is the example.
+
+    The platforms still annotate their coordinator as the cloud class and cast
+    to it, so mypy does not police the call sites; the test does.
+    """
+
+    data: dict[str, Any] | None
+    cloud_revision: int
+    ctrl_value_cache: dict[str, dict[str, Any]]
+
+    def async_add_listener(self, update_callback: Any, context: Any = None) -> Any:
+        """Register a callback for entity discovery to retry on."""
+
+    def record_control_write(self, sn: str, field_id: str, value: str) -> None:
+        """Cache a setting Home Assistant has just written."""
+
+    async def async_get_controls_with_values(
+        self, pn: str, devcode: int, devaddr: int, sn: str
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """Return a device's control definitions and their current values."""
+
+    async def async_set_control_value(
+        self, sn: str, param_id: str, value: str, *, control_name: str = ""
+    ) -> ControlWriteResult:
+        """Write one control and report which transport carried it."""
 
 
 _MISSING = {
@@ -74,19 +118,36 @@ def option_key_for(options: dict[str, Any], value: str) -> str | None:
     read unknown and the field stayed on the list of values to read again on
     every cloud revision - each read a live request to the inverter.
 
-    Keys and labels are compared as given first and only then as numbers, and
-    the key is returned in the vendor's own spelling because that is what a
+    Keys and labels are compared as given first, then as numbers, and last
+    with case and surrounding space ignored: devcode 2428 answers "User" for a
+    Battery Type whose own third option is spelled "USER", and the entity read
+    unknown beside a control holding the right setting (#99). A word is only
+    accepted when exactly one option answers to it, so a list that spells two
+    options the same but for their case still resolves to nothing rather than
+    to whichever came first.
+
+    The key is returned in the vendor's own spelling, because that is what a
     write has to send.
     """
     for key, label in options.items():
         if value == str(key) or value == str(label):
             return str(key)
     number = _as_number(value)
-    if number is None:
+    if number is not None:
+        for key, label in options.items():
+            if _as_number(key) == number or _as_number(label) == number:
+                return str(key)
         return None
-    for key, label in options.items():
-        if _as_number(key) == number or _as_number(label) == number:
-            return str(key)
+    folded = value.strip().casefold()
+    if not folded:
+        return None
+    matched = {
+        str(key)
+        for key, label in options.items()
+        if folded in (str(key).strip().casefold(), str(label).strip().casefold())
+    }
+    if len(matched) == 1:
+        return matched.pop()
     return None
 
 
@@ -104,6 +165,20 @@ def setting_value(config: dict[str, Any], raw: Any) -> str | None:
         # vendor's rendering of it.
         return option_key_for(options, value)
     return value
+
+
+def same_setting(config: dict[str, Any], first: Any, second: Any) -> bool:
+    """Whether two spellings name one setting, such as a key and its label."""
+    if first == second:
+        return True
+    if first is None or second is None:
+        return False
+    options = config.get("options", {})
+    if config.get("type") == "options" and options:
+        key = option_key_for(options, str(first))
+        return key is not None and key == option_key_for(options, str(second))
+    number = _as_number(first)
+    return number is not None and number == _as_number(second)
 
 
 def cloud_control_snapshot(

@@ -9,6 +9,7 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import stat
 import sys
 from contextlib import AsyncExitStack
@@ -45,6 +46,123 @@ def _identifier(value: str, include_identifiers: bool) -> str:
         return value
     digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
     return f"sha256:{digest}"
+
+
+# An inquiry asks and a setter changes. Only the first belongs in a probe, and
+# the vendor protocols make the difference readable: a PI30 inquiry begins with
+# Q, a P17/PI18 one with Q or P followed by an upper-case name, and every
+# setter this integration knows is in PI30_SETTER_COMMANDS or
+# P17_SETTER_COMMANDS. Both tests are applied, because a command nobody here
+# has seen must not reach an inverter on the strength of its spelling alone.
+_MAX_TRY_COMMANDS = 12
+_PI30_INQUIRY = re.compile(r"^Q[A-Z0-9]{1,31}$")
+_P17_INQUIRY = re.compile(r"^(?:Q|P)?[A-Z]{1,8}[A-Z0-9]{0,23}$")
+
+
+def _vet_try_commands(commands: list[str], protocol: str) -> list[str]:
+    """Return the inquiries this probe is willing to send, or refuse.
+
+    A reporter runs this against their own live inverter and the link carries
+    one transaction at a time, so an accidental setter here is not a typo, it
+    is a setting changed on working hardware. The refusal is loud and names
+    the command.
+    """
+    protocol_module = _load_local_module("protocol")
+    setters = (
+        protocol_module.PI30_SETTER_COMMANDS
+        if protocol == "pi30"
+        else protocol_module.P17_SETTER_COMMANDS
+    )
+    if len(commands) > _MAX_TRY_COMMANDS:
+        raise ValueError(
+            f"--try-command accepts at most {_MAX_TRY_COMMANDS} commands; "
+            f"{len(commands)} were given"
+        )
+    vetted: list[str] = []
+    for raw in commands:
+        command = raw.strip()
+        pattern = _PI30_INQUIRY if protocol == "pi30" else _P17_INQUIRY
+        if pattern.fullmatch(command) is None:
+            raise ValueError(
+                f"refusing {command!r}: it does not read as a {protocol} inquiry"
+            )
+        if any(command.startswith(setter) for setter in setters):
+            raise ValueError(
+                f"refusing {command!r}: it begins with the setter command "
+                f"{next(s for s in setters if command.startswith(s))!r}, and this "
+                "probe only asks questions"
+            )
+        vetted.append(command)
+    return vetted
+
+
+async def _try_commands(
+    send: Any,
+    args: Any,
+    protocol: str,
+    device_code: int,
+    collector_address: int,
+    device_address: int,
+) -> list[dict[str, Any]]:
+    """Send each requested inquiry once and report what came back.
+
+    The raw reply is reported as hex, because the point of this is a command
+    whose layout nobody here knows yet and a decoded value would be a guess.
+    Anything the existing parser *can* read is reported beside it.
+    """
+    protocol_module = _load_local_module("protocol")
+    commands = _vet_try_commands(args.try_commands, protocol)
+    if not commands:
+        return []
+
+    results: list[dict[str, Any]] = []
+    for command in commands:
+        entry: dict[str, Any] = {
+            "command": command,
+            "protocol": protocol,
+            "device_code": device_code,
+            "collector_address": collector_address,
+            "device_address": device_address,
+        }
+        try:
+            if protocol == "pi30":
+                payload = protocol_module.build_pi30_probe(command)
+            else:
+                payload = protocol_module.build_p17_poll(
+                    command, escape_crc=protocol != "pi18"
+                )
+            raw = await send(payload, device_code, collector_address)
+        except Exception as err:  # pylint: disable=broad-except
+            diagnostics_module = _load_local_module("diagnostics")
+            entry["outcome"] = diagnostics_module.failure_reason(err)
+            entry["error"] = str(err)
+            results.append(entry)
+            continue
+
+        entry["response_bytes"] = len(raw)
+        if not raw:
+            entry["outcome"] = "empty_response"
+            results.append(entry)
+            continue
+        entry["outcome"] = "answered"
+        entry["response_hex"] = raw.hex(" ")
+        entry["response_ascii"] = "".join(
+            chr(byte) if 32 <= byte < 127 else "." for byte in raw
+        )
+        try:
+            if protocol == "pi30":
+                parsed = _load_local_module("pi30").parse_pi30_response(command, raw)
+            else:
+                parsed = _load_local_module("profile").parse_command_response(
+                    command, raw, protocol_id="18" if protocol == "pi18" else "17"
+                )
+        except Exception as err:  # pylint: disable=broad-except
+            entry["parsed"] = None
+            entry["parse_error"] = str(err)
+        else:
+            entry["parsed"] = parsed
+        results.append(entry)
+    return results
 
 
 async def run_local_probe(args: Any) -> dict[str, Any]:
@@ -90,6 +208,8 @@ async def run_local_probe(args: Any) -> dict[str, Any]:
         },
         "inverters": [],
     }
+    if getattr(args, "try_commands", None):
+        report["tried_commands"] = []
     try:
         async with AsyncExitStack() as cleanup:
             cleanup.push_async_callback(server.stop)
@@ -169,10 +289,38 @@ async def run_local_probe(args: Any) -> dict[str, Any]:
                                 "sensors": dict(sorted(device.values.items())),
                             }
                         )
+                    if getattr(args, "try_commands", None):
+                        report["stage"] = "try_commands"
+                        report["tried_commands"] = await _try_commands(
+                            send,
+                            args,
+                            getattr(args, "try_protocol", None) or driver.key,
+                            devices[0].transport_device_code,
+                            devices[0].collector_address,
+                            devices[0].device_address,
+                        )
             except TimeoutError as err:
                 raise TimeoutError(
                     f"read-only inverter detection exceeded {args.probe_timeout:g} seconds"
                 ) from err
+            except Exception:
+                # Detection failing is exactly when trying a command by hand is
+                # worth something: the collector answered, nothing recognised
+                # the inverter, and the question is what it does speak. The
+                # session is still up here, so ask before unwinding it (#102).
+                if getattr(args, "try_commands", None) and getattr(
+                    args, "try_protocol", None
+                ):
+                    report["stage"] = "try_commands_after_failed_discovery"
+                    report["tried_commands"] = await _try_commands(
+                        send,
+                        args,
+                        args.try_protocol,
+                        args.device_code or identity.reported_device_code or 0,
+                        device_address or 1,
+                        device_address or 1,
+                    )
+                raise
 
         report["status"] = "success"
         report["stage"] = "complete"

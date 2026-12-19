@@ -37,7 +37,12 @@ body:
     id: devcode
     attributes:
       label: Devcode
-      description: From the CLI summary, or from the "Unsupported devcode NNNN" warning in your log.
+      description: >-
+        From the CLI summary, or from the "Unsupported devcode NNNN" warning in your log.
+        If your entry reads the inverter over the local network only, the number you see is
+        the collector's tunnel code and not a devcode: a devcode profile has no effect on
+        what a local entry publishes, so open a bug report for the missing reading instead
+        and say which protocol the diagnostics name.
       placeholder: "6515"
     validations:
       required: true
@@ -59,7 +64,7 @@ body:
     id: version
     attributes:
       label: Integration version
-      description: Settings > Devices & services > DessMonitor, or the HACS listing.
+      description: Settings > Devices & services > DessMonitor, or the Marketplace listing (HACS on Home Assistant 2026.10 and older).
       placeholder: "2.6.0"
     validations:
       required: true

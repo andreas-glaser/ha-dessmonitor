@@ -1205,6 +1205,29 @@ def setup_argparser() -> argparse.ArgumentParser:
         action="store_true",
         help="Confirm a temporary UDP callback request may interrupt a cloud session",
     )
+    local_parser.add_argument(
+        "--try-command",
+        action="append",
+        default=[],
+        metavar="COMMAND",
+        dest="try_commands",
+        help=(
+            "Send one extra read-only inquiry after the normal probe and report "
+            "what came back, byte for byte. Repeatable, up to 12. This is how to "
+            "answer 'does my inverter answer QPIGS2, or QED20261207?' for a "
+            "reading the integration does not yet read. Inquiries only: a "
+            "command that is not one this refuses"
+        ),
+    )
+    local_parser.add_argument(
+        "--try-protocol",
+        choices=("pi30", "p17", "pi18"),
+        help=(
+            "Frame --try-command for this protocol instead of the detected one. "
+            "Needed when detection found nothing, which is the case where trying "
+            "a command by hand is most useful"
+        ),
+    )
 
     scan_parser = subparsers.add_parser(
         "local-scan",

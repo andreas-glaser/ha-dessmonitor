@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
+import struct
 
 import pytest
 
@@ -34,6 +35,20 @@ async def _read_frame(
     header = decode_header(await reader.readexactly(HEADER_SIZE))
     payload = await reader.readexactly(header.payload_length)
     return header, payload
+
+
+def _forward_response(transaction_id: int, payload: bytes) -> bytes:
+    """One forward reply, as the collector would frame it."""
+    return (
+        encode_header(
+            transaction_id,
+            2452,
+            HEADER_SIZE + len(payload),
+            1,
+            FC_FORWARD_TO_DEVICE,
+        )
+        + payload
+    )
 
 
 async def _identify(
@@ -134,6 +149,89 @@ async def test_invalid_outbound_frame_does_not_leak_pending_request(
             )
         assert server._connection is not None
         assert not server._connection.pending
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_the_frames_stay_out_of_an_ordinary_debug_log(caplog) -> None:
+    """Turning the integration up to debug must not start logging payloads.
+
+    Every other debug line in the local package is payload-free and the
+    local-mode guide says so, which is a promise to every installation rather
+    than a detail. The frames live on a logger of their own, whose own level
+    keeps it quiet until that logger is named.
+    """
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+        caplog.clear()
+        caplog.set_level(logging.DEBUG, logger="custom_components.dessmonitor")
+
+        pending = asyncio.create_task(
+            server.send_command(b"QPIGS", device_code=2452, device_address=1)
+        )
+        header, _ = await _read_frame(reader)
+        writer.write(_forward_response(header.transaction_id, b"SECRET-READING"))
+        await writer.drain()
+        assert await pending == b"SECRET-READING"
+
+        # The metadata is there, which is what every other diagnosis uses.
+        assert "Local forward request" in caplog.text
+        assert "request_bytes=5" in caplog.text
+        assert "response_bytes=14" in caplog.text
+        # The bytes are not.
+        assert "SECRET" not in caplog.text
+        assert "QPIGS" not in caplog.text
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_the_frames_are_logged_when_their_own_logger_is_named(caplog) -> None:
+    """And what the reporter in #98 asked for, once that line is in the YAML.
+
+    Both renderings on one line: the text half reads a PI30 command and the hex
+    half reads a Modbus reply, and a collector whose framing is in question
+    needs whichever of the two its traffic is.
+    """
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+        caplog.clear()
+        caplog.set_level(
+            logging.DEBUG,
+            logger="custom_components.dessmonitor.local.server.frames",
+        )
+
+        pending = asyncio.create_task(
+            server.send_command(b"QPIGS", device_code=2452, device_address=1)
+        )
+        header, _ = await _read_frame(reader)
+        writer.write(_forward_response(header.transaction_id, b"(230.0 50.0"))
+        await writer.drain()
+        assert await pending == b"(230.0 50.0"
+
+        assert "request=51 50 49 47 53 | QPIGS" in caplog.text
+        assert "response=28 32 33 30 2e 30 20 35 30 2e 30 | (230.0 50.0" in caplog.text
     finally:
         writer.close()
         await writer.wait_closed()
@@ -559,6 +657,8 @@ async def test_a_timeout_does_not_release_a_link_the_collector_still_holds() -> 
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(_read_frame(reader), 0.1)
 
+        assert server.session_facts["confirmed_late"]
+        assert server._connection.abandoned == {second_header.transaction_id: (2452, 1)}
         writer.write(_forward_reply(second_header.transaction_id, b"LATE-2"))
         await writer.drain()
         with pytest.raises(TimeoutError):
@@ -568,9 +668,196 @@ async def test_a_timeout_does_not_release_a_link_the_collector_still_holds() -> 
         writer.write(_forward_reply(third_header.transaction_id, b"ANSWER-3"))
         await writer.drain()
         assert await third == b"ANSWER-3"
+        assert server.session_facts["confirmed_late"]
+        assert not server._connection.abandoned
     finally:
         writer.close()
         await writer.wait_closed()
+        await server.stop()
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        "timeout",
+        "after_grace",
+        "timeout_during_drain",
+        "cancel_during_drain",
+        "cancel_waiting",
+        "cancel_reader_first",
+        "cancel_after_match",
+    ],
+)
+async def test_abandoned_reply_requires_matching_metadata(monkeypatch, end):
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer(
+        "127.0.0.1",
+        0,
+        "127.0.0.1",
+        on_ready=on_ready,
+        request_timeout=(
+            0.03 if end in ("timeout", "after_grace", "timeout_during_drain") else 3
+        ),
+        abandoned_reply_grace=0.02,
+    )
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await ready.wait()
+        connection = server._connection
+        assert connection is not None
+        if end in ("cancel_during_drain", "timeout_during_drain"):
+            monkeypatch.setattr(connection.writer, "drain", asyncio.Event().wait)
+        task = asyncio.create_task(
+            server.send_command(b"query", device_code=2452, device_address=1)
+        )
+        request, _ = await _read_frame(reader)
+        tx = request.transaction_id
+        matching = decode_header(
+            encode_header(tx, 2452, HEADER_SIZE, 1, FC_FORWARD_TO_DEVICE)
+        )
+        if end == "after_grace":
+            unknown = decode_header(
+                encode_header(65535, 2452, HEADER_SIZE, 1, FC_FORWARD_TO_DEVICE)
+            )
+            server._handle_forward_response(connection, unknown, b"unknown")
+        if end == "cancel_after_match":
+            server._handle_forward_response(connection, matching, b"completed")
+        timed_out = end in ("timeout", "after_grace", "timeout_during_drain")
+        if not timed_out:
+            task.cancel()
+        if end == "cancel_reader_first":
+            server._handle_forward_response(connection, matching, b"racing reply")
+        with pytest.raises(TimeoutError if timed_out else asyncio.CancelledError):
+            await task
+        assert not connection.pending
+        if end in ("cancel_reader_first", "cancel_after_match"):
+            assert connection.confirmed_late is (end == "cancel_reader_first")
+            assert not connection.abandoned
+            return
+        assert connection.abandoned == {tx: (2452, 1)}
+        mismatch = decode_header(
+            encode_header(tx, 2452, HEADER_SIZE, 2, FC_FORWARD_TO_DEVICE)
+        )
+        server._handle_forward_response(connection, mismatch, b"wrong address")
+        assert connection.answers_late and not connection.confirmed_late
+        assert tx in connection.abandoned
+        server._handle_forward_response(connection, matching, b"late")
+        server._handle_forward_response(connection, matching, b"duplicate")
+        assert connection.confirmed_late
+        assert not connection.abandoned
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_reused_heartbeat_id_and_close_discard_abandonment(monkeypatch):
+    server, peer = await _connected_server()
+    try:
+        connection = server._connection
+        assert connection is not None
+        connection.abandoned.update({1: (2452, 1), 2: (2452, 1)})
+        monkeypatch.setattr(server, "_transaction_id", 65535)
+        assert await server.async_probe_liveness()
+        assert connection.abandoned == {2: (2452, 1)}
+        await server.disconnect()
+        assert not connection.abandoned
+        assert not connection.pending
+    finally:
+        await peer.close()
+        await server.stop()
+
+
+async def test_cancellation_without_transport_write_cannot_leave_evidence(monkeypatch):
+    server, peer = await _connected_server()
+    try:
+        connection = server._connection
+        assert connection is not None
+        async with server._send_lock:
+            blocked = asyncio.create_task(
+                server.send_command(b"query", device_code=2452, device_address=1)
+            )
+            await asyncio.sleep(0)
+            blocked.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await blocked
+        assert not connection.pending and not connection.abandoned
+
+        def cancel_before_write(_frame):
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(connection.writer, "write", cancel_before_write)
+        with pytest.raises(asyncio.CancelledError):
+            await server.send_command(b"query", device_code=2452, device_address=1)
+        assert not connection.pending and not connection.abandoned
+    finally:
+        await peer.close()
+        await server.stop()
+
+
+async def test_abandoned_cleanup_cannot_change_replacement_connection(monkeypatch):
+    ready = asyncio.Queue()
+
+    async def on_ready(identity):
+        ready.put_nowait(identity)
+
+    server = CollectorServer(
+        "127.0.0.1", 0, "127.0.0.1", on_ready=on_ready, request_timeout=0.03
+    )
+    cleaning = asyncio.Event()
+    resume = asyncio.Event()
+    draining = server._await_abandoned_reply
+
+    async def paused_cleanup(connection, transaction):
+        cleaning.set()
+        await resume.wait()
+        await draining(connection, transaction)
+
+    monkeypatch.setattr(server, "_await_abandoned_reply", paused_cleanup)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    replacement_writer = None
+    task = None
+    try:
+        await _identify(reader, writer)
+        await ready.get()
+        old = server._connection
+        assert old is not None
+        task = asyncio.create_task(
+            server.send_command(b"query", device_code=2452, device_address=1)
+        )
+        request, _ = await _read_frame(reader)
+        await cleaning.wait()
+        assert request.transaction_id in old.abandoned
+        await server.disconnect()
+        reader, replacement_writer = await asyncio.open_connection(
+            "127.0.0.1", server.listening_port
+        )
+        await _identify(reader, replacement_writer)
+        await ready.get()
+        new = server._connection
+        assert new is not None and new is not old
+        resume.set()
+        with pytest.raises(TimeoutError):
+            await task
+        assert not old.abandoned and not old.pending
+        assert not new.abandoned and not new.pending
+        assert not new.confirmed_late
+    finally:
+        resume.set()
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+        writer.close()
+        await writer.wait_closed()
+        if replacement_writer is not None:
+            replacement_writer.close()
+            await replacement_writer.wait_closed()
         await server.stop()
 
 
@@ -602,6 +889,219 @@ async def test_a_collector_that_never_answers_late_still_fails_fast() -> None:
             await asyncio.wait_for(_read_frame(reader), 1)
             with pytest.raises(TimeoutError):
                 await asyncio.wait_for(attempt, 1)
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+def test_one_collector_hangup_is_reported_plainly(caplog) -> None:
+    """A collector that held a session and then went away is ordinary."""
+    import logging
+
+    from custom_components.dessmonitor.local.server import CollectorServer
+
+    server = CollectorServer.__new__(CollectorServer)
+    server._immediate_disconnects = 0
+    with caplog.at_level(
+        logging.DEBUG, logger="custom_components.dessmonitor.local.server"
+    ):
+        server._report_collector_hangup(430.0)
+
+    assert "waiting for it to call back" in caplog.text
+    assert "claiming it" not in caplog.text
+    assert server._immediate_disconnects == 0
+
+
+def test_a_run_of_immediate_hangups_names_its_one_known_cause(caplog) -> None:
+    """578 identical lines in six minutes named nothing to look for (#98).
+
+    A collector takes a redirect from any host and only one local client can
+    own it at a time, so a session dropped on sight, over and over, has one
+    usual cause and it is not this integration. The diagnosis is said once,
+    and the repeats go to debug.
+    """
+    import logging
+
+    from custom_components.dessmonitor.local.server import (
+        _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS,
+        CollectorServer,
+    )
+
+    server = CollectorServer.__new__(CollectorServer)
+    server._immediate_disconnects = 0
+    logger = "custom_components.dessmonitor.local.server"
+    with caplog.at_level(logging.DEBUG, logger=logger):
+        for _ in range(_IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS + 20):
+            server._report_collector_hangup(0.1)
+
+    assert caplog.text.count("claiming it") == 1
+    warnings = [
+        record for record in caplog.records if record.levelno >= logging.WARNING
+    ]
+    assert len(warnings) == _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS
+    assert server._immediate_disconnects == _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS + 20
+
+    # And a session that holds puts the count back, so the next run is named.
+    with caplog.at_level(logging.DEBUG, logger=logger):
+        server._report_collector_hangup(430.0)
+    assert server._immediate_disconnects == 0
+
+
+async def test_a_payload_only_length_field_keeps_the_session(caplog) -> None:
+    """An empty reply framed the other way is an outcome, not a disconnect.
+
+    The collector in #98 answers a forward request with eight header bytes
+    and a length field of 0. That used to be refused as a frame shorter than
+    its own header, which ended the session and stopped discovery on its
+    first query; an empty inverter reply is something every driver handles.
+    """
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+
+        for _ in range(2):
+            request = asyncio.create_task(
+                server.send_command(b"read-only", device_code=2452, device_address=1)
+            )
+            header, _payload = await _read_frame(reader)
+            writer.write(
+                struct.pack(
+                    ">HHHBB",
+                    header.transaction_id,
+                    header.device_code,
+                    0,
+                    header.device_address,
+                    FC_FORWARD_TO_DEVICE,
+                )
+            )
+            await writer.drain()
+
+            assert await request == b""
+
+        assert server.connected is True
+        assert server.session_facts["length_field_counts_payload_only"] is True
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_a_held_session_ends_the_run_of_immediate_hangups() -> None:
+    """A session up for hours was still reported as 49 drops in a row (#120)."""
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    server._immediate_disconnects = 49
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+        # Too new to say anything about the run yet.
+        assert server.session_facts["immediate_disconnects_in_a_row"] == 49
+
+        connection = server._connection
+        assert connection is not None
+        connection.started -= 3600
+        assert server.session_facts["immediate_disconnects_in_a_row"] == 0
+
+        # Ending it from this side must not bring the old run back.
+        handlers = [
+            task
+            for task in server._connection_tasks
+            if not task.get_name().startswith("dessmonitor_local_")
+        ]
+        await server._close_connection(connection, notify=False)
+        await asyncio.wait_for(asyncio.gather(*handlers), 1)
+        assert server.session_facts["immediate_disconnects_in_a_row"] == 0
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_an_unhandled_function_code_keeps_the_session(caplog) -> None:
+    """#98: this integration closed the session over a frame it did not know.
+
+    A collector speaks more of its own protocol than this reads - there is a
+    parameter channel it is never asked for - and the log in #98 ends every
+    session with "unsupported collector function code 0" a couple of seconds
+    after the address sweep, having answered every register at the address
+    where the inverter actually is. That close was ours.
+    """
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+
+        for _ in range(4):
+            writer.write(struct.pack(">HHHBB", 1, 1, 2, 1, 0))
+            await writer.drain()
+        await asyncio.sleep(0.05)
+        assert server.connected is True
+
+        # And the session still works afterwards.
+        request = asyncio.create_task(
+            server.send_command(b"read-only", device_code=2452, device_address=1)
+        )
+        header, _payload = await _read_frame(reader)
+        writer.write(
+            struct.pack(
+                ">HHHBB",
+                header.transaction_id,
+                header.device_code,
+                2,
+                header.device_address,
+                FC_FORWARD_TO_DEVICE,
+            )
+        )
+        await writer.drain()
+        assert await request == b""
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_a_stream_of_unhandled_function_codes_ends_the_session() -> None:
+    """Past a handful the likelier reading is that the frames are misaligned."""
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+
+        for _ in range(20):
+            writer.write(struct.pack(">HHHBB", 1, 1, 2, 1, 0))
+            await writer.drain()
+        await asyncio.sleep(0.1)
+
+        assert server.connected is False
     finally:
         writer.close()
         await writer.wait_closed()

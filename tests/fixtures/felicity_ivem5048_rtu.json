@@ -1,0 +1,68 @@
+[
+  {
+    "start_register": 63488,
+    "register_count": 2,
+    "request_hex": "01 03 f8 00 00 02 f5 6b",
+    "response_hex": "01 03 04 00 50 04 08 f9 24"
+  },
+  {
+    "start_register": 4353,
+    "register_count": 2,
+    "request_hex": "01 03 11 01 00 02 90 f7",
+    "response_hex": "01 03 04 00 03 00 01 cb f3"
+  },
+  {
+    "start_register": 4356,
+    "register_count": 1,
+    "request_hex": "01 03 11 04 00 01 c0 f7",
+    "response_hex": "01 03 02 b4 c1 0e d4"
+  },
+  {
+    "start_register": 4375,
+    "register_count": 1,
+    "request_hex": "01 03 11 17 00 01 31 32",
+    "response_hex": "01 03 02 00 00 b8 44"
+  },
+  {
+    "start_register": 4377,
+    "register_count": 1,
+    "request_hex": "01 03 11 19 00 01 50 f1",
+    "response_hex": "01 03 02 00 00 b8 44"
+  },
+  {
+    "start_register": 4360,
+    "register_count": 3,
+    "request_hex": "01 03 11 08 00 03 81 35",
+    "response_hex": "01 03 06 14 d9 00 05 01 2a af fc"
+  },
+  {
+    "start_register": 4369,
+    "register_count": 1,
+    "request_hex": "01 03 11 11 00 01 d1 33",
+    "response_hex": "01 03 02 08 fb fe 07"
+  },
+  {
+    "start_register": 4382,
+    "register_count": 2,
+    "request_hex": "01 03 11 1e 00 02 a1 31",
+    "response_hex": "01 03 04 01 62 01 b5 9a 36"
+  },
+  {
+    "start_register": 4390,
+    "register_count": 1,
+    "request_hex": "01 03 11 26 00 01 60 fd",
+    "response_hex": "01 03 02 0a 14 be eb"
+  },
+  {
+    "start_register": 4394,
+    "register_count": 1,
+    "request_hex": "01 03 11 2a 00 01 a0 fe",
+    "response_hex": "01 03 02 03 0e 39 70"
+  },
+  {
+    "start_register": 63499,
+    "register_count": 1,
+    "request_hex": "01 03 f8 0b 00 01 c4 a8",
+    "response_hex": "01 03 02 05 79 7a f6"
+  }
+]

@@ -507,3 +507,55 @@ async def test_a_quantity_offered_as_a_list_pairs_on_its_figure(
         )
     finally:
         await coordinator.async_shutdown()
+
+
+async def test_a_verified_local_write_is_recorded_against_the_cloud_control(
+    hass: HomeAssistant,
+) -> None:
+    """The entity reads the cloud cache on every push, so the write belongs there.
+
+    The two caches are keyed differently on purpose: the local one by the
+    command's own setting name, the cloud one by the platform's field id. Only
+    the local one was written, so the select went on reading the cloud's
+    pre-write value and reverted to it on the next local push - seconds, not
+    minutes (#96). The value recorded is the cloud's own, which is what a
+    later cloud write of the same control would have to send.
+    """
+    coordinator = _hybrid(hass)
+    local = _wire_local(coordinator)
+    try:
+        result = await coordinator.async_set_control_value(
+            CLOUD_SERIAL, "bse_bulk", "57.0", control_name="Battery Bulk Voltage"
+        )
+
+        assert result.transport == TRANSPORT_LOCAL
+        assert coordinator.ctrl_value_cache[CLOUD_SERIAL]["bse_bulk"] == "57.0"
+        # Under the cloud's own field id, not the local command's name for it.
+        assert local.async_set_control_value.await_args.args[1] == (
+            "battery_bulk_voltage"
+        )
+        # And the cloud was not written: the local link proved the change.
+        coordinator.api.set_device_control_value.assert_not_awaited()
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_a_local_failure_that_falls_back_records_only_the_cloud_write(
+    hass: HomeAssistant,
+) -> None:
+    """A write the local link refused must not be recorded as if it took."""
+    coordinator = _hybrid(hass)
+    _wire_local(
+        coordinator, writes=AsyncMock(side_effect=SettingNotWritable("refused"))
+    )
+    try:
+        result = await coordinator.async_set_control_value(
+            CLOUD_SERIAL, "bse_bulk", "57.0", control_name="Battery Bulk Voltage"
+        )
+
+        assert result.transport == TRANSPORT_CLOUD
+        # Recorded once, by the cloud seam, because that is the write that ran.
+        assert coordinator.ctrl_value_cache[CLOUD_SERIAL]["bse_bulk"] == "57.0"
+        coordinator.api.set_device_control_value.assert_awaited_once()
+    finally:
+        await coordinator.async_shutdown()

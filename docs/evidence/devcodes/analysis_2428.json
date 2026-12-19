@@ -1,0 +1,1161 @@
+{
+  "data": {
+    "local_control": {
+      "enabled": true,
+      "protocol": "pi30",
+      "reported": {
+        "output_source_priority": "0",
+        "charger_source_priority": "2",
+        "battery_type": "2",
+        "grid_working_range": "1",
+        "output_frequency": "50",
+        "max_ac_charging_current": "060",
+        "battery_recharge_voltage": "12.0",
+        "battery_cutoff_voltage": "11.7",
+        "battery_bulk_voltage": "13.8",
+        "battery_float_voltage": "13.5"
+      },
+      "not_reported": [
+        "battery_redischarge_voltage"
+      ],
+      "accepted_values": {
+        "QMUCHGCR": [
+          "002",
+          "010",
+          "020",
+          "030",
+          "040",
+          "050",
+          "060",
+          "070",
+          "080"
+        ]
+      },
+      "cloud_pairing": [
+        {
+          "setting": "output_source_priority",
+          "name": "Output Source Priority",
+          "command": "POP",
+          "kind": "options",
+          "unit": null,
+          "reported": "0",
+          "paired_by_name": null,
+          "declared_by_profile": null,
+          "candidates": [],
+          "options": {
+            "0": "Utility first",
+            "1": "Solar first",
+            "2": "Solar → Battery → Utility"
+          }
+        },
+        {
+          "setting": "charger_source_priority",
+          "name": "Charger Source Priority",
+          "command": "PCP",
+          "kind": "options",
+          "unit": null,
+          "reported": "2",
+          "paired_by_name": null,
+          "declared_by_profile": null,
+          "candidates": [],
+          "options": {
+            "0": "Utility first",
+            "1": "Solar first",
+            "2": "Solar and Utility",
+            "3": "Only Solar"
+          }
+        },
+        {
+          "setting": "battery_type",
+          "name": "Battery Type",
+          "command": "PBT",
+          "kind": "options",
+          "unit": null,
+          "reported": "2",
+          "paired_by_name": "bat_battery_type",
+          "declared_by_profile": null,
+          "candidates": [
+            {
+              "control": "Battery Type",
+              "id": "bat_battery_type",
+              "value": "User (not one of the options offered)",
+              "name_matches": true
+            }
+          ],
+          "options": {
+            "0": "AGM",
+            "1": "Flooded",
+            "2": "User"
+          }
+        },
+        {
+          "setting": "grid_working_range",
+          "name": "AC Input Range",
+          "command": "PGR",
+          "kind": "options",
+          "unit": null,
+          "reported": "1",
+          "paired_by_name": "grd_ac_input_range",
+          "declared_by_profile": null,
+          "candidates": [
+            {
+              "control": "AC Input Range",
+              "id": "grd_ac_input_range",
+              "value": "UPS",
+              "name_matches": true
+            }
+          ],
+          "options": {
+            "0": "Appliance",
+            "1": "UPS"
+          }
+        },
+        {
+          "setting": "output_frequency",
+          "name": "AC Output Rating Frequency",
+          "command": "F",
+          "kind": "options",
+          "unit": "Hz",
+          "reported": "50",
+          "paired_by_name": null,
+          "declared_by_profile": null,
+          "candidates": [],
+          "options": {
+            "50": "50 Hz",
+            "60": "60 Hz"
+          }
+        },
+        {
+          "setting": "max_ac_charging_current",
+          "name": "Max AC Charging Current",
+          "command": "MUCHGC",
+          "kind": "options",
+          "unit": "A",
+          "reported": "060",
+          "paired_by_name": null,
+          "declared_by_profile": null,
+          "candidates": [],
+          "options": {
+            "002": "2 A",
+            "010": "10 A",
+            "020": "20 A",
+            "030": "30 A",
+            "040": "40 A",
+            "050": "50 A",
+            "060": "60 A",
+            "070": "70 A",
+            "080": "80 A"
+          }
+        },
+        {
+          "setting": "battery_recharge_voltage",
+          "name": "Battery Re-Charge Voltage",
+          "command": "PBCV",
+          "kind": "value",
+          "unit": "V",
+          "reported": "12.0",
+          "paired_by_name": null,
+          "declared_by_profile": null,
+          "candidates": []
+        },
+        {
+          "setting": "battery_redischarge_voltage",
+          "name": "Battery Re-Discharge Voltage",
+          "command": "PBDV",
+          "kind": "value",
+          "unit": "V",
+          "reported": null,
+          "paired_by_name": null,
+          "declared_by_profile": null,
+          "candidates": []
+        },
+        {
+          "setting": "battery_cutoff_voltage",
+          "name": "Battery Cut-Off Voltage",
+          "command": "PSDV",
+          "kind": "value",
+          "unit": "V",
+          "reported": "11.7",
+          "paired_by_name": "bat_battery_cut_off_voltage",
+          "declared_by_profile": null,
+          "candidates": [
+            {
+              "control": "Battery Cut-off Voltage",
+              "id": "bat_battery_cut_off_voltage",
+              "value": "11.70",
+              "name_matches": true
+            }
+          ]
+        },
+        {
+          "setting": "battery_bulk_voltage",
+          "name": "Battery Bulk Voltage",
+          "command": "PCVV",
+          "kind": "value",
+          "unit": "V",
+          "reported": "13.8",
+          "paired_by_name": null,
+          "declared_by_profile": null,
+          "candidates": [
+            {
+              "control": "Bulk Charging Voltage",
+              "id": "bat_charging_bulk_voltage",
+              "value": "13.80",
+              "name_matches": false
+            }
+          ]
+        },
+        {
+          "setting": "battery_float_voltage",
+          "name": "Battery Float Voltage",
+          "command": "PBFT",
+          "kind": "value",
+          "unit": "V",
+          "reported": "13.5",
+          "paired_by_name": null,
+          "declared_by_profile": null,
+          "candidates": [
+            {
+              "control": "Float Charging Voltage",
+              "id": "bat_charging_float_voltage",
+              "value": "13.50",
+              "name_matches": false
+            }
+          ]
+        }
+      ],
+      "writes": []
+    },
+    "devices": [
+      {
+        "report_version": 7,
+        "source": "device_diagnostics",
+        "api_profile": "dessmonitor_ess",
+        "integration_version": "3.2.0-rc.2",
+        "devcode": 2428,
+        "device_identity": "sha256:891554598c23",
+        "collector_identity": "sha256:d39216d185b6",
+        "device_address": 1,
+        "support": {
+          "status": "supported",
+          "profile": "Eybond Data Collector (devcode 2428)",
+          "known_inverters": [
+            "Hybrid inverter"
+          ],
+          "resolved": 21,
+          "unresolved": 4,
+          "total": 25,
+          "excluded": {
+            "attribute_readings": 3,
+            "declared_settings": 0,
+            "declared_absent": 0
+          },
+          "sensors": 21,
+          "unresolved_with_unit": [],
+          "unresolved_without_unit": [
+            "AC charging",
+            "Charging status",
+            "Model",
+            "SCC charging"
+          ]
+        },
+        "readings": [
+          {
+            "title": "id",
+            "value": "",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Timestamp",
+            "value": "2026-12-08T10:16:09.704651+00:00",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "serial number",
+            "value": "",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "Grid Voltage",
+            "value": "229.1",
+            "unit": "V",
+            "resolved_key": "Grid Voltage",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Grid Frequency",
+            "value": "49.9",
+            "unit": "Hz",
+            "resolved_key": "Grid Frequency",
+            "sensor_unit": "Hz"
+          },
+          {
+            "title": "Output Voltage",
+            "value": "229.1",
+            "unit": "V",
+            "resolved_key": "Output Voltage",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Output Frequency",
+            "value": "49.9",
+            "unit": "Hz",
+            "resolved_key": "Output Frequency",
+            "sensor_unit": "Hz"
+          },
+          {
+            "title": "Output Active Power",
+            "value": "185.0",
+            "unit": "W",
+            "resolved_key": "Output Active Power",
+            "sensor_unit": "W"
+          },
+          {
+            "title": "Load Percent",
+            "value": "15.0",
+            "unit": "%",
+            "resolved_key": "Load Percent",
+            "sensor_unit": "%"
+          },
+          {
+            "title": "BUS voltage",
+            "value": "429.00",
+            "unit": "V",
+            "resolved_key": "Bus Voltage",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Battery Voltage",
+            "value": "13.7",
+            "unit": "V",
+            "resolved_key": "Battery Voltage",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Battery Charging Current",
+            "value": "59.0",
+            "unit": "A",
+            "resolved_key": "Battery Charging Current",
+            "sensor_unit": "A"
+          },
+          {
+            "title": "State of Charge",
+            "value": "76.0",
+            "unit": "%",
+            "resolved_key": "State of Charge",
+            "sensor_unit": "%"
+          },
+          {
+            "title": "PV Charging Current",
+            "value": "0.0",
+            "unit": "A",
+            "resolved_key": "PV charging current",
+            "sensor_unit": "A"
+          },
+          {
+            "title": "PV Voltage",
+            "value": "0.0",
+            "unit": "V",
+            "resolved_key": "PV Voltage",
+            "sensor_unit": "V"
+          },
+          {
+            "title": "Battery Discharge Current",
+            "value": "0.0",
+            "unit": "A",
+            "resolved_key": "Battery Discharge Current",
+            "sensor_unit": "A"
+          },
+          {
+            "title": "Charging status",
+            "value": "Charging",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "SCC charging",
+            "value": "No SCC charging",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "AC charging",
+            "value": "AC charging",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "PV Charge Power",
+            "value": "0.0",
+            "unit": "W",
+            "resolved_key": "PV Charge Power",
+            "sensor_unit": "W"
+          },
+          {
+            "title": "Model",
+            "value": "Line Mode",
+            "unit": "",
+            "resolved_key": null,
+            "sensor_unit": null
+          },
+          {
+            "title": "outpower",
+            "value": "0.0000",
+            "unit": "kW",
+            "resolved_key": "outpower",
+            "sensor_unit": "kW"
+          },
+          {
+            "title": "energyToday",
+            "value": "0.0000",
+            "unit": "kWh",
+            "resolved_key": "energyToday",
+            "sensor_unit": "kWh"
+          },
+          {
+            "title": "energyTotal",
+            "value": "0.0000",
+            "unit": "kWh",
+            "resolved_key": "energyTotal",
+            "sensor_unit": "kWh"
+          },
+          {
+            "title": "Inverter Heat Sink Temperature",
+            "value": "27.0",
+            "unit": "°C",
+            "resolved_key": "Inverter Heat Sink Temperature",
+            "sensor_unit": "°C"
+          },
+          {
+            "title": "Operating mode",
+            "value": "Line",
+            "unit": "",
+            "resolved_key": "Operating mode",
+            "sensor_unit": null
+          },
+          {
+            "title": "Output Apparent Power",
+            "value": "343.0",
+            "unit": "VA",
+            "resolved_key": "Output Apparent Power",
+            "sensor_unit": "VA"
+          },
+          {
+            "title": "Data Source",
+            "value": "Local",
+            "unit": "",
+            "resolved_key": "Data Source",
+            "sensor_unit": null
+          }
+        ],
+        "cloud_under_overlay": {
+          "readings": [
+            {
+              "title": "id",
+              "value": "",
+              "unit": "",
+              "resolved_key": null,
+              "sensor_unit": null
+            },
+            {
+              "title": "Timestamp",
+              "value": "2026-12-08 11:13:15",
+              "unit": "",
+              "resolved_key": null,
+              "sensor_unit": null
+            },
+            {
+              "title": "serial number",
+              "value": "",
+              "unit": "",
+              "resolved_key": null,
+              "sensor_unit": null
+            },
+            {
+              "title": "Grid voltage",
+              "value": "234.40",
+              "unit": "V",
+              "resolved_key": "Grid Voltage",
+              "sensor_unit": "V"
+            },
+            {
+              "title": "Grid frequency",
+              "value": "50.00",
+              "unit": "Hz",
+              "resolved_key": "Grid Frequency",
+              "sensor_unit": "Hz"
+            },
+            {
+              "title": "AC output voltage",
+              "value": "234.40",
+              "unit": "V",
+              "resolved_key": "Output Voltage",
+              "sensor_unit": "V"
+            },
+            {
+              "title": "AC output frequency",
+              "value": "50.00",
+              "unit": "Hz",
+              "resolved_key": "Output Frequency",
+              "sensor_unit": "Hz"
+            },
+            {
+              "title": "AC output active power",
+              "value": "255",
+              "unit": "W",
+              "resolved_key": "Output Active Power",
+              "sensor_unit": "W"
+            },
+            {
+              "title": "Output load percent",
+              "value": "19.00",
+              "unit": "%",
+              "resolved_key": "Load Percent",
+              "sensor_unit": "%"
+            },
+            {
+              "title": "BUS voltage",
+              "value": "429.00",
+              "unit": "V",
+              "resolved_key": "Bus Voltage",
+              "sensor_unit": "V"
+            },
+            {
+              "title": "Battery voltage",
+              "value": "13.70",
+              "unit": "V",
+              "resolved_key": "Battery Voltage",
+              "sensor_unit": "V"
+            },
+            {
+              "title": "Battery charging current",
+              "value": "59.00",
+              "unit": "A",
+              "resolved_key": "Battery Charging Current",
+              "sensor_unit": "A"
+            },
+            {
+              "title": "Battery capacity",
+              "value": "76.00",
+              "unit": "%",
+              "resolved_key": "State of Charge",
+              "sensor_unit": "%"
+            },
+            {
+              "title": "PV Input current for battery",
+              "value": "0.00",
+              "unit": "A",
+              "resolved_key": "PV charging current",
+              "sensor_unit": "A"
+            },
+            {
+              "title": "PV Input voltage",
+              "value": "0.00",
+              "unit": "V",
+              "resolved_key": "PV Voltage",
+              "sensor_unit": "V"
+            },
+            {
+              "title": "Battery discharge current",
+              "value": "0.00",
+              "unit": "A",
+              "resolved_key": "Battery Discharge Current",
+              "sensor_unit": "A"
+            },
+            {
+              "title": "Charging status",
+              "value": "Charging",
+              "unit": "",
+              "resolved_key": null,
+              "sensor_unit": null
+            },
+            {
+              "title": "SCC charging",
+              "value": "No SCC charging",
+              "unit": "",
+              "resolved_key": null,
+              "sensor_unit": null
+            },
+            {
+              "title": "AC charging",
+              "value": "AC charging",
+              "unit": "",
+              "resolved_key": null,
+              "sensor_unit": null
+            },
+            {
+              "title": "PV Charging power",
+              "value": "0.00",
+              "unit": "W",
+              "resolved_key": "PV Charge Power",
+              "sensor_unit": "W"
+            },
+            {
+              "title": "Model",
+              "value": "Line Mode",
+              "unit": "",
+              "resolved_key": null,
+              "sensor_unit": null
+            },
+            {
+              "title": "outpower",
+              "value": "0.0000",
+              "unit": "kW",
+              "resolved_key": "outpower",
+              "sensor_unit": "kW"
+            },
+            {
+              "title": "energyToday",
+              "value": "0.0000",
+              "unit": "kWh",
+              "resolved_key": "energyToday",
+              "sensor_unit": "kWh"
+            },
+            {
+              "title": "energyTotal",
+              "value": "0.0000",
+              "unit": "kWh",
+              "resolved_key": "energyTotal",
+              "sensor_unit": "kWh"
+            }
+          ],
+          "coverage": {
+            "resolved": 17,
+            "unresolved": 4,
+            "total": 21,
+            "excluded": {
+              "attribute_readings": 3,
+              "declared_settings": 0,
+              "declared_absent": 0
+            },
+            "sensors": 17,
+            "unresolved_with_unit": [],
+            "unresolved_without_unit": [
+              "AC charging",
+              "Charging status",
+              "Model",
+              "SCC charging"
+            ]
+          }
+        },
+        "observed_values": {
+          "AC charging": {
+            "values": [
+              "No AC charging",
+              "AC charging"
+            ],
+            "observations": 109,
+            "truncated": false
+          },
+          "Charging status": {
+            "values": [
+              "No charging",
+              "Charging"
+            ],
+            "observations": 109,
+            "truncated": false
+          },
+          "Model": {
+            "values": [
+              "Battery Mode",
+              "Line Mode"
+            ],
+            "observations": 109,
+            "truncated": false
+          },
+          "SCC charging": {
+            "values": [
+              "No SCC charging"
+            ],
+            "observations": 109,
+            "truncated": false
+          }
+        },
+        "entity_inventory": {
+          "by_sensor": {
+            "Battery Charging Current": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Battery Discharge Current": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Battery Voltage": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Bus Voltage": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Data Source": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Grid Frequency": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Grid Voltage": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Inverter Heat Sink Temperature": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Last Reading Received": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Load Percent": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Operating mode": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Output Active Power": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Output Apparent Power": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "Output Frequency": {
+              "platform": "sensor",
+              "entities": 2,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok",
+                "ok"
+              ]
+            },
+            "Output Voltage": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "PV Charge Power": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "PV Voltage": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "PV charging current": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "State of Charge": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "ac_input_range": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "battery_cut_off_voltage": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "battery_type": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "unknown"
+              ]
+            },
+            "bulk_charging_voltage": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "energyToday": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "energyTotal": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "float_charging_voltage": {
+              "platform": "number",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "max._ac_charging_current": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "max._charging_current": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "outpower": {
+              "platform": "sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "output_source_priority_rating": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            },
+            "pv+ac_max_charging_current_(more_than_100a)": {
+              "platform": "select",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "unknown"
+              ]
+            },
+            "status": {
+              "platform": "binary_sensor",
+              "entities": 1,
+              "disabled": 0,
+              "name_customised": false,
+              "states": [
+                "ok"
+              ]
+            }
+          }
+        },
+        "control_fields": [
+          {
+            "name": "AC Input Range",
+            "value": "UPS",
+            "unit": "",
+            "options": [
+              "12336: APL",
+              "12337: UPS"
+            ],
+            "id": "grd_ac_input_range"
+          },
+          {
+            "name": "Battery Cut-off Voltage",
+            "value": "11.70",
+            "unit": "V",
+            "id": "bat_battery_cut_off_voltage"
+          },
+          {
+            "name": "Battery Type",
+            "value": "User (not one of the options offered)",
+            "unit": "",
+            "options": [
+              "12336: AGM",
+              "12337: FLD",
+              "12338: USER"
+            ],
+            "id": "bat_battery_type"
+          },
+          {
+            "name": "Bulk Charging Voltage",
+            "value": "13.80",
+            "unit": "V",
+            "id": "bat_charging_bulk_voltage"
+          },
+          {
+            "name": "Float Charging Voltage",
+            "value": "13.50",
+            "unit": "V",
+            "id": "bat_charging_float_voltage"
+          },
+          {
+            "name": "Max. AC Charging Current",
+            "value": "60.0",
+            "unit": "",
+            "options": [
+              "002: 2.0",
+              "010: 10.0",
+              "015: 15.0",
+              "020: 20.0",
+              "025: 25.0",
+              "030: 30.0",
+              "040: 40.0",
+              "050: 50.0",
+              "060: 60.0",
+              "070: 70.0",
+              "080: 80.0",
+              "090: 90.0",
+              "100: 100.0",
+              "110: 110.0",
+              "120: 120.0"
+            ],
+            "id": "bat_ac_charging_current"
+          },
+          {
+            "name": "Max. Charging Current",
+            "value": "80.0",
+            "unit": "",
+            "options": [
+              "010: 10.0",
+              "020: 20.0",
+              "030: 30.0",
+              "040: 40.0",
+              "050: 50.0",
+              "060: 60.0",
+              "070: 70.0",
+              "080: 80.0",
+              "090: 90.0",
+              "100: 100.0",
+              "110: 110.0",
+              "120: 120.0"
+            ],
+            "id": "bat_max_charging_current"
+          },
+          {
+            "name": "Output Frequency",
+            "value": "50.0",
+            "unit": "",
+            "options": [
+              "13616: 50.0",
+              "13872: 60.0"
+            ],
+            "id": "grd_output_frequency"
+          },
+          {
+            "name": "Output source priority rating",
+            "value": "Utility first",
+            "unit": "",
+            "options": [
+              "12336: Utility first",
+              "12337: Solar first",
+              "12338: SBU first"
+            ],
+            "id": "bse_output_source_priority"
+          },
+          {
+            "name": "PV+AC max charging current (More than 100A)",
+            "value": "Not read",
+            "unit": "",
+            "options": [
+              "010: 10.0",
+              "020: 20.0",
+              "030: 30.0",
+              "040: 40.0",
+              "050: 50.0",
+              "060: 60.0",
+              "070: 70.0",
+              "080: 80.0",
+              "090: 90.0",
+              "100: 100.0",
+              "110: 110.0",
+              "120: 120.0"
+            ],
+            "id": "bat_mac_charging_current"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "AC output active power",
+            "value": "255",
+            "unit": "W",
+            "id": "load_active_power"
+          },
+          {
+            "name": "AC output voltage",
+            "value": "234.4",
+            "unit": "V",
+            "id": "bc_output_voltage"
+          },
+          {
+            "name": "Battery charging current",
+            "value": "59",
+            "unit": "A",
+            "id": "bt_charging_current"
+          },
+          {
+            "name": "Battery discharge current",
+            "value": "0",
+            "unit": "A",
+            "id": "bt_discharge_current"
+          },
+          {
+            "name": "Battery voltage",
+            "value": "13.7",
+            "unit": "V",
+            "id": "bt_battery_voltage"
+          },
+          {
+            "name": "Grid frequency",
+            "value": "50",
+            "unit": "Hz",
+            "id": "gd_grid_frequency"
+          },
+          {
+            "name": "Grid voltage",
+            "value": "234.4",
+            "unit": "V",
+            "id": "gd_grid_voltage"
+          },
+          {
+            "name": "PV Input current for battery",
+            "value": "0",
+            "unit": "A",
+            "id": "pv_input_current"
+          },
+          {
+            "name": "PV Input voltage",
+            "value": "0",
+            "unit": "V",
+            "id": "pv_voltage"
+          }
+        ],
+        "checksum": "194a891317a00884d5911c886f9b2531f38dc90a802760eb4e8323fffb7009e8"
+      }
+    ]
+  }
+}

@@ -288,8 +288,9 @@ def _normalize_hybrid_local_input(
             CONF_LOCAL_DEVICE_ADDRESS,
             current.get(CONF_LOCAL_DEVICE_ADDRESS, DEFAULT_LOCAL_DEVICE_ADDRESS),
         ),
-        CONF_LOCAL_DEVICE_CODE: current.get(
-            CONF_LOCAL_DEVICE_CODE, DEFAULT_LOCAL_DEVICE_CODE
+        CONF_LOCAL_DEVICE_CODE: user_input.get(
+            CONF_LOCAL_DEVICE_CODE,
+            current.get(CONF_LOCAL_DEVICE_CODE, DEFAULT_LOCAL_DEVICE_CODE),
         ),
         CONF_LOCAL_CONTROL: _normalized_control(
             user_input.get(
@@ -323,10 +324,16 @@ def _hybrid_local_schema(
     redirect_confirmed: bool | None = None,
     device_address: int = DEFAULT_LOCAL_DEVICE_ADDRESS,
     local_control: str = DEFAULT_LOCAL_CONTROL,
+    device_code: int | None = None,
 ) -> vol.Schema:
     """Build the same minimal local-first form for setup and options."""
     if isinstance(configured_collectors, list):
         configured_collectors = ", ".join(configured_collectors)
+    troubleshooting: dict[Any, Any] = {}
+    if device_code is not None:
+        troubleshooting[vol.Optional(CONF_LOCAL_DEVICE_CODE, default=device_code)] = (
+            vol.All(vol.Coerce(int), vol.Range(min=0, max=65535))
+        )
     return vol.Schema(
         {
             vol.Required(
@@ -349,6 +356,7 @@ def _hybrid_local_schema(
                 CONF_LOCAL_CONTROL,
                 default=local_control,
             ): vol.In(LOCAL_CONTROL_OPTIONS),
+            **troubleshooting,
             vol.Required(
                 CONF_LOCAL_REDIRECT_CONFIRMED,
                 default=(
@@ -549,6 +557,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ignore[call
                 redirect_confirmed=form_values.get(CONF_LOCAL_REDIRECT_CONFIRMED),
                 device_address=form_values.get(
                     CONF_LOCAL_DEVICE_ADDRESS, DEFAULT_LOCAL_DEVICE_ADDRESS
+                ),
+                local_control=_normalized_control(
+                    form_values.get(CONF_LOCAL_CONTROL, DEFAULT_LOCAL_CONTROL)
                 ),
             ),
             errors=errors,
@@ -814,6 +825,16 @@ class OptionsFlow(config_entries.OptionsFlow):
                 redirect_confirmed=form_values.get(CONF_LOCAL_REDIRECT_CONFIRMED),
                 device_address=form_values.get(
                     CONF_LOCAL_DEVICE_ADDRESS, DEFAULT_LOCAL_DEVICE_ADDRESS
+                ),
+                # The form offers this field with a default, so whatever it
+                # shows is what a submission sends. Showing the stock value on
+                # a reconfigure turned local control back off for anyone who
+                # opened the local section and saved it (#99).
+                local_control=_normalized_control(
+                    form_values.get(CONF_LOCAL_CONTROL, DEFAULT_LOCAL_CONTROL)
+                ),
+                device_code=form_values.get(
+                    CONF_LOCAL_DEVICE_CODE, DEFAULT_LOCAL_DEVICE_CODE
                 ),
             ),
             errors=errors,

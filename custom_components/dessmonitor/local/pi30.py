@@ -50,6 +50,9 @@ _MODES = {
 }
 
 
+PV_ENERGY_TODAY = "Energy Today"
+
+
 def _number(value: str, maximum: float) -> float:
     if re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]{1,3})?", value) is None:
         raise ProtocolError("PI30 numeric field has an invalid format")
@@ -94,24 +97,58 @@ def parse_pi30_response(command: str, frame: bytes) -> dict[str, Any]:
             values["PV Charge Power"] = _number(fields[19], 150_000)
             if re.fullmatch(r"[01]{3}", fields[20]) is None:
                 raise ProtocolError("invalid PI30 extended status flags")
-        # The bus and SCC battery readings have no canonical sensor here.
-        values.pop("BUS Voltage")
+        # The DC link, which the vendor documents as plain volts with no
+        # caveat and which a local-only owner asked for (#100). It had no
+        # canonical reading to resolve to when this was written; devcode 752
+        # brought one.
+        #
+        # The battery voltage the charge controller measures is still dropped.
+        # It resolves to a key of its own now as well, but a second battery
+        # voltage beside the inverter's own is a reading nobody has asked for
+        # and could not interpret without being told which is which.
         values.pop("Battery Voltage from SCC")
         return values
     if command == "QPIGS2":
-        # Axpert MAX PI30: PV2 input current (A), voltage (V), charging power (W).
-        # The tested logger appends a trailing space to this response. Vendor
-        # fields after those three are ignored rather than rejected, as they
-        # are for QPIGS: rejecting them would park the inquiry in its failure
-        # backoff and publish no PV2 reading at all (#50).
+        # This inquiry has three documented and mutually incompatible layouts,
+        # and the field count is what separates them. Only the first three
+        # fields were read before, which is right for one of the three and
+        # publishes another reading's figure as PV2 power on the others -
+        # every wrong value landing inside the range caps below, so nothing
+        # said so.
+        #
+        # * 3 fields (Axpert MAX): PV2 current (A), voltage (V), charging
+        #   power (W). The tested logger appends a trailing space, and vendor
+        #   fields after the third are ignored rather than rejected, as they
+        #   are for QPIGS: rejecting them would park the inquiry in its
+        #   failure backoff and publish no PV2 reading at all (#50).
+        # * 13 fields: the third field is the battery voltage measured by the
+        #   second charge controller, not power - power is the fourth - and
+        #   the last field is the array's total charging power.
+        # * 11 fields: the second AC output's measurements on a split-phase
+        #   machine. None of it is PV, so there is nothing here to publish
+        #   and a wrong PV2 reading is worse than none.
         fields = data.split()
+        if len(fields) == 11:
+            raise ProtocolError(
+                "PI30 QPIGS2 answered with the 11-field second-AC-output "
+                "layout, which carries no PV measurements"
+            )
         if len(fields) < 3:
             raise ProtocolError("unsupported PI30 PV2 status field count")
-        return {
+        values = {
             "PV2 Charger Current": _number(fields[0], 1000),
             "PV2 Voltage": _number(fields[1], 1500),
-            "PV2 Charger Power": _number(fields[2], 150_000),
+            "PV2 Charger Power": _number(
+                fields[3] if len(fields) == 13 else fields[2], 150_000
+            ),
         }
+        if len(fields) == 13:
+            values["PV Total Charger Power"] = _number(fields[12], 150_000)
+        return values
+    if re.fullmatch(r"QED[0-9]{8}", command):
+        if re.fullmatch(r"[0-9]{8}", data) is None:
+            raise ProtocolError("invalid PI30 daily PV energy")
+        return {PV_ENERGY_TODAY: int(data) / 1000}
     if command == "QMOD":
         if data not in _MODES:
             raise ProtocolError("unsupported PI30 operating mode")
@@ -189,6 +226,41 @@ async def discover_pi30(
         addresses = range(first, first + 1)
     devices: list[DiscoveredInverter] = []
     seen: set[str] = set()
+    # A session lost during the address sweep keeps the inverters already
+    # verified on this route, for the reason written out in
+    # ``smg.discover_smg``: an identified inverter carried out by an
+    # OSError is reported as no protocol at all. With none yet verified the
+    # connection failure is raised unchanged.
+    try:
+        await _sweep_pi30_addresses(
+            send,
+            devices,
+            addresses,
+            code,
+            selected_route,
+            first,
+            initial,
+            seen,
+            collector_product_number,
+        )
+    except OSError:
+        if not devices:
+            raise
+    return DiscoveryResult(code, tuple(devices))
+
+
+async def _sweep_pi30_addresses(
+    send: SendCommand,
+    devices: list[DiscoveredInverter],
+    addresses: range,
+    code: int,
+    selected_route: int,
+    first: int,
+    initial: dict[str, Any],
+    seen: set[str],
+    collector_product_number: str,
+) -> None:
+    """Append every inverter that identifies and reports status on this route."""
     for address in addresses:
         route = 255 if selected_route == 255 else address
         values = initial
@@ -220,4 +292,3 @@ async def discover_pi30(
         )
         if not serial:
             break
-    return DiscoveryResult(code, tuple(devices))

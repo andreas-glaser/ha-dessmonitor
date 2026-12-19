@@ -23,10 +23,45 @@ from .protocol import (
     build_forward_request,
     build_heartbeat_request,
     decode_header,
+    describe_payload,
     parse_heartbeat_response,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# The inverter payloads themselves, on a logger of their own.
+#
+# Every other debug line in this package is payload-free and the local-mode
+# guide promises as much, so turning the integration up to debug must not
+# start putting an inverter's serial number in the log. The reporter in #98
+# still needs the bytes: four rounds of diagnosis there were answered by
+# counting them, and what is still unknown about that collector is what a
+# non-empty reply from it looks like.
+#
+# Both are possible because a level set on this logger by name overrides the
+# level inherited from the package. It starts at WARNING, so
+# ``custom_components.dessmonitor: debug`` leaves it quiet, and
+# ``custom_components.dessmonitor.local.server.frames: debug`` beside it turns
+# the frames on. ``docs/LOCAL_MODE.md`` is where that is written down for
+# owners.
+_FRAME_LOGGER = logging.getLogger(f"{__name__}.frames")
+_FRAME_LOGGER.setLevel(logging.WARNING)
+
+# A session the collector drops within this many seconds of connecting had no
+# time to be a network fault. The reporter in #98 saw them at 0.65 second
+# intervals and #76 at about 300 ms, both with another local client in play.
+_IMMEDIATE_DISCONNECT_SECONDS = 2.0
+
+# How many in a row before the cause is named. One is ordinary; a run is not.
+_IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS = 3
+# How many frames with an unhandled collector function code one session may
+# carry. A collector speaks more of its own protocol than this integration
+# implements - there is a parameter channel it never asks for - and ending
+# the session over one such frame cost the collector in #98 the telemetry of
+# an inverter discovery had just identified. Beyond a handful, though, the
+# likelier reading is that the frame boundaries are wrong, and continuing to
+# read a desynchronised stream finds nothing.
+_UNKNOWN_FUNCTION_CODES_PER_SESSION = 8
 
 CollectorReadyCallback = Callable[
     ["CollectorIdentity"], Coroutine[object, object, None]
@@ -163,6 +198,8 @@ class PendingRequest:
     # waiter gave up: a request timeout cancels the future, so it cannot say
     # whether the collector eventually finished.
     answered: asyncio.Event = field(default_factory=asyncio.Event)
+    sent: bool = False
+    matched_response: bool = False
 
 
 @dataclass(slots=True)
@@ -180,9 +217,19 @@ class CollectorConnection:
     ready_notified: bool = False
     closed_locally: bool = False
     pending: dict[int, PendingRequest] = field(default_factory=dict)
-    # Set once this collector has answered a query we had already given up on,
-    # which proves its own reply budget outlasts our request timeout.
+    # Keep the upstream conservative drain for any unmatched traffic.
     answers_late: bool = False
+    # Optional reads require evidence of a late reply to this connection's work.
+    confirmed_late: bool = False
+    abandoned: dict[int, tuple[int, int]] = field(default_factory=dict)
+    # Set once this collector has sent a header whose length field counts the
+    # inverter payload alone. It names the firmware convention behind an empty
+    # reply, which used to end the session (#98).
+    length_field_counts_payload_only: bool = False
+    # Frames carrying a collector function code this integration has no
+    # handler for. A few are dropped and the session is kept; a stream of
+    # them means the frame boundaries are wrong and the session ends.
+    unknown_function_codes: int = 0
 
 
 class CollectorServer:
@@ -227,6 +274,11 @@ class CollectorServer:
         self._replace_lock = asyncio.Lock()
         self._transaction_id = 0
         self._stopping = False
+        # Consecutive sessions the collector dropped within
+        # _IMMEDIATE_DISCONNECT_SECONDS of connecting. See the warning in
+        # _serve_connection: a run of them is a different diagnosis from one,
+        # and reporting it once beats reporting it 578 times (#98).
+        self._immediate_disconnects = 0
 
     @property
     def connected(self) -> bool:
@@ -251,15 +303,25 @@ class CollectorServer:
             "request_timeout_seconds": self.request_timeout,
             "abandoned_reply_grace_seconds": self.abandoned_reply_grace,
             "heartbeat_interval_seconds": self.heartbeat_interval,
+            # How many sessions in a row the collector dropped on sight. Any
+            # number here means something else on the network is claiming it,
+            # and the log line that says so may have scrolled away (#76, #98).
+            "immediate_disconnects_in_a_row": self._immediate_disconnects,
         }
         if connection is None:
             return facts
         now = time.monotonic()
+        if now - connection.started > _IMMEDIATE_DISCONNECT_SECONDS:
+            facts["immediate_disconnects_in_a_row"] = 0
         facts.update(
             {
                 "session_seconds": round(now - connection.started),
                 "seconds_since_heartbeat": round(now - connection.last_heartbeat),
                 "answers_late": connection.answers_late,
+                "confirmed_late": connection.confirmed_late,
+                "length_field_counts_payload_only": (
+                    connection.length_field_counts_payload_only
+                ),
                 "requests_in_flight": len(connection.pending),
                 "identified": connection.ready_notified,
             }
@@ -329,9 +391,8 @@ class CollectorServer:
             )
             loop = asyncio.get_running_loop()
             future: asyncio.Future[bytes] = loop.create_future()
-            connection.pending[transaction_id] = PendingRequest(
-                future, device_code, device_address
-            )
+            pending = PendingRequest(future, device_code, device_address)
+            connection.pending[transaction_id] = pending
 
             try:
                 async with asyncio.timeout(self.request_timeout):
@@ -344,10 +405,30 @@ class CollectorServer:
                         device_address,
                         len(payload),
                     )
+                    if _FRAME_LOGGER.isEnabledFor(logging.DEBUG):
+                        _FRAME_LOGGER.debug(
+                            "Local forward request [%s]: transaction_id=%d, "
+                            "request=%s",
+                            connection.connection_id,
+                            transaction_id,
+                            describe_payload(payload),
+                        )
                     connection.writer.write(frame)
+                    pending.sent = True
                     await connection.writer.drain()
                     return await future
-            except TimeoutError:
+            except (TimeoutError, asyncio.CancelledError) as err:
+                # Record before the grace wait or pending cleanup. A reply can
+                # already have been handled while cancellation was being delivered.
+                if (
+                    pending.sent
+                    and not pending.matched_response
+                    and self._connection is connection
+                    and not connection.closed_locally
+                ):
+                    connection.abandoned[transaction_id] = (device_code, device_address)
+                if isinstance(err, asyncio.CancelledError):
+                    raise
                 _LOGGER.debug(
                     "Local request timed out (device code %d, address %d)",
                     device_code,
@@ -422,6 +503,8 @@ class CollectorServer:
     def _next_transaction_id(self) -> int:
         """Return a non-zero, wrapping 16-bit transaction identifier."""
         self._transaction_id = self._transaction_id % 0xFFFF + 1
+        if self._connection is not None:
+            self._connection.abandoned.pop(self._transaction_id, None)
         return self._transaction_id
 
     async def _handle_connection(
@@ -494,6 +577,9 @@ class CollectorServer:
             raise
         except (ConnectionError, ProtocolError, asyncio.IncompleteReadError) as err:
             lifetime = time.monotonic() - connection.started
+            if lifetime > _IMMEDIATE_DISCONNECT_SECONDS:
+                # However a held session ends, it is not part of a run.
+                self._immediate_disconnects = 0
             if self._stopping:
                 _LOGGER.debug("Local collector connection closed during shutdown")
             elif connection.closed_locally:
@@ -507,11 +593,7 @@ class CollectorServer:
                     err,
                 )
             elif isinstance(err, asyncio.IncompleteReadError):
-                _LOGGER.warning(
-                    "The local collector closed its connection after %.0f seconds; "
-                    "waiting for it to call back",
-                    lifetime,
-                )
+                self._report_collector_hangup(lifetime)
             else:
                 _LOGGER.warning(
                     "Local collector connection closed after %.0f seconds: %s",
@@ -527,19 +609,96 @@ class CollectorServer:
             self._connection_tasks.difference_update(tracked)
             await self._close_connection(connection, notify=not self._stopping)
 
+    def _report_collector_hangup(self, lifetime: float) -> None:
+        """Report the collector dropping the session, and say what a run of it means.
+
+        One of these is ordinary: a collector reconnects, and the message says
+        so. A run of them within a fraction of a second of connecting is not,
+        and it has one known cause - a collector takes ``set>server=`` from any
+        host on the network, so a second local client steals the session as
+        soon as this integration uses it, and only one client can own a
+        collector at a time. In #76 that read exactly like a 300 ms firmware
+        timeout and was the reporter's own LAN watchdog; the local-only entry
+        in #98 logged this line 578 times in six minutes, every one of them
+        identical and none of them naming the thing to look for.
+
+        So the run is counted, the diagnosis is said once when it starts, and
+        the rest go to debug until the collector holds a session again.
+        """
+        if lifetime > _IMMEDIATE_DISCONNECT_SECONDS:
+            self._immediate_disconnects = 0
+        else:
+            self._immediate_disconnects += 1
+        run = self._immediate_disconnects
+
+        if run == _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS:
+            _LOGGER.warning(
+                "The local collector has dropped its connection immediately "
+                "%d times in a row. A collector accepts a redirect from any "
+                "host and only one local client can own it at a time, so the "
+                "usual cause is something else on the network claiming it: "
+                "another Home Assistant integration or add-on reading the same "
+                "collector, a second instance of this one, or a LAN watchdog. "
+                "While sessions keep ending without a reading, the next one "
+                "is opened on a growing delay, up to a minute. This will not "
+                "be reported again until the collector holds a session",
+                run,
+            )
+        elif run > _IMMEDIATE_DISCONNECTS_BEFORE_DIAGNOSIS:
+            _LOGGER.debug(
+                "The local collector dropped its connection immediately again "
+                "(%d in a row)",
+                run,
+            )
+        else:
+            _LOGGER.warning(
+                "The local collector closed its connection after %.0f seconds; "
+                "waiting for it to call back",
+                lifetime,
+            )
+
     async def _read_loop(self, connection: CollectorConnection) -> None:
         """Read bounded frames and dispatch validated responses."""
         while True:
             header_bytes = await connection.reader.readexactly(HEADER_SIZE)
             header = decode_header(header_bytes)
+            if (
+                header.length_field_counts_payload_only
+                and not connection.length_field_counts_payload_only
+            ):
+                connection.length_field_counts_payload_only = True
+                _LOGGER.debug(
+                    "Local collector [%s] reports a transport length of %d, "
+                    "which counts the inverter payload alone; reading this "
+                    "reply as the header by itself",
+                    connection.connection_id,
+                    header.wire_length,
+                )
             payload = await connection.reader.readexactly(header.payload_length)
             if header.function_code == FC_HEARTBEAT:
                 await self._handle_heartbeat(connection, header, payload)
             elif header.function_code == FC_FORWARD_TO_DEVICE:
                 self._handle_forward_response(connection, header, payload)
             else:
-                raise ProtocolError(
-                    f"unsupported collector function code {header.function_code}"
+                connection.unknown_function_codes += 1
+                if (
+                    connection.unknown_function_codes
+                    > _UNKNOWN_FUNCTION_CODES_PER_SESSION
+                ):
+                    raise ProtocolError(
+                        "collector sent "
+                        f"{connection.unknown_function_codes} frames with an "
+                        "unsupported function code, the last of them "
+                        f"{header.function_code}; the frame boundaries are "
+                        "no longer trustworthy"
+                    )
+                _LOGGER.debug(
+                    "Local collector [%s] sent function code %d, which this "
+                    "integration has no handler for; dropping the frame and "
+                    "keeping the session (%d so far)",
+                    connection.connection_id,
+                    header.function_code,
+                    connection.unknown_function_codes,
                 )
 
     async def _handle_heartbeat(
@@ -586,23 +745,33 @@ class CollectorServer:
         """Resolve only a response that matches the pending request metadata."""
         pending = connection.pending.get(header.transaction_id)
         active_transaction = next(iter(connection.pending), 0)
+        metadata = (header.device_code, header.device_address)
+        matches_pending = False
         if pending is not None:
             pending.answered.set()
+            matches_pending = metadata == (pending.device_code, pending.device_address)
+            if matches_pending and pending.sent:
+                # The reply can reach the reader before a cancelled waiter
+                # resumes and records the abandoned transaction.
+                if pending.future.cancelled() and not pending.matched_response:
+                    connection.confirmed_late = True
+                pending.matched_response = True
+        if connection.abandoned.get(header.transaction_id) == metadata:
+            del connection.abandoned[header.transaction_id]
+            connection.confirmed_late = True
+            connection.answers_late = True
+
         if pending is None or pending.future.done():
-            # The collector finished a query this side had already abandoned,
-            # which proves its reply budget outlasts our request timeout.
             connection.answers_late = True
             outcome = "unmatched_transaction"
-        elif (
-            header.device_code != pending.device_code
-            or header.device_address != pending.device_address
-        ):
+        elif not matches_pending:
             outcome = "metadata_mismatch"
         else:
             outcome = "matched"
         _LOGGER.debug(
             "Local forward response [%s]: transaction_id=%d, device_code=%d, "
-            "device_address=%d, response_bytes=%d, pending_transaction_id=%d, outcome=%s",
+            "device_address=%d, response_bytes=%d, pending_transaction_id=%d, "
+            "outcome=%s",
             connection.connection_id,
             header.transaction_id,
             header.device_code,
@@ -611,6 +780,13 @@ class CollectorServer:
             active_transaction,
             outcome,
         )
+        if _FRAME_LOGGER.isEnabledFor(logging.DEBUG):
+            _FRAME_LOGGER.debug(
+                "Local forward response [%s]: transaction_id=%d, response=%s",
+                connection.connection_id,
+                header.transaction_id,
+                describe_payload(payload),
+            )
         if pending is None or pending.future.done():
             return
         if outcome == "metadata_mismatch":
@@ -683,6 +859,7 @@ class CollectorServer:
             if not pending.future.done():
                 pending.future.set_exception(ConnectionError("collector disconnected"))
         connection.pending.clear()
+        connection.abandoned.clear()
         for waiter in tuple(connection.heartbeat_waiters):
             if not waiter.done():
                 waiter.set_exception(ConnectionError("collector disconnected"))

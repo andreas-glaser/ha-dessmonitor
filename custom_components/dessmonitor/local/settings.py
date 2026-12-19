@@ -329,6 +329,44 @@ def local_option_for(
     return None
 
 
+def cloud_option_for(
+    setting: LocalSetting,
+    reported: str,
+    cloud_options: Mapping[str, str],
+    enumerations: Mapping[str, tuple[str, ...]] | None = None,
+    declared: Mapping[str, str] | None = None,
+) -> str | None:
+    """Return the one cloud option code that means this reported local value.
+
+    ``local_option_for`` translates a cloud control's option into the wire
+    value the inverter's own command takes. This is that translation read
+    backwards, for the opposite question: the inverter has reported a setting
+    and the cloud snapshot has to be told what the platform calls it.
+
+    It is built out of the forward translation rather than beside it, because
+    the forward one is where every piece of evidence about a vocabulary lives
+    - the devcode profile's declaration, the label that is the same word on
+    both sides, the figure a quantity is offered as - and a second table would
+    be a second thing to get wrong. Devcode 2477's charger list is renumbered
+    against the PI30 codes, so an inverse computed positionally would name an
+    option the inverter is not set to and the platform's own read-back would
+    agree with it (#87).
+
+    ``None`` whenever the answer is not unique: no cloud option translates to
+    this reported value, or more than one does. A caller that gets ``None``
+    leaves the cloud's own figure alone, which is what it published before.
+    """
+    if setting.kind != KIND_OPTIONS:
+        return None
+    matches = [
+        code
+        for code in cloud_options
+        if local_option_for(setting, code, cloud_options, enumerations, declared)
+        == reported
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def template_for(
     settings: tuple[LocalSetting, ...],
     readback: Mapping[str, str],
@@ -371,6 +409,82 @@ def template_for(
 def normalized_name(name: str) -> str:
     """Normalise a control name the way ``sensor_titles`` normalises a title."""
     return " ".join(str(name).split()).casefold()
+
+
+def _pairs_on_its_figure(setting: LocalSetting) -> bool:
+    """Say whether this setting's own value is evidence of a pairing.
+
+    A setpoint is a figure in both vocabularies, so a cloud control sitting at
+    the same figure is a candidate. A selection is not: its codes are 0, 1 and
+    2 on every one of these settings, so a code that agrees means nothing.
+
+    A quantity offered as a list is the third case and it reads like the
+    second. ``local_option_for`` already pairs those on their figure, because
+    the figure is what the option is - the charging current the inverter
+    reports as "060" is the platform's "60.0". The report did not, so devcode
+    2428's Max AC Charging Current came back with an empty candidate list
+    beside a cloud control holding its exact value, and three of that
+    devcode's five pairings had to be found by reading the file by hand (#99).
+    What decides it is the unit, the same test the translation uses.
+    """
+    return setting.kind == KIND_VALUE or bool(setting.unit)
+
+
+def _cloud_control_unit(name: str, config: Mapping[str, Any]) -> str | None:
+    """Say what a cloud control measures, where anything says it at all.
+
+    The platform's own ``unit`` is the first authority, but it is empty on
+    almost every field: 35 of devcode 2449's 39 carry no unit. The control's
+    name is the second, through the same resolver the readings use, which
+    answers for a name that is also a reading and stays quiet for a setpoint
+    name that is not - "Output Frequency" resolves and carries Hz, while
+    "Back to Grid Voltage" and "Battery Cut-off Voltage" resolve to nothing.
+    """
+    declared = str(config.get("unit") or "").strip()
+    if declared:
+        return declared
+    return _reading_unit(name)
+
+
+def _reading_unit(name: str) -> str | None:
+    """Unit of the reading this name resolves to, where this module can ask.
+
+    ``tools/cli/local_probe.py`` loads this package standalone, as its own
+    top-level package with no parent, so the shared resolver is out of reach
+    there and the import is made where it is used rather than at module
+    scope. The probe builds no pairing report, and an unknown unit
+    excludes nothing, so the tool loses nothing by it.
+    """
+    try:
+        from ..sensor_titles import sensor_unit
+    except ImportError:
+        return None
+    return sensor_unit(name).strip() or None
+
+
+def _unit_contradicts(
+    setting: LocalSetting, name: str, config: Mapping[str, Any]
+) -> bool:
+    """Say whether a figure match is refuted by what the two sides measure.
+
+    A figure that agrees is the only evidence a setpoint pairing has, and a
+    figure agrees by coincidence more often than it looks: devcode 2449 sits
+    at 50.0 V on Battery Re-Charge Voltage and at 50.0 Hz on Output
+    Frequency, so the voltage setpoint reported the frequency control as a
+    candidate (#99). A volt is not a hertz, and the unit says so.
+
+    Only a contradiction excludes. Where either side's unit is unknown - the
+    usual case, because the platform declares almost none - the figure stands
+    on its own as before, because a candidate list that drops a real pairing
+    costs a maintainer far more than one that carries a spurious entry.
+    """
+    local_unit = str(setting.unit or "").strip()
+    if not local_unit:
+        return False
+    cloud_unit = _cloud_control_unit(name, config)
+    if cloud_unit is None:
+        return False
+    return cloud_unit.casefold() != local_unit.casefold()
 
 
 def pairing_candidates(
@@ -424,14 +538,12 @@ def pairing_candidates(
             if (
                 normalized_name(name) == normalized_name(setting.name)
                 or (
-                    # Only a setpoint is paired by its figure. Selection codes
-                    # are 0, 1 and 2 on every one of these settings, so a
-                    # code that agrees is not evidence of anything.
-                    setting.kind == KIND_VALUE
+                    _pairs_on_its_figure(setting)
                     and local_value is not None
                     and _same_number(
                         str(cloud_values.get(config.get("id"), "")), local_value
                     )
+                    and not _unit_contradicts(setting, name, config)
                 )
             )
         ]
