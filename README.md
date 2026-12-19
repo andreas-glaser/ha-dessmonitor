@@ -242,12 +242,12 @@ Most releases here rest on somebody running a probe against their own inverter, 
 
 <table>
   <tr>
+    <td align="center"><a href="https://github.com/mmchokor"><img src="https://github.com/mmchokor.png?size=64" width="64" height="64" alt="mmchokor" /><br /><sub>mmchokor</sub></a></td>
     <td align="center"><a href="https://github.com/jay0x"><img src="https://github.com/jay0x.png?size=64" width="64" height="64" alt="jay0x" /><br /><sub>jay0x</sub></a></td>
     <td align="center"><a href="https://github.com/gander88"><img src="https://github.com/gander88.png?size=64" width="64" height="64" alt="gander88" /><br /><sub>gander88</sub></a></td>
     <td align="center"><a href="https://github.com/statvms"><img src="https://github.com/statvms.png?size=64" width="64" height="64" alt="statvms" /><br /><sub>statvms</sub></a></td>
     <td align="center"><a href="https://github.com/frenck"><img src="https://github.com/frenck.png?size=64" width="64" height="64" alt="frenck" /><br /><sub>frenck</sub></a></td>
     <td align="center"><a href="https://github.com/xxvetalxx"><img src="https://github.com/xxvetalxx.png?size=64" width="64" height="64" alt="xxvetalxx" /><br /><sub>xxvetalxx</sub></a></td>
-    <td align="center"><a href="https://github.com/mmchokor"><img src="https://github.com/mmchokor.png?size=64" width="64" height="64" alt="mmchokor" /><br /><sub>mmchokor</sub></a></td>
   </tr>
 </table>
 
@@ -264,16 +264,16 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/albertdb"><img src="https://github.com/albertdb.png?size=64" width="64" height="64" alt="albertdb" /><br /><sub>albertdb</sub></a></td>
     <td align="center"><a href="https://github.com/nasko77"><img src="https://github.com/nasko77.png?size=64" width="64" height="64" alt="nasko77" /><br /><sub>nasko77</sub></a></td>
     <td align="center"><a href="https://github.com/banyaigabor-web"><img src="https://github.com/banyaigabor-web.png?size=64" width="64" height="64" alt="banyaigabor-web" /><br /><sub>banyaigabor-web</sub></a></td>
-    <td align="center"><a href="https://github.com/ebolysoft-sl"><img src="https://github.com/ebolysoft-sl.png?size=64" width="64" height="64" alt="ebolysoft-sl" /><br /><sub>ebolysoft-sl</sub></a></td>
-    <td align="center"><a href="https://github.com/DastardlyBaker"><img src="https://github.com/DastardlyBaker.png?size=64" width="64" height="64" alt="DastardlyBaker" /><br /><sub>DastardlyBaker</sub></a></td>
-    <td align="center"><a href="https://github.com/DennisAppelman"><img src="https://github.com/DennisAppelman.png?size=64" width="64" height="64" alt="DennisAppelman" /><br /><sub>DennisAppelman</sub></a></td>
-    <td align="center"><a href="https://github.com/Vovchykd"><img src="https://github.com/Vovchykd.png?size=64" width="64" height="64" alt="Vovchykd" /><br /><sub>Vovchykd</sub></a></td>
-    <td align="center"><a href="https://github.com/yurkila"><img src="https://github.com/yurkila.png?size=64" width="64" height="64" alt="yurkila" /><br /><sub>yurkila</sub></a></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="https://github.com/DmitryKudashev"><img src="https://github.com/DmitryKudashev.png?size=64" width="64" height="64" alt="DmitryKudashev" /><br /><sub>DmitryKudashev</sub></a></td>
     <td align="center"><a href="https://github.com/Unkie-NL"><img src="https://github.com/Unkie-NL.png?size=64" width="64" height="64" alt="Unkie-NL" /><br /><sub>Unkie-NL</sub></a></td>
     <td align="center"><a href="https://github.com/Alixgrim"><img src="https://github.com/Alixgrim.png?size=64" width="64" height="64" alt="Alixgrim" /><br /><sub>Alixgrim</sub></a></td>
+    <td align="center"><a href="https://github.com/ebolysoft-sl"><img src="https://github.com/ebolysoft-sl.png?size=64" width="64" height="64" alt="ebolysoft-sl" /><br /><sub>ebolysoft-sl</sub></a></td>
+    <td align="center"><a href="https://github.com/DennisAppelman"><img src="https://github.com/DennisAppelman.png?size=64" width="64" height="64" alt="DennisAppelman" /><br /><sub>DennisAppelman</sub></a></td>
+    <td align="center"><a href="https://github.com/DastardlyBaker"><img src="https://github.com/DastardlyBaker.png?size=64" width="64" height="64" alt="DastardlyBaker" /><br /><sub>DastardlyBaker</sub></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Vovchykd"><img src="https://github.com/Vovchykd.png?size=64" width="64" height="64" alt="Vovchykd" /><br /><sub>Vovchykd</sub></a></td>
+    <td align="center"><a href="https://github.com/yurkila"><img src="https://github.com/yurkila.png?size=64" width="64" height="64" alt="yurkila" /><br /><sub>yurkila</sub></a></td>
+    <td align="center"><a href="https://github.com/DmitryKudashev"><img src="https://github.com/DmitryKudashev.png?size=64" width="64" height="64" alt="DmitryKudashev" /><br /><sub>DmitryKudashev</sub></a></td>
     <td align="center"><a href="https://github.com/Position59"><img src="https://github.com/Position59.png?size=64" width="64" height="64" alt="Position59" /><br /><sub>Position59</sub></a></td>
     <td align="center"><a href="https://github.com/spintexroad"><img src="https://github.com/spintexroad.png?size=64" width="64" height="64" alt="spintexroad" /><br /><sub>spintexroad</sub></a></td>
     <td align="center"><a href="https://github.com/eimantasq"><img src="https://github.com/eimantasq.png?size=64" width="64" height="64" alt="eimantasq" /><br /><sub>eimantasq</sub></a></td>
