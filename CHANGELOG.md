@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Cloud reading diagnostics include the originating endpoint and original
+  record timestamp where known (#110). Existing sensor attributes are unchanged.
+
 - **Expanded local telemetry for Felicity Solar IVEM5048** (by @mmchokor).
   Power-flow status uses the existing status word. Verified firmware 1.401
   also supplies local BMS SOC and Load Percentage on staggered read-only

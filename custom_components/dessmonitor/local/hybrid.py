@@ -369,6 +369,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
 
             for point in daily_points:
                 point.update(val=value, unit="kWh")
+                point.pop("cloud_provenance", None)
         if changed:
             self._qed_store.async_delay_save(
                 lambda: {
@@ -449,7 +450,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 ) in ("Local", "Held Local"):
                     continue
                 point["val"] = previous_point.get("val")
-                for key in ("sample_timestamp", "sample_source"):
+                for key in ("sample_timestamp", "sample_source", "cloud_provenance"):
                     point.pop(key, None)
                     if key in previous_point:
                         point[key] = previous_point[key]
@@ -490,6 +491,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                     held[0] > value >= held[0] * _CUMULATIVE_RESET_RATIO
                 ):
                     point["val"] = held[1]
+                    point.pop("cloud_provenance", None)
                     continue
                 self._cumulative_high[mark] = (value, point["val"])
         return merged
@@ -748,6 +750,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                     label,
                 )
                 point["val"] = label
+                point.pop("cloud_provenance", None)
         return merged
 
     def control_readback(self, sn: str, param_id: str) -> str | None:
