@@ -995,6 +995,43 @@ async def test_a_payload_only_length_field_keeps_the_session(caplog) -> None:
         await server.stop()
 
 
+async def test_a_held_session_ends_the_run_of_immediate_hangups() -> None:
+    """A session up for hours was still reported as 49 drops in a row (#120)."""
+    ready = asyncio.Event()
+
+    async def on_ready(_identity):
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    server._immediate_disconnects = 49
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    try:
+        await _identify(reader, writer)
+        await asyncio.wait_for(ready.wait(), 1)
+        # Too new to say anything about the run yet.
+        assert server.session_facts["immediate_disconnects_in_a_row"] == 49
+
+        connection = server._connection
+        assert connection is not None
+        connection.started -= 3600
+        assert server.session_facts["immediate_disconnects_in_a_row"] == 0
+
+        # Ending it from this side must not bring the old run back.
+        handlers = [
+            task
+            for task in server._connection_tasks
+            if not task.get_name().startswith("dessmonitor_local_")
+        ]
+        await server._close_connection(connection, notify=False)
+        await asyncio.wait_for(asyncio.gather(*handlers), 1)
+        assert server.session_facts["immediate_disconnects_in_a_row"] == 0
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
 async def test_an_unhandled_function_code_keeps_the_session(caplog) -> None:
     """#98: this integration closed the session over a frame it did not know.
 

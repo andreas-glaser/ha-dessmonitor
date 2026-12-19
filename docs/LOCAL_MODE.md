@@ -368,8 +368,7 @@ or recorder history. Earlier incorrect readings are not rewritten.
 Device detection is bounded and uses read queries only, whether or not local
 control is turned on. Unsupported firmware fails closed instead of guessing
 register layouts. The Modbus helpers still implement function 03 alone: no
-write frame builder for them exists, because no vendor register map for that
-inverter family has been obtained.
+write frame builder for them exists. "SMG / Modbus writes" below says why.
 
 An explicitly configured tunnel code `2452` tries the P17/PI18 driver first,
 including when the collector reports `258` or `1`. Code `258` is shared by
@@ -575,9 +574,14 @@ it:
   above 99 A is sent as three digits for the *total* charging current, and
   nothing says it is for this one. Values above 99 A are left out of the
   offered list.
-- **SMG / Modbus writes.** A Modbus write names a holding register by number,
-  and no vendor register map for this inverter family could be obtained. The
-  driver carries no write support at all rather than a plausible address.
+- **SMG / Modbus writes.** The published protocol document this driver reads
+  by lists writable settings, among them output priority at register `301` and
+  battery charging priority at `331`. It is one document for a family whose
+  firmware varies, though, and its output priority stops at `2` where
+  inverters in this family also offer `SUB`. The driver does not read either
+  register yet, so it carries no write support. A reading of both registers
+  before and after the setting is changed, on the inverter in question,
+  settles it (#120).
 - **The inverter clock (`DAT`).** Sources disagree on whether PI30 takes 12 or
   14 digits, and the PI18 read-back is a `T` query this integration does not
   issue. A vendor protocol document for one model settles it.
