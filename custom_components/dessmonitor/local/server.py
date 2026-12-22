@@ -18,12 +18,14 @@ from .protocol import (
     FC_FORWARD_TO_DEVICE,
     FC_HEARTBEAT,
     HEADER_SIZE,
+    MAX_FRAME_SIZE,
     EybondHeader,
     ProtocolError,
     build_forward_request,
     build_heartbeat_request,
     decode_header,
     describe_payload,
+    find_frame_start,
     parse_heartbeat_response,
 )
 
@@ -222,10 +224,15 @@ class CollectorConnection:
     # Optional reads require evidence of a late reply to this connection's work.
     confirmed_late: bool = False
     abandoned: dict[int, tuple[int, int]] = field(default_factory=dict)
-    # Set once this collector has sent a header whose length field counts the
-    # inverter payload alone. It names the firmware convention behind an empty
-    # reply, which used to end the session (#98).
+    # Set once this collector has sent a header with a length field of 0,
+    # which it does for a reply the inverter gave nothing for (#98).
     length_field_counts_payload_only: bool = False
+    # Such a header can be followed by bytes it does not declare. Until the
+    # next recognisable frame is found, the stream position is unknown (#124).
+    resynchronising: bool = False
+    undeclared_bytes_skipped: int = 0
+    # Bytes received while looking for that frame and not yet consumed.
+    buffered: bytearray = field(default_factory=bytearray)
     # Frames carrying a collector function code this integration has no
     # handler for. A few are dropped and the session is kept; a stream of
     # them means the frame boundaries are wrong and the session ends.
@@ -322,6 +329,7 @@ class CollectorServer:
                 "length_field_counts_payload_only": (
                     connection.length_field_counts_payload_only
                 ),
+                "undeclared_bytes_skipped": connection.undeclared_bytes_skipped,
                 "requests_in_flight": len(connection.pending),
                 "identified": connection.ready_notified,
             }
@@ -657,24 +665,80 @@ class CollectorServer:
                 lifetime,
             )
 
+    @staticmethod
+    async def _read_exactly(connection: CollectorConnection, count: int) -> bytes:
+        """Read from what resynchronising left behind, then from the socket."""
+        buffered = connection.buffered
+        if len(buffered) < count:
+            buffered += await connection.reader.readexactly(count - len(buffered))
+        data = bytes(buffered[:count])
+        del buffered[:count]
+        return data
+
+    async def _resynchronise(self, connection: CollectorConnection) -> None:
+        """Drop undeclared bytes until the next frame this side can vouch for.
+
+        The collector in #124 sends a zeroed reply buffer behind an empty
+        reply. Reading the next header out of the middle of it ended every
+        session, so the position is found again rather than assumed.
+        """
+        buffered = connection.buffered
+        # What could still be the start of a frame whose rest has not arrived.
+        undecided = HEADER_SIZE + len(connection.product_number) - 1
+        skipped = 0
+        while True:
+            awaited = {
+                transaction_id
+                for transaction_id, pending in connection.pending.items()
+                if not pending.answered.is_set()
+            } | connection.abandoned.keys()
+            start = find_frame_start(
+                bytes(buffered), awaited, connection.product_number
+            )
+            surplus = max(0, len(buffered) - undecided) if start is None else start
+            del buffered[:surplus]
+            skipped += surplus
+            connection.undeclared_bytes_skipped += surplus
+            if start is not None:
+                connection.resynchronising = False
+                if skipped:
+                    _LOGGER.debug(
+                        "Local collector [%s] sent %d undeclared bytes behind an "
+                        "empty reply; skipped them",
+                        connection.connection_id,
+                        skipped,
+                    )
+                return
+            if skipped > MAX_FRAME_SIZE:
+                raise ProtocolError(
+                    f"collector sent {skipped} bytes behind an empty reply "
+                    "without a recognisable frame"
+                )
+            chunk = await connection.reader.read(MAX_FRAME_SIZE)
+            if not chunk:
+                raise asyncio.IncompleteReadError(bytes(buffered), HEADER_SIZE)
+            buffered += chunk
+
     async def _read_loop(self, connection: CollectorConnection) -> None:
         """Read bounded frames and dispatch validated responses."""
         while True:
-            header_bytes = await connection.reader.readexactly(HEADER_SIZE)
-            header = decode_header(header_bytes)
+            if connection.resynchronising:
+                await self._resynchronise(connection)
+            header = decode_header(await self._read_exactly(connection, HEADER_SIZE))
+            if header.length_field_counts_payload_only:
+                connection.resynchronising = True
             if (
                 header.length_field_counts_payload_only
                 and not connection.length_field_counts_payload_only
             ):
                 connection.length_field_counts_payload_only = True
                 _LOGGER.debug(
-                    "Local collector [%s] reports a transport length of %d, "
-                    "which counts the inverter payload alone; reading this "
-                    "reply as the header by itself",
+                    "Local collector [%s] reports a transport length of %d; "
+                    "reading this reply as the header by itself",
                     connection.connection_id,
                     header.wire_length,
                 )
-            payload = await connection.reader.readexactly(header.payload_length)
+            payload = await self._read_exactly(connection, header.payload_length)
             if header.function_code == FC_HEARTBEAT:
                 await self._handle_heartbeat(connection, header, payload)
             elif header.function_code == FC_FORWARD_TO_DEVICE:
