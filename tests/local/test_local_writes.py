@@ -225,7 +225,9 @@ async def test_a_read_reports_the_settings_the_inverter_answered_for(
     assert controls["Battery Bulk Voltage"]["type"] == "value"
     assert controls["Battery Bulk Voltage"]["id"] == "battery_bulk_voltage"
     assert controls["Output Source Priority"]["type"] == "options"
-    assert set(values) == set(snapshot.values)
+    assert set(values) == {
+        key for key in snapshot.values if not snapshot.setting(key).read_only
+    }
     assert all(key not in values for key in snapshot.unreported)
 
 

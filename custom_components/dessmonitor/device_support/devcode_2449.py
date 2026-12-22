@@ -193,7 +193,12 @@ LOCAL_CONTROL_OPTION_VALUES: dict[str, dict[str, str]] = {
 # (``paired_by_name`` null, ``candidates`` empty), which is the other half of
 # the evidence: nothing else on this platform could be the register PCP
 # writes.
+#
+# "Max. AC Charging Current" differs from the command's name by a full stop.
+# The inverter reported MUCHGC as 080 in one download, against 80.0 on the
+# platform, and as 020 against 20.0 in another (#111, #123).
 LOCAL_CONTROL_SETTINGS: dict[str, str] = {
+    "bat_ac_charging_current": "max_ac_charging_current",
     "bat_charging_source": "charger_source_priority",
 }
 

@@ -82,6 +82,10 @@ PARAMETER_SENSOR_NAMES: set[str] = set()
 # The figures are what this declaration rests on, so they are written out
 # above and asserted against the download in tests/test_devcode_2428.py.
 #
+# ``bat_max_charging_current`` is read and not written: the local setting has
+# no established command. A probe on this devcode carried "080" in the rating
+# reply (#111) against the 80.0 the platform shows here (#123).
+#
 # ``charger_source_priority`` is deliberately absent: this account's control
 # template has ten fields and none of them is the charger priority, so there
 # is nothing on the platform to pair PCP with. A declaration would name a
@@ -90,6 +94,7 @@ LOCAL_CONTROL_SETTINGS: dict[str, str] = {
     "bse_output_source_priority": "output_source_priority",
     "grd_output_frequency": "output_frequency",
     "bat_ac_charging_current": "max_ac_charging_current",
+    "bat_max_charging_current": "max_charging_current",
     "bat_charging_bulk_voltage": "battery_bulk_voltage",
     "bat_charging_float_voltage": "battery_float_voltage",
 }

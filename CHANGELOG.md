@@ -12,6 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud reading diagnostics include the originating endpoint and original
   record timestamp where known (#110). Existing sensor attributes are unchanged.
 
+- **More cloud controls show and use the inverter's own setting on a hybrid
+  entry with local control on.** Existing entities, names and ids stay as they
+  are.
+  - Devcode 2452: Solar Supply Priority is written over the local link and
+    checked there, like the other two priorities (#121, asked for by
+    @DastardlyBaker).
+  - Devcode 2449: Max AC Charging Current shows the inverter's value while the
+    cloud has none, and is written over the local link. The platform lists each
+    current under up to three spellings, which used to count as an unclear
+    answer (#123, reported and diagnosed by @DennisAppelman).
+  - Devcode 2428: Max Charging Current shows the inverter's value while the
+    cloud has none (#123, reported by @albertdb). It is still written through
+    the cloud, because sources disagree on the local command.
+
 ### Fixed
 
 - **An address with no inverter behind it no longer ends the local session**

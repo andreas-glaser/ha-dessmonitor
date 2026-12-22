@@ -452,7 +452,7 @@ nothing is offered.
 | Battery float voltage | `PBFT` | `MCHGV` |
 | AC input range | `PGR` | - |
 | AC output rating frequency | `F` | - |
-| Max charging current | - | `MCHGC` |
+| Max charging current | read only | `MCHGC` |
 | Max AC charging current | `MUCHGC` | `MUCHGC` |
 
 Two PI18 commands carry two settings at once: `MCHGV` writes the bulk and
@@ -565,7 +565,11 @@ A write that fails tells you which of the three things happened:
 Each of these is a command that exists and is left out, with what would settle
 it:
 
-- **PI30 total max charging current.** The `mpp-solar` command table says
+- **Writing the PI30 total max charging current.** The inverter reports it,
+  so a hybrid entry shows it on the cloud control where the cloud has given no
+  value (devcode 2428 so far), and a write still goes through the cloud. Which
+  command would write it locally is the open part: `MCHGC` and `MNCHGC` are
+  both named for it. The `mpp-solar` command table says
   `MNCHGC` writes the utility limit; the vendor-derived protocol page says it
   writes the total. A wrong write changes a real charging limit. A reporter's
   `QPIRI` before and after one `MNCHGC` write, or the vendor PDF, settles it.

@@ -153,3 +153,28 @@ def test_the_ids_do_not_reach_another_devcode() -> None:
     for field_id in _evidence_controls():
         assert temporal_control_kind(6544, field_id) is None
         assert temporal_control_kind(2449, field_id) is None
+
+
+def test_the_solar_supply_priority_is_the_inverters_solar_power_priority() -> None:
+    """The platform's codes are the PSP argument, under another name (#121)."""
+    from custom_components.dessmonitor.device_support.device_registry import (
+        local_control_options,
+        local_control_setting,
+    )
+    from custom_components.dessmonitor.local.p17_settings import settings_for
+    from custom_components.dessmonitor.local.settings import (
+        cloud_option_for,
+        local_option_for,
+    )
+
+    offered = {"0": "Battery-Load-Utility", "1": "Load-Battery-Utility"}
+    key = local_control_setting(DEVCODE, "cts_power_priority")
+    declared = local_control_options(DEVCODE, "cts_power_priority")
+    setting = next(item for item in settings_for(()) if item.key == key)
+
+    assert setting.command == "PSP"
+    for code, label in offered.items():
+        wire = local_option_for(setting, code, offered, declared=declared)
+        # The same order of the same three sources, in either spelling.
+        assert setting.options[wire].split(" \u2192 ") == label.split("-")
+        assert cloud_option_for(setting, wire, offered, declared=declared) == code

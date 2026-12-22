@@ -87,9 +87,17 @@ class LocalSetting:
     # proceed while any of them is unknown, because the command has to carry
     # their current values and guessing one would change a second setting.
     writes_with: tuple[str, ...] = ()
+    # Reported by the inverter, with no setter this integration can vouch for.
+    # It answers for a cloud control the cloud has no value for, is never
+    # offered as a local control, and leaves every write on the cloud path.
+    read_only: bool = False
 
     def __post_init__(self) -> None:
         """Reject a declaration that could not be verified after a write."""
+        if self.read_only == bool(self.command):
+            raise ValueError(f"{self.key}: declare a command or read_only, not both")
+        if self.read_only and self.kind != KIND_VALUE:
+            raise ValueError(f"{self.key}: a read-only setting is a plain figure")
         if self.kind not in (KIND_VALUE, KIND_OPTIONS):
             raise ValueError(f"{self.key}: unsupported setting kind {self.kind!r}")
         if self.index < 0:
@@ -231,6 +239,8 @@ class LocalSetting:
         enumerations: Mapping[str, tuple[str, ...]] | None = None,
     ) -> str:
         """Return the vendor command text that writes ``value``."""
+        if self.read_only:
+            raise SettingNotWritable(f"{self.name} has no verified local command")
         accepted = self.accept(value, enumerations)
         missing = [key for key in self.writes_with if not readback.get(key)]
         if missing:
@@ -305,6 +315,8 @@ def local_option_for(
       on a declaration in the devcode profile, or on a label that is the same
       word on both sides.
     """
+    if setting.read_only:
+        return None
     if setting.kind != KIND_OPTIONS:
         return value
     options = setting.options_in(enumerations or {})
@@ -355,16 +367,38 @@ def cloud_option_for(
     ``None`` whenever the answer is not unique: no cloud option translates to
     this reported value, or more than one does. A caller that gets ``None``
     leaves the cloud's own figure alone, which is what it published before.
+
+    One quantity under several spellings is still one answer. Devcode 2449
+    offers 20 A as "20", "020" and "0020", all labelled "20.0" (#123).
     """
-    if setting.kind != KIND_OPTIONS:
+    if setting.read_only:
+        # Only the label is the figure: a platform code can be scaled.
+        matches = [
+            code
+            for code, label in cloud_options.items()
+            if _same_number(label, reported)
+        ]
+    elif setting.kind == KIND_OPTIONS:
+        matches = [
+            code
+            for code in cloud_options
+            if local_option_for(setting, code, cloud_options, enumerations, declared)
+            == reported
+        ]
+    else:
         return None
-    matches = [
-        code
-        for code in cloud_options
-        if local_option_for(setting, code, cloud_options, enumerations, declared)
-        == reported
-    ]
-    return matches[0] if len(matches) == 1 else None
+    if not matches:
+        return None
+    first = matches[0]
+    if len(matches) > 1 and not (
+        setting.unit
+        and all(
+            _same_number(code, first) and cloud_options[code] == cloud_options[first]
+            for code in matches
+        )
+    ):
+        return None
+    return reported if reported in matches else first
 
 
 def template_for(
@@ -381,8 +415,9 @@ def template_for(
     values: dict[str, str] = {}
     for setting in settings:
         current = readback.get(setting.key)
-        if current is None:
-            # Not reported, so a write to it could not be verified.
+        if current is None or setting.read_only:
+            # Not reported, so a write to it could not be verified, or there
+            # is no command to write it with.
             continue
         if setting.kind == KIND_OPTIONS:
             options = setting.options_in(enumerations or {})
@@ -558,6 +593,8 @@ def pairing_candidates(
             "declared_by_profile": declared_by_setting.get(setting.key),
             "candidates": candidates,
         }
+        if setting.read_only:
+            entry["read_only"] = True
         if setting.kind == KIND_OPTIONS:
             # Which value the command takes for each of its own options. A
             # cloud control offers a different vocabulary for the same

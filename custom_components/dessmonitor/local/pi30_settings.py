@@ -1,7 +1,8 @@
 """Writable PI30 settings, read back from the inverter's own QPIRI reply.
 
-Every entry here is a command the inverter answers ``(ACK`` to and a field
-``QPIRI`` reports, so a write can be proven rather than assumed. Commands with
+Every writable entry here is a command the inverter answers ``(ACK`` to and a
+field ``QPIRI`` reports, so a write can be proven rather than assumed. An entry
+marked ``read_only`` is only the reported field. Commands with
 no QPIRI field, and commands two reputable sources describe differently, are
 left out on purpose; ``docs/LOCAL_MODE.md`` names them and what evidence would
 settle each one.
@@ -39,6 +40,7 @@ ENUMERATION_QUERIES: tuple[str, ...] = (QMUCHGCR,)
 
 # The field QPIRI reports each enumerated setting's current value in.
 _MAX_AC_CHARGING_CURRENT_INDEX = 13
+_MAX_CHARGING_CURRENT_INDEX = 14
 
 
 def _voltage(setting: LocalSetting, value: str, _readback: Mapping[str, str]) -> str:
@@ -72,6 +74,11 @@ def _utility_current(
             "the form a higher limit takes"
         )
     return f"{setting.command}{_PARALLEL_UNIT}{amps:02d}"
+
+
+def _no_command(setting: LocalSetting, _value: str, _r: Mapping[str, str]) -> str:
+    """Refuse to encode a setting whose command is not established."""
+    raise SettingNotWritable(f"{setting.name} has no verified local command")
 
 
 def battery_class(rating_fields: tuple[str, ...]) -> float | None:
@@ -171,6 +178,20 @@ def settings_for(rating_fields: tuple[str, ...]) -> tuple[LocalSetting, ...]:
             unit="A",
             options_from=QMUCHGCR,
             maximum=99,
+        ),
+        # Sources disagree on whether MCHGC or MNCHGC writes the total limit,
+        # so it is read and never written; see docs/LOCAL_MODE.md (#123).
+        LocalSetting(
+            key="max_charging_current",
+            name="Max Charging Current",
+            kind=KIND_VALUE,
+            index=_MAX_CHARGING_CURRENT_INDEX,
+            command="",
+            encode=_no_command,
+            unit="A",
+            minimum=0,
+            maximum=200,
+            read_only=True,
         ),
     ]
 
