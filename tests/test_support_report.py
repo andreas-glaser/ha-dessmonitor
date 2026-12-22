@@ -537,7 +537,12 @@ def test_the_clouds_own_titles_survive_a_local_overlay() -> None:
             {"title": "SOC", "val": "37", "unit": "%"},
         ],
         cloud_readings=[
-            {"title": "Battery voltage", "val": "53.0", "unit": "V"},
+            {
+                "title": "Battery voltage",
+                "val": "53.0",
+                "unit": "V",
+                "cloud_provenance": {"endpoint": "queryDeviceLastData"},
+            },
             {"title": "Battery capacity", "val": "37", "unit": "%"},
             {"title": "Fan speed 1", "val": "2400", "unit": "RPM"},
         ],
@@ -551,6 +556,12 @@ def test_the_clouds_own_titles_survive_a_local_overlay() -> None:
     ]
     assert overlay["coverage"]["total"] == 3
     assert overlay["readings"][0]["resolved_key"] == "Battery Voltage"
+    assert overlay["readings"][0]["value"] == "53.0"
+    assert overlay["readings"][0]["cloud_provenance"] == {
+        "endpoint": "queryDeviceLastData",
+    }
+    assert report["readings"][0]["value"] == "53.1"
+    assert "cloud_provenance" not in report["readings"][0]
     # Classified against the devcode, not the local driver, so this says what
     # the profile covers. The local driver resolves its own state of charge
     # and devcode 6515 does not map the cloud's "Battery capacity", which is
@@ -600,3 +611,31 @@ def test_the_overlay_section_is_inside_the_checksum() -> None:
     edited = json.loads(json.dumps(report))
     edited["cloud_under_overlay"]["readings"][0]["title"] = "Something else"
     assert edited["checksum"] != report_checksum(edited)
+
+
+def test_cloud_provenance_is_allowlisted_and_optional() -> None:
+    report = build_support_report(
+        devcode=2490,
+        readings=[
+            {"title": "Battery Voltage", "val": 52},
+            {
+                "title": "Grid voltage",
+                "val": 229.9,
+                "cloud_provenance": {
+                    "endpoint": "queryDeviceLastData",
+                    "record_timestamp": "secret-token",
+                    "private": "secret-identifier",
+                },
+            },
+            {
+                "title": "Battery current",
+                "val": 5,
+                "cloud_provenance": {"endpoint": "private-endpoint"},
+            },
+        ],
+    )
+    legacy, dated, unknown = report["readings"]
+    assert "cloud_provenance" not in legacy
+    assert dated["cloud_provenance"] == {"endpoint": "queryDeviceLastData"}
+    assert "cloud_provenance" not in unknown
+    assert "secret-" not in str(report)

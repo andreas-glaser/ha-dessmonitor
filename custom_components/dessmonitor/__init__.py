@@ -731,6 +731,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                     held[0],
                 )
                 point["val"] = held[0]
+                point.pop("cloud_provenance", None)
                 self._lifetime_high[mark] = (held[0], held[1] + 1)
 
     def _record_observed_values(self, data: dict[str, Any]) -> None:
@@ -1453,6 +1454,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         """
         device_sn = device["sn"]
 
+        param_points: list[dict[str, Any]] = []
         if devcode is not None and needs_parameter_fetch(devcode):
             last_data, param_points = await asyncio.gather(
                 self.api.get_device_last_data(
@@ -1463,7 +1465,6 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 ),
                 self._fetch_device_parameter_data(collector_id, device, devcode),
             )
-            self._merge_parameter_data(last_data, param_points, devcode, device_sn)
         else:
             last_data = await self.api.get_device_last_data(
                 pn=collector_id,
@@ -1471,6 +1472,16 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 devaddr=device["devaddr"],
                 sn=device_sn,
             )
+
+        stamps = [
+            point.get("val") for point in last_data if point.get("title") == "Timestamp"
+        ]
+        provenance = {"endpoint": "queryDeviceLastData"}
+        if len(stamps) == 1 and isinstance(stamps[0], str) and stamps[0]:
+            provenance["record_timestamp"] = stamps[0]
+        last_data = [{**point, "cloud_provenance": provenance} for point in last_data]
+        if devcode is not None and param_points:
+            self._merge_parameter_data(last_data, param_points, devcode, device_sn)
 
         _LOGGER.debug(
             "Stored data for device %s with %d data points",
@@ -1514,6 +1525,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                         "title": name,
                         "val": info.get("value", ""),
                         "unit": info.get("unit", ""),
+                        "cloud_provenance": {"endpoint": "queryDeviceParsEs"},
                     }
                 )
         return points
@@ -1664,7 +1676,10 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 )
                 continue
 
-            existing_data.extend(unique_summary_points)
+            existing_data.extend(
+                {**point, "cloud_provenance": {"endpoint": "webQueryDeviceEs"}}
+                for point in unique_summary_points
+            )
             existing_titles.update(
                 point.get("title") for point in unique_summary_points
             )

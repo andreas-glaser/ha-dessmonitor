@@ -183,7 +183,16 @@ async def test_hub_diagnostics_cover_every_device_without_identifying_one(
             "collector": {"pn": collector_pn, "alias": "Shed roof"},
             "device": {"devcode": 6515, "devaddr": 1, "alias": "Solar"},
             "data": [
-                {"title": "Battery Voltage", "val": "53.1", "unit": "V"},
+                {
+                    "title": "Battery Voltage",
+                    "val": "53.1",
+                    "unit": "V",
+                    "cloud_provenance": {
+                        "endpoint": "queryDeviceLastData",
+                        "record_timestamp": "2026-11-02 10:00:39",
+                        "unexpected": "private-provenance",
+                    },
+                },
                 {"title": "Daily Generation", "val": "10.2", "unit": "kWh"},
                 {"title": "Data Source", "val": "Cached Cloud", "unit": ""},
                 {"title": "Timestamp", "val": "2026-11-02 10:00:39", "unit": ""},
@@ -226,6 +235,11 @@ async def test_hub_diagnostics_cover_every_device_without_identifying_one(
         {"title": "Daily Generation", "unit": "kWh", "sample": "10.2"}
     ]
     assert device["data_source"] == "Cached Cloud"
+    assert device["readings"][0]["cloud_provenance"] == {
+        "endpoint": "queryDeviceLastData",
+        "record_timestamp": "2026-11-02 10:00:39",
+    }
+    assert "private-provenance" not in serialized
 
 
 async def test_hub_diagnostics_survive_an_unloaded_entry(hass: HomeAssistant) -> None:
