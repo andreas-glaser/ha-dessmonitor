@@ -37,6 +37,7 @@ from .smg import (
     SmgRoute,
     discover_smg,
     poll_smg,
+    read_setting_registers,
 )
 from .smg_protocol4 import PROTOCOL4_CLOUD_DEVICE_CODE
 from .writer import P17SettingsBackend, Pi30SettingsBackend, SettingsBackend
@@ -167,6 +168,15 @@ class OptionalReadingsDriver(LocalDriver, Protocol):
     def restore_optional(self, device: LocalDevice, previous: LocalDevice) -> None: ...
 
 
+@runtime_checkable
+class SettingRegistersDriver(LocalDriver, Protocol):
+    """A driver that can read setting registers it does not write."""
+
+    async def read_setting_registers(
+        self, send: SendCommand, device: LocalDevice
+    ) -> dict[int, int | None]: ...
+
+
 class P17Driver:
     """PI18/P17 ASCII driver, with verified setting writes."""
 
@@ -287,11 +297,10 @@ class P17Driver:
 class SmgModbusDriver:
     """Read-only SMG Modbus RTU driver.
 
-    No setting writes: a Modbus write names a register by number, and nothing
-    in this repository or in any source reviewed for it documents which
-    holding register this family keeps each setting in. A wrong address is a
-    changed setting on someone's inverter, so this driver stays read-only
-    until a vendor register map is in hand.
+    No setting writes: the one published register document stops short of
+    options some of these inverters offer, and a wrong register is a changed
+    setting on someone's inverter. The two priority registers are read for the
+    diagnostics download so that owners can confirm them (#120).
     """
 
     key = SMG_PROTOCOL
@@ -349,16 +358,21 @@ class SmgModbusDriver:
     async def poll(
         self, send: SendCommand, device: LocalDevice, *, cycle: int
     ) -> dict[str, Any]:
-        return await poll_smg(
-            send,
-            SmgRoute(
-                device.transport_device_code,
-                device.collector_address,
-                device.device_address,
-                int(device.metadata.get("layout_code", 0)),
-                str(device.metadata.get("register_map", "")),
-            ),
-            include_status=cycle % 6 == 0,
+        return await poll_smg(send, self._route(device), include_status=cycle % 6 == 0)
+
+    async def read_setting_registers(
+        self, send: SendCommand, device: LocalDevice
+    ) -> dict[int, int | None]:
+        return await read_setting_registers(send, self._route(device))
+
+    @staticmethod
+    def _route(device: LocalDevice) -> SmgRoute:
+        return SmgRoute(
+            device.transport_device_code,
+            device.collector_address,
+            device.device_address,
+            int(device.metadata.get("layout_code", 0)),
+            str(device.metadata.get("register_map", "")),
         )
 
 

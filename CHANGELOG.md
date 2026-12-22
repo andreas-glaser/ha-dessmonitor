@@ -9,49 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Cloud reading diagnostics include the originating endpoint and original
-  record timestamp where known (#110). Existing sensor attributes are unchanged.
+- Diagnostics now show which cloud endpoint a reading came from and the timestamp of the original record, where known. Sensor attributes are unchanged. (#110)
+- Devcode 2452: Solar Supply Priority can be written over the local link. Requested by @DastardlyBaker. (#121)
+- Devcode 2449: Max AC Charging Current can be written over the local link, and shows the inverter's value when the cloud has none. Thanks @DennisAppelman. (#123)
+- Devcode 2428: Max Charging Current shows the inverter's value when the cloud has none. Writes still go through the cloud. Thanks @albertdb. (#123)
+- SMG inverters with local control enabled: diagnostics include the output priority and charging priority registers (301 and 331) and any changes seen since startup. They are only read. (#120)
 
-- **More cloud controls show and use the inverter's own setting on a hybrid
-  entry with local control on.** Existing entities, names and ids stay as they
-  are.
-  - Devcode 2452: Solar Supply Priority is written over the local link and
-    checked there, like the other two priorities (#121, asked for by
-    @DastardlyBaker).
-  - Devcode 2449: Max AC Charging Current shows the inverter's value while the
-    cloud has none, and is written over the local link. The platform lists each
-    current under up to three spellings, which used to count as an unclear
-    answer (#123, reported and diagnosed by @DennisAppelman).
-  - Devcode 2428: Max Charging Current shows the inverter's value while the
-    cloud has none (#123, reported by @albertdb). It is still written through
-    the cloud, because sources disagree on the local command.
+The three control changes need a hybrid entry with local control enabled. Entity names and ids stay the same.
 
 ### Fixed
 
-- **An address with no inverter behind it no longer ends the local session**
-  (#124, reported by @andreausu, and the misaligned frames seen in #98). Some
-  collector firmware answers an unanswered query with a length of 0 and then
-  sends an empty reply buffer behind it. Those bytes were read as the next
-  frames, so on the default settings every session closed before its first
-  poll. They are now skipped until the next frame that answers a request of
-  ours, or the collector's own heartbeat. Collectors that declare their
-  lengths correctly are read exactly as before. The diagnostics download
-  counts the skipped bytes as `undeclared_bytes_skipped`.
-
-- **A local write is no longer repeated through the cloud because of one
-  garbled reply** (#121, found in a log from @DastardlyBaker). After sending a
-  setting, the integration reads it back. If that one read was damaged or timed
-  out, it gave up without knowing whether the write had landed. It now reads
-  once more, as it already did when the old value was still reported. The
-  setting itself is still sent only once.
-
-- **A live reading is no longer replaced by a charging current limit.** On a
-  hybrid entry with local control on, devcodes 2428 and 2334 took any reading
-  that happened to equal `2.0`, `15.0` or `25.0` for the read-back of Max AC
-  Charging Current, and published the limit in its place: a heat sink at
-  25 degrees showed the limit in amperes. A plain number is no longer taken as
-  a sign of which control a reading belongs to. Entries without local control
-  were never affected.
+- Local mode could drop the connection before the first poll with some collector firmware, because the collector sends extra bytes after an empty reply. These bytes are now skipped, and diagnostics count them as `undeclared_bytes_skipped`. Reported by @andreausu. (#124)
+- A local write is checked a second time if the first check returns a damaged reply or times out. Before, it was sent again through the cloud. (#121)
+- Devcodes 2428 and 2334, hybrid with local control: a reading of exactly 2.0, 15.0 or 25.0, such as a heat sink temperature, could be replaced by the AC charging current limit.
 
 ## [3.2.0] - 2026-12-20
 

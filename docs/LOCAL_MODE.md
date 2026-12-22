@@ -565,27 +565,13 @@ A write that fails tells you which of the three things happened:
 Each of these is a command that exists and is left out, with what would settle
 it:
 
-- **Writing the PI30 total max charging current.** The inverter reports it,
-  so a hybrid entry shows it on the cloud control where the cloud has given no
-  value (devcode 2428 so far), and a write still goes through the cloud. Which
-  command would write it locally is the open part: `MCHGC` and `MNCHGC` are
-  both named for it. The `mpp-solar` command table says
-  `MNCHGC` writes the utility limit; the vendor-derived protocol page says it
-  writes the total. A wrong write changes a real charging limit. A reporter's
-  `QPIRI` before and after one `MNCHGC` write, or the vendor PDF, settles it.
+- **Writing the PI30 total max charging current.** The inverter reports this value, and on devcode 2428 a hybrid entry shows it when the cloud has none. Writes go through the cloud because the sources disagree on the local command: `mpp-solar` lists `MNCHGC` as the utility limit, the vendor-derived protocol page lists it as the total. A `QPIRI` reply from before and after one `MNCHGC` write would settle it, and so would the vendor PDF.
 - **A PI30 utility charging limit above 99 A.** Both published tables give
   that command a unit digit and two current digits. The notes say a limit
   above 99 A is sent as three digits for the *total* charging current, and
   nothing says it is for this one. Values above 99 A are left out of the
   offered list.
-- **SMG / Modbus writes.** The published protocol document this driver reads
-  by lists writable settings, among them output priority at register `301` and
-  battery charging priority at `331`. It is one document for a family whose
-  firmware varies, though, and its output priority stops at `2` where
-  inverters in this family also offer `SUB`. The driver does not read either
-  register yet, so it carries no write support. A reading of both registers
-  before and after the setting is changed, on the inverter in question,
-  settles it (#120).
+- **SMG / Modbus writes.** The published protocol document lists output priority at register `301` and battery charging priority at `331`. Firmware in this family varies, and the document stops at `2` for output priority where some inverters also offer `SUB`. With local control enabled, both registers are read every 24 polls and appear in the diagnostics download under `setting_registers`, together with any changes seen since startup. Nothing is written. To help, change the setting on the inverter, wait a few minutes and attach the download to #120.
 - **The inverter clock (`DAT`).** Sources disagree on whether PI30 takes 12 or
   14 digits, and the PI18 read-back is a `T` query this integration does not
   issue. A vendor protocol document for one model settles it.

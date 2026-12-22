@@ -43,6 +43,8 @@ _SERIAL_START = 186
 _SERIAL_COUNT = 12
 _LIVE_START = 201
 _LIVE_COUNT = 34
+# Output priority and battery charging priority, read as evidence for #120.
+SETTING_REGISTERS = (301, 331)
 
 _OPERATING_MODES = {
     0: "Power On",
@@ -448,6 +450,26 @@ async def poll_smg(
         except (TimeoutError, ProtocolError):
             continue
         values[title] = (words[0] << 16) | words[1]
+    return values
+
+
+async def read_setting_registers(
+    send: SendCommand, route: SmgRoute
+) -> dict[int, int | None]:
+    """Read the documented priority registers, ``None`` where one is silent.
+
+    Only the legacy map documents them at these addresses.
+    """
+    if route.selected_map != LEGACY_REGISTER_MAP:
+        return {}
+    values: dict[int, int | None] = {}
+    for register in SETTING_REGISTERS:
+        try:
+            (values[register],) = await read_holding_registers(
+                send, route, register, 1, attempts=1
+            )
+        except (TimeoutError, ProtocolError):
+            values[register] = None
     return values
 
 
