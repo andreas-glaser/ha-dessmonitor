@@ -15,6 +15,7 @@ from custom_components.dessmonitor.local.protocol import (
     FC_FORWARD_TO_DEVICE,
     FC_HEARTBEAT,
     HEADER_SIZE,
+    MAX_FRAME_SIZE,
     ProtocolError,
     decode_header,
     encode_header,
@@ -992,6 +993,143 @@ async def test_a_payload_only_length_field_keeps_the_session(caplog) -> None:
     finally:
         writer.close()
         await writer.wait_closed()
+        await server.stop()
+
+
+async def _open_session() -> (
+    tuple[CollectorServer, asyncio.StreamReader, asyncio.StreamWriter]
+):
+    """Return a server and the raw collector side of one identified session."""
+    ready = asyncio.Event()
+
+    async def on_ready(_identity: CollectorIdentity) -> None:
+        ready.set()
+
+    server = CollectorServer("127.0.0.1", 0, "127.0.0.1", on_ready=on_ready)
+    await server.start()
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.listening_port)
+    await _identify(reader, writer)
+    await asyncio.wait_for(ready.wait(), 1)
+    return server, reader, writer
+
+
+def _length_zero_reply(header, trailing: bytes) -> bytes:
+    """An empty reply that declares no length, and the bytes sent behind it."""
+    return (
+        struct.pack(
+            ">HHHBB",
+            header.transaction_id,
+            header.device_code,
+            0,
+            header.device_address,
+            FC_FORWARD_TO_DEVICE,
+        )
+        + trailing
+    )
+
+
+@pytest.mark.parametrize(
+    "trailing",
+    [
+        # The size of the reply to a one-register read. #124's address probe
+        # left the next header one byte short of alignment, which is this.
+        pytest.param(bytes(7), id="modbus-register-reply"),
+        # Nine misread frames in one burst, from the same collector's P17 probe.
+        pytest.param(bytes(80), id="p17-buffer"),
+        pytest.param(b"\x5e\x44\x30" + bytes(1000), id="not-all-zero"),
+        pytest.param(b"", id="nothing-behind-it"),
+    ],
+)
+@pytest.mark.parametrize("split", [False, True], ids=["one-segment", "late-bytes"])
+async def test_undeclared_bytes_behind_an_empty_reply_do_not_misalign_the_stream(
+    trailing: bytes, split: bool
+) -> None:
+    """The collector in #124 lost every session to an address it found empty."""
+    server, reader, writer = await _open_session()
+    try:
+        for index in range(3):
+            unanswered = asyncio.create_task(
+                server.send_command(b"probe", device_code=1, device_address=255)
+            )
+            header, _payload = await _read_frame(reader)
+            reply = _length_zero_reply(header, trailing)
+            if split:
+                writer.write(reply[:HEADER_SIZE])
+                await writer.drain()
+                assert await unanswered == b""
+                writer.write(reply[HEADER_SIZE:])
+            else:
+                writer.write(reply)
+                await writer.drain()
+                assert await unanswered == b""
+
+            answered = asyncio.create_task(
+                server.send_command(b"poll", device_code=1, device_address=255)
+            )
+            header, _payload = await _read_frame(reader)
+            writer.write(
+                encode_header(
+                    header.transaction_id,
+                    1,
+                    HEADER_SIZE + 73,
+                    255,
+                    FC_FORWARD_TO_DEVICE,
+                )
+                + bytes((index,)) * 73
+            )
+            await writer.drain()
+            assert await answered == bytes((index,)) * 73
+
+        assert server.connected is True
+        facts = server.session_facts
+        assert facts["undeclared_bytes_skipped"] == 3 * len(trailing)
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_a_heartbeat_behind_undeclared_bytes_is_still_heard() -> None:
+    """Losing it would let the watchdog close a healthy session."""
+    server, reader, writer = await _open_session()
+    try:
+        unanswered = asyncio.create_task(
+            server.send_command(b"probe", device_code=1, device_address=255)
+        )
+        header, _payload = await _read_frame(reader)
+        writer.write(_length_zero_reply(header, bytes(7)))
+        await writer.drain()
+        assert await unanswered == b""
+
+        alive = asyncio.create_task(server.async_probe_liveness(timeout=1))
+        await _identify(reader, writer)
+        assert await alive is True
+    finally:
+        writer.close()
+        await writer.wait_closed()
+        await server.stop()
+
+
+async def test_resynchronising_gives_up_on_a_stream_it_cannot_place(caplog) -> None:
+    """The search is bounded, so a collector cannot feed it forever."""
+    server, reader, writer = await _open_session()
+    try:
+        unanswered = asyncio.create_task(
+            server.send_command(b"probe", device_code=1, device_address=255)
+        )
+        header, _payload = await _read_frame(reader)
+        with caplog.at_level(logging.WARNING):
+            writer.write(_length_zero_reply(header, bytes(3 * MAX_FRAME_SIZE)))
+            await writer.drain()
+            assert await unanswered == b""
+            for _ in range(100):
+                if not server.connected:
+                    break
+                await asyncio.sleep(0.01)
+        assert server.connected is False
+        assert "without a recognisable frame" in caplog.text
+    finally:
+        writer.close()
         await server.stop()
 
 

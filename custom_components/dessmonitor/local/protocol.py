@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import struct
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -55,13 +56,12 @@ class EybondHeader:
     def total_length(self) -> int:
         """Return the complete transport frame length.
 
-        A length field below MIN_WIRE_LENGTH counts the inverter payload
-        alone instead of including the address and function-code pair, which
-        some collector firmware does: on a reply the inverter gave nothing
-        for, it reports 0 where others report 2, and both put the same eight
-        header bytes on the wire and nothing after them. Reading that as a
-        six-byte frame makes it shorter than its own header, so the only
-        self-consistent reading is the header by itself (#98).
+        Some collector firmware reports a length of 0 for a reply the inverter
+        gave nothing for, where others report 2. Read literally that frame is
+        shorter than its own header, so it is read as the header by itself
+        (#98). Undeclared bytes can follow it on the wire, which is why the
+        server looks for the next header instead of assuming where it starts
+        (#124).
         """
         return max(self.wire_length, MIN_WIRE_LENGTH) + WIRE_LENGTH_OFFSET
 
@@ -192,6 +192,30 @@ def parse_transport_frame(data: bytes) -> tuple[EybondHeader, bytes]:
             f"transport frame declares {header.total_length} bytes, received {len(data)}"
         )
     return header, data[HEADER_SIZE:]
+
+
+def find_frame_start(
+    data: bytes, transaction_ids: Collection[int], product_number: str
+) -> int | None:
+    """Return where the next recognisable collector frame starts, if it is here.
+
+    Only a frame this side can vouch for counts: a reply to a request it sent,
+    or a heartbeat carrying the product number the session identified with.
+    """
+    product = product_number.encode("ascii")
+    for offset in range(len(data) - HEADER_SIZE + 1):
+        body = offset + HEADER_SIZE
+        try:
+            header = decode_header(data[offset:body])
+        except ProtocolError:
+            continue
+        if header.function_code == FC_FORWARD_TO_DEVICE:
+            if header.transaction_id in transaction_ids:
+                return offset
+        elif header.function_code == FC_HEARTBEAT and product:
+            if header.payload_length >= len(product) and data.startswith(product, body):
+                return offset
+    return None
 
 
 def build_heartbeat_request(

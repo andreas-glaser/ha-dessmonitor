@@ -12,6 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloud reading diagnostics include the originating endpoint and original
   record timestamp where known (#110). Existing sensor attributes are unchanged.
 
+### Fixed
+
+- **An address with no inverter behind it no longer ends the local session**
+  (#124, reported by @andreausu, and the misaligned frames seen in #98). Some
+  collector firmware answers an unanswered query with a length of 0 and then
+  sends an empty reply buffer behind it. Those bytes were read as the next
+  frames, so on the default settings every session closed before its first
+  poll. They are now skipped until the next frame that answers a request of
+  ours, or the collector's own heartbeat. Collectors that declare their
+  lengths correctly are read exactly as before. The diagnostics download
+  counts the skipped bytes as `undeclared_bytes_skipped`.
+
 ## [3.2.0] - 2026-12-20
 
 This stable release includes all changes since 3.1.0, including everything
