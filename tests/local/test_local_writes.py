@@ -14,6 +14,7 @@ from binascii import crc_hqx
 import pytest
 
 from custom_components.dessmonitor.local.drivers import LocalDevice
+from custom_components.dessmonitor.local.protocol import ProtocolError
 from custom_components.dessmonitor.local.settings import SettingNotWritable
 from custom_components.dessmonitor.local.writer import (
     P17SettingsBackend,
@@ -340,6 +341,64 @@ async def test_a_setter_that_timed_out_but_landed_is_still_verified(
     assert outcome.acknowledged is False
     assert outcome.verified is True
     assert snapshot.values["battery_bulk_voltage"] == "57.0"
+
+
+@pytest.mark.parametrize("failure", ["fragment", "timeout"])
+@pytest.mark.parametrize("inverter_class", PROTOCOLS)
+async def test_one_unreadable_read_back_does_not_lose_a_write_that_landed(
+    inverter_class, failure
+) -> None:
+    """The inverter in #121 answered the first read-back with five stray bytes.
+
+    The setting had been sent and was never read again, so the write went out
+    a second time through the cloud and no outcome was recorded.
+    """
+    inverter = inverter_class()
+    backend, device = _fixture(inverter)
+    replies = 0
+
+    async def send(payload: bytes, code: int, address: int) -> bytes:
+        nonlocal replies
+        reply = await inverter.send(payload, code, address)
+        if inverter.commands[-1] == backend.rating_command:
+            replies += 1
+            if replies == 2:
+                if failure == "timeout":
+                    raise TimeoutError
+                return reply[:5]
+        return reply
+
+    outcome, snapshot = await backend.async_write(
+        send, device, "battery_bulk_voltage", "57.0"
+    )
+
+    assert outcome.verified is True
+    assert snapshot.values["battery_bulk_voltage"] == "57.0"
+    setters = [c for c in inverter.commands if c.startswith(("PCVV", "MCHGV"))]
+    assert len(setters) == 1
+
+
+@pytest.mark.parametrize("inverter_class", PROTOCOLS)
+async def test_a_read_back_that_stays_unreadable_is_not_a_success(
+    inverter_class,
+) -> None:
+    """The second read is the last one, and its failure is the caller's."""
+    inverter = inverter_class()
+    backend, device = _fixture(inverter)
+    replies = 0
+
+    async def send(payload: bytes, code: int, address: int) -> bytes:
+        nonlocal replies
+        reply = await inverter.send(payload, code, address)
+        if inverter.commands[-1] == backend.rating_command:
+            replies += 1
+            if replies > 1:
+                return reply[:5]
+        return reply
+
+    with pytest.raises(ProtocolError):
+        await backend.async_write(send, device, "battery_bulk_voltage", "57.0")
+    assert replies == 3
 
 
 async def test_a_composite_write_carries_the_value_the_inverter_reports_now() -> None:

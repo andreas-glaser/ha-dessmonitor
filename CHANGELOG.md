@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lengths correctly are read exactly as before. The diagnostics download
   counts the skipped bytes as `undeclared_bytes_skipped`.
 
+- **A local write is no longer repeated through the cloud because of one
+  garbled reply** (#121, found in a log from @DastardlyBaker). After sending a
+  setting, the integration reads it back. If that one read was damaged or timed
+  out, it gave up without knowing whether the write had landed. It now reads
+  once more, as it already did when the old value was still reported. The
+  setting itself is still sent only once.
+
 ## [3.2.0] - 2026-12-20
 
 This stable release includes all changes since 3.1.0, including everything
