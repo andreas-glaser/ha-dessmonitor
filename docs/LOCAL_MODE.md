@@ -565,7 +565,7 @@ A write that fails tells you which of the three things happened:
 Each of these is a command that exists and is left out, with what would settle
 it:
 
-- **Writing the PI30 total max charging current.** The inverter reports it, so a hybrid entry shows it on the cloud control where the cloud has given no value (devcode 2428 so far), and a write still goes through the cloud. Which command would write it locally is the open part: `MCHGC` and `MNCHGC` are both named for it. The `mpp-solar` command table says `MNCHGC` writes the utility limit; the vendor-derived protocol page says it writes the total. A wrong write changes a real charging limit. A reporter's `QPIRI` before and after one `MNCHGC` write, or the vendor PDF, settles it.
+- **Writing the PI30 total max charging current.** The inverter reports this value, and on devcode 2428 a hybrid entry shows it when the cloud has none. Writes go through the cloud because the sources disagree on the local command: `mpp-solar` lists `MNCHGC` as the utility limit, the vendor-derived protocol page lists it as the total. A `QPIRI` reply from before and after one `MNCHGC` write would settle it, and so would the vendor PDF.
 - **A PI30 utility charging limit above 99 A.** Both published tables give
   that command a unit digit and two current digits. The notes say a limit
   above 99 A is sent as three digits for the *total* charging current, and
