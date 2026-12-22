@@ -258,11 +258,25 @@ class SettingsBackend:
         accepted: str,
         enumerations: Mapping[str, tuple[str, ...]],
     ) -> SettingsSnapshot:
-        """Re-read the settings, allowing one settling delay."""
-        snapshot = await self.async_read(send, device, enumerations)
-        current = snapshot.values.get(setting.key)
-        if current is not None and _same_value(current, accepted):
-            return snapshot
+        """Re-read the settings, allowing one settling delay.
+
+        An unreadable first reply gets the same second read as an old value:
+        the command has already gone out, so giving up on one garbled frame
+        loses the answer to whether it landed (#121).
+        """
+        try:
+            snapshot = await self.async_read(send, device, enumerations)
+        except (TimeoutError, ProtocolError) as err:
+            _LOGGER.debug(
+                "Local %s read-back of %s failed, reading once more: %s",
+                self.protocol,
+                setting.key,
+                err,
+            )
+        else:
+            current = snapshot.values.get(setting.key)
+            if current is not None and _same_value(current, accepted):
+                return snapshot
         await asyncio.sleep(_SETTLE_SECONDS)
         return await self.async_read(send, device, enumerations)
 
