@@ -31,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once more, as it already did when the old value was still reported. The
   setting itself is still sent only once.
 
+- **A live reading is no longer replaced by a charging current limit.** On a
+  hybrid entry with local control on, devcodes 2428 and 2334 took any reading
+  that happened to equal `2.0`, `15.0` or `25.0` for the read-back of Max AC
+  Charging Current, and published the limit in its place: a heat sink at
+  25 degrees showed the limit in amperes. A plain number is no longer taken as
+  a sign of which control a reading belongs to. Entries without local control
+  were never affected.
+
 ## [3.2.0] - 2026-12-20
 
 This stable release includes all changes since 3.1.0, including everything
