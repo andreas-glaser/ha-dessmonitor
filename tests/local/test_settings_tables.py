@@ -63,6 +63,11 @@ PROTOCOLS = (
 )
 
 
+def _writable(tables, ratings) -> list:
+    """The settings with a command; a read-only one is held to its own rule."""
+    return [item for item in tables.settings_for(ratings) if not item.read_only]
+
+
 def _readback(tables, ratings, enumerations) -> dict[str, str]:
     """Decode every setting the way the backend decodes it."""
     return {
@@ -82,7 +87,7 @@ def test_every_command_is_one_the_transport_will_carry(
     setting naming anything else would raise at the moment someone used it
     rather than when it was declared.
     """
-    for setting in tables.settings_for(ratings):
+    for setting in _writable(tables, ratings):
         assert setting.command in allowed, setting.key
 
 
@@ -146,7 +151,7 @@ def test_every_accepted_value_encodes_into_a_frame(
     moving a slider to its end, not by a reviewer reading the format string.
     """
     readback = _readback(tables, ratings, enumerations)
-    for setting in tables.settings_for(ratings):
+    for setting in _writable(tables, ratings):
         if setting.kind == KIND_OPTIONS:
             candidates = list(setting.options_in(enumerations))
         else:
@@ -228,7 +233,7 @@ def test_a_reported_setting_round_trips_through_its_own_command(
     hits by opening a control and saving it unchanged.
     """
     readback = _readback(tables, ratings, enumerations)
-    for setting in tables.settings_for(ratings):
+    for setting in _writable(tables, ratings):
         current = readback.get(setting.key)
         if current is None:
             continue
@@ -285,7 +290,7 @@ def test_an_unrecognised_battery_rating_offers_no_voltage_setpoint(
     """
     fields = list(ratings)
     fields[index] = unrecognised
-    settings = tables.settings_for(tuple(fields))
+    settings = _writable(tables, tuple(fields))
     assert tables.battery_class(tuple(fields)) is None
     assert not [setting for setting in settings if setting.kind == KIND_VALUE]
     assert [setting for setting in settings if setting.kind == KIND_OPTIONS]
@@ -421,7 +426,7 @@ def test_the_transport_carries_no_command_no_setting_uses() -> None:
     integration can still send and nothing can verify.
     """
     used_pi30 = {
-        setting.command for setting in pi30_settings.settings_for(tuple(PI30_RATINGS))
+        setting.command for setting in _writable(pi30_settings, tuple(PI30_RATINGS))
     }
     used_pi18 = {
         setting.command for setting in p17_settings.settings_for(tuple(PI18_RATINGS))
@@ -457,3 +462,46 @@ def test_no_destructive_or_undocumented_command_can_be_framed(command) -> None:
     for builder in (build_pi30_setter, build_p17_setter):
         with pytest.raises(ProtocolError):
             builder(command)
+
+
+def test_the_pi30_total_charging_current_is_read_and_never_written() -> None:
+    """Two sources name two commands for it, so none is sent (#123)."""
+    from custom_components.dessmonitor.local.settings import (
+        local_option_for,
+        template_for,
+    )
+
+    settings = pi30_settings.settings_for(tuple(PI30_RATINGS))
+    setting = {item.key: item for item in settings}["max_charging_current"]
+    readback = _readback(pi30_settings, tuple(PI30_RATINGS), PI30_ENUMERATIONS)
+
+    assert setting.read_only is True
+    # The reply in #111 spells 80 A as "080".
+    assert setting.decode("080") == "80"
+    with pytest.raises(SettingNotWritable, match="no verified local command"):
+        setting.command_for("80", readback, PI30_ENUMERATIONS)
+    assert local_option_for(setting, "080", {"080": "80.0"}) is None
+    controls, values = template_for(settings, readback, PI30_ENUMERATIONS)
+    assert "Max Charging Current" not in controls
+    assert "max_charging_current" not in values
+
+
+@pytest.mark.parametrize(
+    ("command", "read_only"), [("", False), ("MCHGC", True)], ids=["neither", "both"]
+)
+def test_a_setting_has_a_command_or_is_read_only(command, read_only) -> None:
+    """Leaving the command out by accident must not pass as a decision."""
+    from custom_components.dessmonitor.local.settings import LocalSetting
+
+    with pytest.raises(ValueError, match="not both"):
+        LocalSetting(
+            key="limit",
+            name="Limit",
+            kind=KIND_VALUE,
+            index=1,
+            command=command,
+            encode=lambda *_: "",
+            minimum=0,
+            maximum=1,
+            read_only=read_only,
+        )

@@ -152,8 +152,19 @@ TEMPORAL_CONTROLS: dict[str, str] = {
 # Charger source priority needs no entry: the same download labels its codes
 # "Solar first", "Solar and Utility" and "Only solar", which are the command's
 # own labels, so the two vocabularies pair on the words alone.
+#
+# Solar supply priority is offered as 0 "Battery-Load-Utility" and 1
+# "Load-Battery-Utility", which are PSP0 and PSP1.
 LOCAL_CONTROL_OPTION_VALUES: dict[str, dict[str, str]] = {
     "bse_output_source_priority": {"0": "0", "1": "1"},
+    "cts_power_priority": {"0": "0", "1": "1"},
+}
+
+# "Solar Supply Priority" on the platform is the inverter's "Solar Power
+# Priority". A download with both sides answering read "Load-Battery-Utility"
+# on the platform while the inverter reported 1 (#121).
+LOCAL_CONTROL_SETTINGS: dict[str, str] = {
+    "cts_power_priority": "solar_power_priority",
 }
 
 # This devcode's control template has been read against the committed
@@ -190,6 +201,7 @@ DEVCODE_CONFIG = {
     "parameter_sensor_names": PARAMETER_SENSOR_NAMES,
     "setting_readings": SETTING_READINGS,
     "temporal_controls": TEMPORAL_CONTROLS,
+    "local_control_settings": LOCAL_CONTROL_SETTINGS,
     "local_control_option_values": LOCAL_CONTROL_OPTION_VALUES,
     "controls_reviewed": CONTROLS_REVIEWED,
     "protected_controls": PROTECTED_CONTROLS,

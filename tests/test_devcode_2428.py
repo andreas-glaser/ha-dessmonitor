@@ -200,6 +200,27 @@ def test_the_charger_priority_is_not_declared() -> None:
     assert local_control_setting(DEVCODE, "bat_charging_source") is None
 
 
+def test_the_total_charging_current_is_paired_for_reading_only() -> None:
+    """The committed download predates the read-back, so the reply is quoted.
+
+    It is the QPIRI answer from this devcode's probe in #111, taken while the
+    platform showed the same 80 A.
+    """
+    from custom_components.dessmonitor.local.pi30_settings import settings_for
+
+    reply = (
+        "230.0 09.5 230.0 50.0 09.5 2200 1600 12.0 12.0 11.7 13.8 13.5 2 60 080 "
+        "1 0 2 6 01 0 0 00.0 0 1"
+    ).split()
+    key = local_control_setting(DEVCODE, "bat_max_charging_current")
+    setting = {item.key: item for item in settings_for(tuple(reply))}[key]
+
+    assert setting.read_only is True
+    assert float(setting.decode(reply[setting.index])) == float(
+        _cloud_controls()["bat_max_charging_current"]["value"]
+    )
+
+
 def test_no_other_devcode_inherits_these_declarations() -> None:
     """Each profile is a standalone contract (#69)."""
     assert local_control_setting(2449, "bse_output_source_priority") is None

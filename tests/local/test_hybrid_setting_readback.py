@@ -576,3 +576,70 @@ async def test_an_older_cloud_sample_does_not_undo_a_confirmed_write(
     )
     select._handle_coordinator_update()
     assert select.current_option == "Solar Utility Bat"
+
+
+def _limit(field_id: str, name: str, options: dict[str, str]) -> dict:
+    return {name: {"id": field_id, "type": "options", "options": options}}
+
+
+async def test_one_current_under_three_spellings_is_still_one_answer(
+    hass: HomeAssistant,
+) -> None:
+    """Devcode 2449 offers each current as "20", "020" and "0020" (#123)."""
+    coordinator = _hybrid(
+        hass,
+        controls=_limit(
+            "bat_ac_charging_current",
+            "Max. AC Charging Current",
+            {"0020": "20.0", "20": "20.0", "020": "20.0", "030": "30.0", "0030": "30.0"},
+        ),
+    )
+    coordinator.async_set_updated_data(_cloud())
+    _wire_local(coordinator, _snapshot(max_ac_charging_current="020"))
+
+    assert (
+        coordinator.control_readback(CLOUD_SERIAL, "bat_ac_charging_current") == "20.0"
+    )
+
+
+def test_the_inverters_own_spelling_is_the_code_kept() -> None:
+    """And two codes with different labels stay ambiguous."""
+    setting = next(
+        item
+        for item in settings_for(tuple(_RATINGS))
+        if item.key == "max_ac_charging_current"
+    )
+    limits = {"QMUCHGCR": ("010", "020")}
+
+    spellings = {"0020": "20.0", "20": "20.0", "020": "20.0"}
+    assert cloud_option_for(setting, "020", spellings, limits) == "020"
+    disagreeing = {"020": "20.0", "20": "20 A max"}
+    assert cloud_option_for(setting, "020", disagreeing, limits) is None
+
+
+async def test_the_total_charging_limit_is_shown_and_written_through_the_cloud(
+    hass: HomeAssistant,
+) -> None:
+    """Devcode 2428: the inverter reports 80 A and no command is certain (#123)."""
+    coordinator = _hybrid(
+        hass,
+        controls=_limit(
+            "bat_max_charging_current",
+            "Max. Charging Current",
+            {"070": "70.0", "080": "80.0", "090": "90.0"},
+        ),
+    )
+    cloud = _cloud()
+    cloud[CLOUD_SERIAL]["device"]["devcode"] = 2428
+    coordinator.async_set_updated_data(cloud)
+    _wire_local(coordinator, _snapshot())
+
+    assert (
+        coordinator.control_readback(CLOUD_SERIAL, "bat_max_charging_current") == "80.0"
+    )
+    assert (
+        coordinator._local_control_route(
+            CLOUD_SERIAL, "bat_max_charging_current", "070"
+        )
+        is None
+    )
