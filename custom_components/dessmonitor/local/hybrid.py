@@ -929,7 +929,10 @@ def _controls_by_option_label(controls: dict[str, Any]) -> dict[str, str]:
     the names do not pair even though the register is one (#88).
 
     A label two controls both offer says nothing about which of them a
-    reading belongs to, so it is dropped rather than guessed at.
+    reading belongs to, so it is dropped rather than guessed at. A bare
+    figure says nothing either, because any measurement can sit at it:
+    devcode 2428 offers "25.0" on its AC charging limit alone, and a
+    25-degree heat sink was published as that limit.
     """
     owners: dict[str, str | None] = {}
     for config in controls.values():
@@ -939,7 +942,7 @@ def _controls_by_option_label(controls: dict[str, Any]) -> dict[str, str]:
             continue
         for label in options.values():
             name = normalized_name(str(label))
-            if not name:
+            if not name or reading_float(name) is not None:
                 continue
             owners[name] = None if name in owners else str(param_id)
     return {label: owner for label, owner in owners.items() if owner is not None}

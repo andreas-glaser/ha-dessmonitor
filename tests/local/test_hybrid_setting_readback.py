@@ -276,6 +276,43 @@ async def test_a_reading_that_is_not_a_readback_is_never_touched(
     assert _values(merged) == {"Grid Voltage": "234.0", "Battery Capacity": "71"}
 
 
+async def test_a_measurement_equal_to_a_numeric_option_is_left_alone(
+    hass: HomeAssistant,
+) -> None:
+    """A figure is not evidence that a reading is a control's read-back.
+
+    Devcode 2428 offers 2.0, 15.0 and 25.0 on its AC charging limit alone, so
+    a 25-degree heat sink was published as the 60 A limit.
+    """
+    coordinator = _hybrid(
+        hass,
+        controls={
+            "Max. AC Charging Current": {
+                "id": "bat_ac_charging_current",
+                "type": "options",
+                "options": {"002": "2.0", "015": "15.0", "025": "25.0", "060": "60.0"},
+            }
+        },
+    )
+    _wire_local(coordinator, _snapshot(max_ac_charging_current="080"))
+    coordinator.ctrl_field_cache[CLOUD_SERIAL]["Max. AC Charging Current"]["options"][
+        "080"
+    ] = "80.0"
+    cloud = _cloud(("Battery discharge current", "15.0"), ("Battery capacity", "71"))
+    cloud[CLOUD_SERIAL]["device"]["devcode"] = 2428
+    cloud[CLOUD_SERIAL]["data"].append(
+        {"title": "Inverter Heat Sink Temperature", "val": 25.0, "unit": "C"}
+    )
+
+    merged = coordinator._overlay_local_settings(cloud)
+
+    assert _values(merged) == {
+        "Battery discharge current": "15.0",
+        "Battery capacity": "71",
+        "Inverter Heat Sink Temperature": 25.0,
+    }
+
+
 async def test_a_label_two_controls_offer_is_left_alone(hass: HomeAssistant) -> None:
     """A shared label says nothing about which control a reading belongs to.
 
