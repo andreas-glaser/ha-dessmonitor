@@ -18,6 +18,7 @@ from . import DessMonitorDataUpdateCoordinator
 from .const import DOMAIN
 from .control_values import (
     cloud_control_snapshot,
+    control_available,
     control_value,
     find_control_value,
     inverter_value,
@@ -144,6 +145,7 @@ async def _async_build_number_entities(
                     current_values.get(param_id),
                     config.get("unit"),
                     config.get("hint"),
+                    unique_id_suffix=config.get("unique_id_suffix"),
                 )
             )
             known_entities.add(entity_key)
@@ -197,6 +199,8 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         initial_value: str | float | None,
         unit: str | None,
         hint: str | None,
+        *,
+        unique_id_suffix: str | None = None,
     ) -> None:
         """Initialize the number entity."""
         super().__init__(coordinator)
@@ -216,8 +220,12 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         # Initialize identity
         device_alias = device_meta.get("alias", "DessMonitor")
         self._attr_name = f"{device_alias} {name}"
-        self._attr_unique_id = f"{device_sn}_{control_entity_suffix(name)}"
-        self._legacy_unique_id = f"{device_sn}_{control_entity_suffix(api_name)}"
+        self._attr_unique_id = (
+            f"{device_sn}_{unique_id_suffix or control_entity_suffix(name)}"
+        )
+        self._legacy_unique_id = (
+            f"{device_sn}_{unique_id_suffix or control_entity_suffix(api_name)}"
+        )
         self._attr_device_info = create_device_info(
             device_sn, device_meta, collector_meta
         )
@@ -248,6 +256,13 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
     def legacy_unique_id(self) -> str:
         """Return the unique id this control carried before its name changed."""
         return self._legacy_unique_id
+
+    @property
+    def available(self) -> bool:
+        """Follow the local link where it is this control's only transport."""
+        return super().available and control_available(
+            self.coordinator, self._device_sn, self._param_id
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, str]:

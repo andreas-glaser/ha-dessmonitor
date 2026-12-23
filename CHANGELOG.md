@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Devcode 2449: Max AC Charging Current can be written over the local link, and shows the inverter's value when the cloud has none. Thanks @DennisAppelman. (#123)
 - Devcode 2428: Max Charging Current shows the inverter's value when the cloud has none. Writes still go through the cloud. Thanks @albertdb. (#123)
 - SMG inverters with local control enabled: diagnostics include the output priority and charging priority registers (301 and 331) and any changes seen since startup. They are only read. (#120)
+- Devcode 2428: Charger Source Priority and Battery Re-Charge Voltage are available on hybrid entries. The cloud does not offer them, so they are read and written over the local link only. Requested by @albertdb. (#105)
 
-The three control changes need a hybrid entry with local control enabled. Entity names and ids stay the same.
+The control changes need a hybrid entry with local control enabled. Existing entity names and ids stay the same.
 
 ### Fixed
 

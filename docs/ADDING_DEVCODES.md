@@ -710,6 +710,8 @@ LOCAL_CONTROL_OPTION_VALUES: dict[str, dict[str, str]] = {
 
 wired in as `"local_control_option_values": LOCAL_CONTROL_OPTION_VALUES`.
 
+If the inverter reports a setting under `local_control` and the download's `control_fields` has no control for it at all, list its key in `LOCAL_ONLY_SETTINGS`, wired in as `"local_only_settings": LOCAL_ONLY_SETTINGS`. A hybrid entry then publishes it from the inverter. Check the names in `control_fields` first: a control with another name belongs in `LOCAL_CONTROL_SETTINGS`.
+
 Two option sets pair themselves and need no declaration: a quantity offered
 as a list, such as a charging current or an output frequency, because one of
 the platform's code and its label is the figure; and a selection whose label
