@@ -23,6 +23,7 @@ from ..data_sources import with_data_source
 from ..device_support import (
     local_control_options,
     local_control_setting,
+    local_only_settings,
     map_sensor_title,
 )
 from ..device_support.device_registry import (
@@ -51,6 +52,10 @@ from .settings import (
 from .writer import SettingsSnapshot
 
 _LOGGER = logging.getLogger(__name__)
+
+# Keeps a control minted from the inverter apart from every cloud field id and
+# every unique id built from a cloud control's name.
+_LOCAL_SETTING_PREFIX = "local_setting_"
 
 # A cumulative counter that drops by less than this fraction is two sources
 # disagreeing about the same total; a larger drop is a real reset.
@@ -516,6 +521,17 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         to the cloud, which is what this installation did before local control
         existed.
         """
+        if param_id.startswith(_LOCAL_SETTING_PREFIX):
+            only = self._local_only_route(sn, param_id)
+            if only is None:
+                raise SettingNotWritable(
+                    f"{control_name or param_id} can only be written over the local "
+                    "link, which is not available"
+                )
+            local, local_serial, _, key = only
+            return await local.async_set_control_value(
+                local_serial, key, value, control_name=control_name or key
+            )
         self._confirmed_writes.pop((sn, param_id), None)
         route = self._local_control_route(sn, param_id, value)
         if route is not None:
@@ -580,8 +596,85 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             )
         return written
 
+    @property
+    def control_discovery_revision(self) -> tuple[int, ...]:
+        """Advance when either transport may offer a control it did not before."""
+        return (self.cloud_revision, *(local.cloud_revision for local in self.locals))
+
+    async def async_get_controls_with_values(
+        self, pn: str, devcode: int, devaddr: int, sn: str
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """Add the settings only the inverter offers to the cloud's controls."""
+        controls, values = await super().async_get_controls_with_values(
+            pn, devcode, devaddr, sn
+        )
+        added = self.local_only_controls(sn)
+        if not added:
+            return controls, values
+        return (
+            {**controls, **{name: config for name, (config, _) in added.items()}},
+            {**values, **{config["id"]: value for config, value in added.values()}},
+        )
+
+    def local_only_controls(self, sn: str) -> dict[str, tuple[dict[str, Any], str]]:
+        """Return declared settings the cloud has no control for, by name.
+
+        Nothing is offered until the cloud's template is known, and a setting
+        any cloud control pairs with is left to that control, so one setting
+        never gets two entities (#105).
+        """
+        payload = (self.data or {}).get(sn)
+        if not isinstance(payload, dict) or sn not in self.ctrl_field_cache:
+            return {}
+        devcode = payload.get("device", {}).get("devcode")
+        declared = local_only_settings(devcode)
+        if not declared:
+            return {}
+        paired = {
+            key
+            for config in self.ctrl_field_cache[sn].values()
+            for _, _, _, key in self._paired_local_settings(
+                sn, payload, str(config.get("id") or ""), devcode
+            )
+        }
+        for _local, _serial, snapshot in self._local_snapshots(sn, payload):
+            template, values = snapshot.template()
+            return {
+                name: (
+                    {
+                        **config,
+                        "id": f"{_LOCAL_SETTING_PREFIX}{config['id']}",
+                        "unique_id_suffix": f"{_LOCAL_SETTING_PREFIX}{config['id']}",
+                    },
+                    values[config["id"]],
+                )
+                for name, config in template.items()
+                if config["id"] in declared and config["id"] not in paired
+            }
+        return {}
+
+    def control_available(self, sn: str, param_id: str) -> bool:
+        """Return whether a control only the inverter offers can be used now."""
+        if not param_id.startswith(_LOCAL_SETTING_PREFIX):
+            return True
+        return self._local_only_route(sn, param_id) is not None
+
+    def _local_only_route(
+        self, sn: str, param_id: str
+    ) -> tuple[DessMonitorLocalCoordinator, str, SettingsSnapshot, str] | None:
+        payload = (self.data or {}).get(sn)
+        if not isinstance(payload, dict):
+            return None
+        key = param_id.removeprefix(_LOCAL_SETTING_PREFIX)
+        for local, serial, snapshot in self._local_snapshots(sn, payload):
+            if local.last_update_success and key in snapshot.values:
+                return local, serial, snapshot, key
+        return None
+
     def write_transport(self, sn: str, param_id: str, value: str | None) -> str:
         """Return the transport a write of this value would try first."""
+        if param_id.startswith(_LOCAL_SETTING_PREFIX):
+            return TRANSPORT_LOCAL
         if value is None:
             return TRANSPORT_CLOUD
         route = self._local_control_route(sn, param_id, value)
@@ -643,6 +736,21 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             return local, local_serial, key, local_value
         return None
 
+    def _local_snapshots(
+        self, sn: str, cloud_payload: dict[str, Any]
+    ) -> Iterator[tuple[DessMonitorLocalCoordinator, str, SettingsSnapshot]]:
+        """Yield what each writable local transport last read for a device."""
+        for local in self.locals:
+            if not local.control_enabled:
+                continue
+            data = local.data if isinstance(local.data, dict) else {}
+            match = _find_local_match(sn, cloud_payload, data, set())
+            if match is None:
+                continue
+            snapshot = local.settings_snapshot(match[0])
+            if snapshot is not None:
+                yield local, match[0], snapshot
+
     def _paired_local_settings(
         self, sn: str, cloud_payload: dict[str, Any], param_id: str, devcode: Any
     ) -> Iterator[tuple[DessMonitorLocalCoordinator, str, SettingsSnapshot, str]]:
@@ -663,17 +771,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             return
         declared = local_control_setting(devcode, param_id)
         candidates = self._control_names(sn, param_id, devcode)
-        for local in self.locals:
-            if not local.control_enabled:
-                continue
-            data = local.data if isinstance(local.data, dict) else {}
-            match = _find_local_match(sn, cloud_payload, data, set())
-            if match is None:
-                continue
-            local_serial = match[0]
-            snapshot = local.settings_snapshot(local_serial)
-            if snapshot is None:
-                continue
+        for local, local_serial, snapshot in self._local_snapshots(sn, cloud_payload):
             key = (
                 declared
                 if declared and declared in snapshot.values
@@ -820,6 +918,9 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         """
         if not any(local.control_enabled for local in self.locals):
             return None
+        if param_id.startswith(_LOCAL_SETTING_PREFIX):
+            only = self._local_only_route(sn, param_id)
+            return None if only is None else only[2].values[only[3]]
         payload = (self.data or {}).get(sn)
         if not isinstance(payload, dict):
             return None

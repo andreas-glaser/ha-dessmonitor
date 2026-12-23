@@ -75,6 +75,12 @@ def inverter_value(coordinator: Any, sn: str, param_id: str) -> str | None:
     return None if readback is None else control_value(readback(sn, param_id))
 
 
+def control_available(coordinator: Any, sn: str, param_id: str) -> bool:
+    """Return whether the only transport of a control is there to use."""
+    available = getattr(coordinator, "control_available", None)
+    return True if available is None else available(sn, param_id)
+
+
 def next_write_transport(
     coordinator: Any, sn: str, param_id: str, value: str | None
 ) -> str:

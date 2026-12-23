@@ -15,6 +15,13 @@ from . import DessMonitorDataUpdateCoordinator
 EntityBuilder = Callable[[], Awaitable[Sequence[Entity]]]
 
 
+def _discovery_revision(coordinator: DessMonitorDataUpdateCoordinator) -> object:
+    """Return a marker that changes when new controls may be on offer."""
+    return getattr(
+        coordinator, "control_discovery_revision", coordinator.cloud_revision
+    )
+
+
 async def async_setup_dynamic_entities(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
@@ -25,13 +32,13 @@ async def async_setup_dynamic_entities(
     task_name: str,
     defer_initial: bool = False,
 ) -> None:
-    """Load once, then retry only after a successful cloud-data revision."""
+    """Load once, then retry only when new entities may be on offer."""
     task: asyncio.Task[None] | None = None
-    loaded_revision = -1
+    loaded_revision: object = None
 
     async def _load() -> None:
         nonlocal loaded_revision
-        requested_revision = coordinator.cloud_revision
+        requested_revision = _discovery_revision(coordinator)
         try:
             entities = await builder()
             if entities:
@@ -40,7 +47,7 @@ async def async_setup_dynamic_entities(
             # A local push does not advance this counter. A recovered cloud
             # refresh does, giving failed control discovery one bounded retry.
             loaded_revision = requested_revision
-            if coordinator.cloud_revision != loaded_revision:
+            if _discovery_revision(coordinator) != loaded_revision:
                 # The cloud recovered while this potentially slow API scan was
                 # in flight. Schedule after the current task reaches done so
                 # the newer revision is not accidentally swallowed.
@@ -49,7 +56,7 @@ async def async_setup_dynamic_entities(
     @callback
     def _schedule_load() -> None:
         nonlocal task
-        if coordinator.cloud_revision == loaded_revision:
+        if _discovery_revision(coordinator) == loaded_revision:
             return
         if task is not None and not task.done():
             return

@@ -16,6 +16,7 @@ from . import DessMonitorDataUpdateCoordinator
 from .const import DOMAIN
 from .control_values import (
     cloud_control_snapshot,
+    control_available,
     control_value,
     first_control_value,
     inverter_value,
@@ -125,6 +126,7 @@ async def _async_build_select_entities(
                     options_map,
                     current_values.get(param_id),
                     api_name=name,
+                    unique_id_suffix=config.get("unique_id_suffix"),
                 )
             )
             known_entities.add(entity_key)
@@ -148,6 +150,7 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
         options_map: dict[str, str],
         initial_value: str | None,
         api_name: str | None = None,
+        unique_id_suffix: str | None = None,
     ) -> None:
         """Initialize the select entity."""
         super().__init__(coordinator)
@@ -176,8 +179,12 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
         # Initialize identity
         device_alias = device_meta.get("alias", "DessMonitor")
         self._attr_name = f"{device_alias} {name}"
-        self._attr_unique_id = f"{device_sn}_{control_entity_suffix(name)}"
-        self._legacy_unique_id = f"{device_sn}_{control_entity_suffix(self._api_name)}"
+        self._attr_unique_id = (
+            f"{device_sn}_{unique_id_suffix or control_entity_suffix(name)}"
+        )
+        self._legacy_unique_id = (
+            f"{device_sn}_{unique_id_suffix or control_entity_suffix(self._api_name)}"
+        )
         self._attr_device_info = create_device_info(
             device_sn, device_meta, collector_meta
         )
@@ -196,7 +203,11 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
     @property
     def available(self) -> bool:
         """Keep a control unavailable until its options can be safely determined."""
-        return super().available and bool(self._attr_options)
+        return (
+            super().available
+            and bool(self._attr_options)
+            and control_available(self.coordinator, self._device_sn, self._param_id)
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, str]:

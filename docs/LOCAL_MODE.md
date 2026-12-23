@@ -464,12 +464,9 @@ poll for the same reason.
 
 ### Hybrid mode
 
-A cloud entry with preferred-local telemetry gains no new entities. Its
-existing cloud controls keep their identity, history and names, and local
-becomes the transport for a write where the two sides can be paired. Anything
-that is not paired takes the cloud path it always took, and any local failure
-falls back to the cloud: you asked for a setting to change, not for a
-particular transport.
+The existing cloud controls of a cloud entry with preferred-local telemetry keep their identity, history and names, and local becomes the transport for a write where the two sides can be paired. Anything that is not paired takes the cloud path it always took, and any local failure falls back to the cloud: you asked for a setting to change, not for a particular transport.
+
+Some settings are reported and accepted by the inverter but missing from the cloud's controls. Where the devcode profile lists them, a hybrid entry with local control on adds a control for each. So far this is devcode 2428, with Charger Source Priority and Battery Re-Charge Voltage (#105). These controls are only written over the local link, with no cloud fallback, and are unavailable while the link is down. If the cloud starts offering the same control, the cloud's control is used after the next restart.
 
 A cloud control and a local setting are the same register under two names, and
 nothing in either payload says they are the same one. The pairing is made only

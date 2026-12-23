@@ -86,10 +86,9 @@ PARAMETER_SENSOR_NAMES: set[str] = set()
 # no established command. A probe on this devcode carried "080" in the rating
 # reply (#111) against the 80.0 the platform shows here (#123).
 #
-# ``charger_source_priority`` is deliberately absent: this account's control
-# template has ten fields and none of them is the charger priority, so there
-# is nothing on the platform to pair PCP with. A declaration would name a
-# field id that does not exist.
+# ``charger_source_priority`` and ``battery_recharge_voltage`` are absent
+# because none of the ten fields in this template is either of them. They are
+# in LOCAL_ONLY_SETTINGS instead.
 LOCAL_CONTROL_SETTINGS: dict[str, str] = {
     "bse_output_source_priority": "output_source_priority",
     "grd_output_frequency": "output_frequency",
@@ -127,6 +126,10 @@ LOCAL_CONTROL_OPTION_VALUES: dict[str, dict[str, str]] = {
     "bse_output_source_priority": {"12336": "0", "12337": "1", "12338": "2"},
 }
 
+# Settings the inverter reports and accepts that the platform offers no
+# control for, so a hybrid entry publishes them from the inverter (#105).
+LOCAL_ONLY_SETTINGS = ("charger_source_priority", "battery_recharge_voltage")
+
 
 DEVCODE_CONFIG = {
     "device_info": DEVICE_INFO,
@@ -137,5 +140,6 @@ DEVCODE_CONFIG = {
     "value_transformations": VALUE_TRANSFORMATIONS,
     "parameter_sensor_names": PARAMETER_SENSOR_NAMES,
     "local_control_settings": LOCAL_CONTROL_SETTINGS,
+    "local_only_settings": LOCAL_ONLY_SETTINGS,
     "local_control_option_values": LOCAL_CONTROL_OPTION_VALUES,
 }
