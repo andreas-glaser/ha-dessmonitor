@@ -22,6 +22,9 @@ The three control changes need a hybrid entry with local control enabled. Entity
 - Local mode could drop the connection before the first poll with some collector firmware, because the collector sends extra bytes after an empty reply. These bytes are now skipped, and diagnostics count them as `undeclared_bytes_skipped`. Reported by @andreausu. (#124)
 - A local write is checked a second time if the first check returns a damaged reply or times out. Before, it was sent again through the cloud. (#121)
 - Devcodes 2428 and 2334, hybrid with local control: a reading of exactly 2.0, 15.0 or 25.0, such as a heat sink temperature, could be replaced by the AC charging current limit.
+- Hybrid with local control: paired selects and numbers now show the inverter's value first. After a restart they could show an older cloud value for several minutes. Reported by @DennisAppelman. (#123)
+- `control_transport` shows the transport the next write would use. Until the first write after a restart it always said `cloud`. (#123)
+- Selects list each option once when the platform has several codes for it. (#123)
 
 ## [3.2.0] - 2026-12-20
 

@@ -76,7 +76,7 @@ async def test_the_setpoints_become_numbers_with_the_inverters_own_range(
         assert bulk.mode == NumberMode.AUTO
         assert bulk.entity_category == EntityCategory.CONFIG
         assert bulk.unique_id == f"{SERIAL}_battery_bulk_voltage"
-        assert bulk.extra_state_attributes["control_transport"] == "cloud"
+        assert bulk.extra_state_attributes["control_transport"] == TRANSPORT_LOCAL
     finally:
         await collector.stop()
         await coordinator.async_shutdown()
