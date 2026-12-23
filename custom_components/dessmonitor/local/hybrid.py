@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 from .. import DessMonitorDataUpdateCoordinator
 from ..api import DessMonitorAPI
 from ..const import CONF_LOCAL_COLLECTOR_IP, CONF_LOCAL_COLLECTOR_IPS, DOMAIN
-from ..control_values import ControlWriteResult
+from ..control_values import TRANSPORT_CLOUD, TRANSPORT_LOCAL, ControlWriteResult
 from ..data_sources import with_data_source
 from ..device_support import (
     local_control_options,
@@ -116,6 +116,10 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         self._local_push_handle: asyncio.TimerHandle | None = None
         self._confirmed_writes: dict[
             tuple[str, str], tuple[str, DessMonitorLocalCoordinator, str, str, str]
+        ] = {}
+        # The settings read-back each cloud write superseded, by control.
+        self._superseded_readbacks: dict[
+            tuple[str, str], tuple[SettingsSnapshot, ...]
         ] = {}
         self._cumulative_high: dict[tuple[str, str], tuple[float, Any]] = {}
         self._qed_readings: dict[str, tuple[str, float]] = {}
@@ -551,10 +555,39 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                     key,
                     result.value,
                 )
+                self._superseded_readbacks.pop((sn, param_id), None)
                 return result
-        return await super().async_set_control_value(
+        elif any(local.control_enabled for local in self.locals):
+            # The pairing report in a diagnostics download is where a missing
+            # declaration is read off (#87).
+            _LOGGER.debug(
+                "Cloud control %s has no local equivalent for %r, so this write "
+                "takes the cloud path",
+                param_id,
+                value,
+            )
+        written = await super().async_set_control_value(
             sn, param_id, value, control_name=control_name
         )
+        # What the inverter reported before this write no longer describes it.
+        payload = (self.data or {}).get(sn)
+        if isinstance(payload, dict):
+            self._superseded_readbacks[(sn, param_id)] = tuple(
+                snapshot
+                for _, _, snapshot, _ in self._paired_local_settings(
+                    sn, payload, param_id, payload.get("device", {}).get("devcode")
+                )
+            )
+        return written
+
+    def write_transport(self, sn: str, param_id: str, value: str | None) -> str:
+        """Return the transport a write of this value would try first."""
+        if value is None:
+            return TRANSPORT_CLOUD
+        route = self._local_control_route(sn, param_id, value)
+        if route is None or not route[0].last_update_success:
+            return TRANSPORT_CLOUD
+        return TRANSPORT_LOCAL
 
     def confirmed_write(self, sn: str, param_id: str) -> str | None:
         """Return a verified local write the inverter has not since left.
@@ -650,6 +683,19 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 continue
             yield local, local_serial, snapshot, key
 
+    def _current_readbacks(
+        self, sn: str, cloud_payload: dict[str, Any], param_id: str, devcode: Any
+    ) -> Iterator[tuple[SettingsSnapshot, str]]:
+        """Yield the paired read-backs that still describe the inverter."""
+        superseded = self._superseded_readbacks.get((sn, param_id), ())
+        for local, _serial, snapshot, key in self._paired_local_settings(
+            sn, cloud_payload, param_id, devcode
+        ):
+            if local.last_update_success and not any(
+                snapshot is old for old in superseded
+            ):
+                yield snapshot, key
+
     def _local_value_for(
         self,
         sn: str,
@@ -666,26 +712,13 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         )
         if setting is None:
             return None
-        local_value = local_option_for(
+        return local_option_for(
             setting,
             value,
             self._cloud_control_options(sn, param_id),
             snapshot.enumerations,
             local_control_options(devcode, param_id),
         )
-        if local_value is None:
-            # Reported at debug and not as a warning: the write still happens,
-            # over the transport it took before local control existed, and the
-            # pairing report in a diagnostics download is where the missing
-            # declaration is read off (#87).
-            _LOGGER.debug(
-                "Cloud control %s offers %r, which the local %s command has no "
-                "equivalent for, so this write takes the cloud path",
-                param_id,
-                value,
-                setting.command,
-            )
-        return local_value
 
     def _overlay_local_settings(self, merged: dict[str, Any]) -> dict[str, Any]:
         """Publish the inverter's own reading of a setting it reports locally.
@@ -764,19 +797,21 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         could read blank while the local link reported all of its settings
         and writes to them worked (#111).
 
-        This is consulted only where the cloud has no value for that field,
-        and what it answers is deliberately **not** written into
+        The inverter's own answer is shown ahead of the cloud's, which can be
+        a whole refresh older: after a restart a select showed the option from
+        before the last change until the cloud caught up (#123).
+
+        What it answers is deliberately **not** written into
         ``ctrl_value_cache``. That cache is also where ``control_reads``
         counts what the cloud still owes: filling it from the local link
         would end the cloud's own retry budget early and leave a diagnostics
         download unable to tell "the cloud never answered" from "the cloud
-        answered". The cloud's value wins the moment it arrives, which is
-        also what makes this safe - a control showing a value today goes on
-        showing it.
+        answered".
 
         The gates are the same ones ``_overlay_local_settings`` publishes a
         sensor behind: local control on for the entry, the collector
-        answering now, a pairing this devcode's evidence supports, and for an
+        answering now, no cloud write since that read-back, a pairing this
+        devcode's evidence supports, and for an
         option-backed control exactly one platform code translating to the
         reported value. A quantity the platform offers no options for is
         answered with the inverter's own figure, since there is no
@@ -791,11 +826,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         devcode = payload.get("device", {}).get("devcode")
         if self._cloud_control_options(sn, param_id):
             return self._reported_option_label(sn, payload, param_id, devcode)
-        for local, _serial, snapshot, key in self._paired_local_settings(
-            sn, payload, param_id, devcode
-        ):
-            if not local.last_update_success:
-                continue
+        for snapshot, key in self._current_readbacks(sn, payload, param_id, devcode):
             reported = snapshot.values.get(key)
             if reported is None:
                 continue
@@ -809,11 +840,9 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         cloud_options = self._cloud_control_options(sn, param_id)
         if not cloud_options:
             return None
-        for local, local_serial, snapshot, key in self._paired_local_settings(
+        for snapshot, key in self._current_readbacks(
             sn, cloud_payload, param_id, devcode
         ):
-            if not local.last_update_success:
-                continue
             setting = snapshot.setting(key)
             reported = snapshot.values.get(key)
             if setting is None or reported is None:

@@ -299,6 +299,10 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         self.ctrl_value_cache.setdefault(sn, {}).update(values)
         return controls, values
 
+    def write_transport(self, _sn: str, _param_id: str, _value: str | None) -> str:
+        """Every write on a local entry goes to the inverter."""
+        return TRANSPORT_LOCAL
+
     def record_control_write(self, sn: str, field_id: str, value: str) -> None:
         """Cache a verified setting so the entity shows it immediately."""
         if not sn or not field_id:

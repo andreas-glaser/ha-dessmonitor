@@ -15,10 +15,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import DessMonitorDataUpdateCoordinator
 from .const import DOMAIN
 from .control_values import (
-    TRANSPORT_CLOUD,
     cloud_control_snapshot,
     control_value,
     first_control_value,
+    inverter_value,
+    next_write_transport,
     option_key_for,
 )
 from .device_support.device_registry import (
@@ -156,7 +157,8 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
         self._param_name = name
         self._api_name = api_name or name
         self._param_id = param_id
-        self._control_transport = TRANSPORT_CLOUD
+        self._written_through: str | None = None
+        self._holds_readback = False
         self._last_cloud_sample: object = None
 
         # Titles whose reading carries this control's value, most specific
@@ -198,9 +200,15 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, str]:
-        """Say which transport last carried a write for this control."""
+        """Say which transport carried the last write, or would carry the next."""
         return {
-            "control_transport": self._control_transport,
+            "control_transport": self._written_through
+            or next_write_transport(
+                self.coordinator,
+                self._device_sn,
+                self._param_id,
+                self._option_to_value.get(self.current_option or ""),
+            ),
             "value_status": (
                 "last_known" if self.current_option is not None else "not_loaded"
             ),
@@ -228,7 +236,8 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
         else:
             self._options_error = None
         self._option_to_value = {label: key for key, label in options.items()}
-        self._attr_options = list(options.values())
+        # A platform can offer one value under several codes (#123).
+        self._attr_options = list(self._option_to_value)
         self._attr_current_option = None
         if self._current_value is not None:
             self._attr_current_option = (
@@ -244,23 +253,32 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
         stamp, points = cloud_control_snapshot(coordinator, self._device_sn)
         cached = coordinator.ctrl_value_cache.get(self._device_sn, {})
         value = control_value(cached.get(self._param_id))
-        if stamp != self._last_cloud_sample:
+        refreshed = stamp != self._last_cloud_sample
+        if refreshed:
             self._last_cloud_sample = stamp
             value = first_control_value(points, *self._value_titles) or value
         confirmed = getattr(coordinator, "confirmed_write", None)
-        if confirmed is not None:
-            value = control_value(confirmed(self._device_sn, self._param_id)) or value
-        # Only where the cloud has nothing: the inverter's own read-back, in
-        # the platform's spelling, which a hybrid entry with local control on
-        # can answer when the cloud has not (#111). It is deliberately not
-        # cached - see ``control_readback`` - so the cloud's value replaces it
-        # the moment one arrives.
-        from_readback = False
-        if value is None:
-            readback = getattr(coordinator, "control_readback", None)
-            if readback is not None:
-                value = control_value(readback(self._device_sn, self._param_id))
-                from_readback = value is not None
+        written = (
+            None
+            if confirmed is None
+            else control_value(confirmed(self._device_sn, self._param_id))
+        )
+        # The inverter's own read-back is ahead of the cloud's value and is
+        # deliberately not cached - see ``control_readback``. When the local
+        # link drops, it stands until the cloud has something newer.
+        readback = (
+            inverter_value(coordinator, self._device_sn, self._param_id)
+            if written is None
+            else None
+        )
+        if written is not None:
+            value = written
+        elif readback is not None:
+            value = readback
+        elif self._holds_readback and not refreshed:
+            value = None
+        from_readback = readback is not None
+        self._holds_readback = from_readback or (self._holds_readback and value is None)
         if value is not None:
             # A vendor may report a setting in a spelling it does not offer,
             # such as 60.0 for an option keyed "60.00". The option's own key is
@@ -300,7 +318,8 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
                 control_name=self._param_name,
             )
             self._current_value = option
-            self._control_transport = result.transport
+            self._written_through = result.transport
+            self._holds_readback = False
             self._last_cloud_sample = cloud_control_snapshot(
                 coordinator, self._device_sn
             )[0]

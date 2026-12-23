@@ -110,11 +110,7 @@ at most once per successful cloud refresh, without retrying on every local push.
 Explicit value reads stop after three consecutive rounds recover nothing; a
 round with partial recovery resets that budget. Ordinary cloud telemetry can
 still fill values afterward. Reloading the integration starts a new budget.
-`unknown` means no usable current value has been read; it is not an inverter
-setting and is never written as a default. Previously known values are retained
-through read failures. Select/number attributes show `control_transport: cloud`
-and `value_status: not_loaded` or `last_known`. A known value or an enabled
-control does not guarantee that the next cloud write will succeed.
+`unknown` means no usable current value has been read; it is not an inverter setting and is never written as a default. Previously known values are retained through read failures. Select and number entities have two attributes. `control_transport` is the transport that carried the last write, or before the first write the one a write would use now. `value_status` is `not_loaded` or `last_known`. A known value or an enabled control does not guarantee that the next cloud write will succeed.
 Numeric controls reporting a non-numeric format (for example a time or date)
 show `value_status: unsupported_format`; retrying the connection cannot turn
 such a value into a numeric setting.
@@ -530,6 +526,8 @@ cloud's own figure stands otherwise:
   selections pair with nothing until a download declares them.
 - The reading already carries one of that control's own option labels, and no
   other control on the device offers that label.
+
+Paired select and number controls follow the same rule and show the inverter's value ahead of the cloud's. If the local link drops, they keep it until the next cloud refresh. After a write through the cloud, they show the written value until the inverter is read again.
 
 A setting changed in the vendor app or on the inverter's panel is picked up on
 the local settings cycle, which is every 24 polls, so about two minutes at the
