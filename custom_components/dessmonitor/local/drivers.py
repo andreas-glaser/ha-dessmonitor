@@ -5,11 +5,10 @@ protocol detection, validation, and value decoding. New collector/inverter
 families can therefore be added without duplicating network or HA logic.
 
 A driver may also carry a ``settings`` backend, which is what makes local
-writes possible for its protocol. The two ASCII protocols have one: their
-setters are named commands the inverter acknowledges and then reports back,
-so a write can be verified. The Modbus driver has ``None``, because a holding
-register is addressed by number and no vendor register map for this family has
-been obtained; see ``modbus.py``.
+writes possible for its protocol: the inverter acknowledges a write and then
+reports the new value back, so it can be verified. The ASCII protocols write
+named commands, and the SMG Modbus driver the registers in
+``smg_settings.py``.
 """
 
 from __future__ import annotations
@@ -34,13 +33,17 @@ from .smg import (
     SMG_CLOUD_DEVICE_CODE,
     SMG_PROTOCOL,
     SMG_REPORTED_COLLECTOR_CODES,
-    SmgRoute,
     discover_smg,
     poll_smg,
-    read_setting_registers,
+    route_for,
 )
 from .smg_protocol4 import PROTOCOL4_CLOUD_DEVICE_CODE
-from .writer import P17SettingsBackend, Pi30SettingsBackend, SettingsBackend
+from .writer import (
+    P17SettingsBackend,
+    Pi30SettingsBackend,
+    SettingsBackend,
+    SmgSettingsBackend,
+)
 
 SendCommand = Callable[[bytes, int, int], Awaitable[bytes]]
 
@@ -168,15 +171,6 @@ class OptionalReadingsDriver(LocalDriver, Protocol):
     def restore_optional(self, device: LocalDevice, previous: LocalDevice) -> None: ...
 
 
-@runtime_checkable
-class SettingRegistersDriver(LocalDriver, Protocol):
-    """A driver that can read setting registers it does not write."""
-
-    async def read_setting_registers(
-        self, send: SendCommand, device: LocalDevice
-    ) -> dict[int, int | None]: ...
-
-
 class P17Driver:
     """PI18/P17 ASCII driver, with verified setting writes."""
 
@@ -295,16 +289,10 @@ class P17Driver:
 
 
 class SmgModbusDriver:
-    """Read-only SMG Modbus RTU driver.
-
-    No setting writes: the one published register document stops short of
-    options some of these inverters offer, and a wrong register is a changed
-    setting on someone's inverter. The two priority registers are read for the
-    diagnostics download so that owners can confirm them (#120).
-    """
+    """SMG Modbus RTU driver; its two writable settings are the priorities."""
 
     key = SMG_PROTOCOL
-    settings: SettingsBackend | None = None
+    settings: SettingsBackend | None = SmgSettingsBackend()
     policy = ReadingPolicy()
 
     async def discover(
@@ -358,22 +346,7 @@ class SmgModbusDriver:
     async def poll(
         self, send: SendCommand, device: LocalDevice, *, cycle: int
     ) -> dict[str, Any]:
-        return await poll_smg(send, self._route(device), include_status=cycle % 6 == 0)
-
-    async def read_setting_registers(
-        self, send: SendCommand, device: LocalDevice
-    ) -> dict[int, int | None]:
-        return await read_setting_registers(send, self._route(device))
-
-    @staticmethod
-    def _route(device: LocalDevice) -> SmgRoute:
-        return SmgRoute(
-            device.transport_device_code,
-            device.collector_address,
-            device.device_address,
-            int(device.metadata.get("layout_code", 0)),
-            str(device.metadata.get("register_map", "")),
-        )
+        return await poll_smg(send, route_for(device), include_status=cycle % 6 == 0)
 
 
 class Pi30Driver:

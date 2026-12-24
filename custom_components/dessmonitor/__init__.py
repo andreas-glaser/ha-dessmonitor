@@ -2370,11 +2370,17 @@ def _local_control_diagnostics(
                 declared_settings[field_id] = setting
             if options := local_control_options(devcode, field_id):
                 declared_option_values[field_id] = options
+        local_only = getattr(coordinator, "local_only_controls", None)
         return {
             "enabled": local.control_enabled,
             "protocol": local.driver_key,
+            # Every other control on a hybrid entry comes from the cloud.
+            "controls_from_the_inverter": (
+                sorted(local_only(device_sn)) if callable(local_only) else []
+            ),
             "reported": dict(snapshot.values),
             "not_reported": list(snapshot.unreported),
+            "not_recognised": dict(snapshot.unrecognised),
             "accepted_values": {
                 command: list(values)
                 for command, values in snapshot.enumerations.items()

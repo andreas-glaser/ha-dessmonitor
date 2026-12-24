@@ -239,18 +239,12 @@ async def test_settings_are_re_read_on_their_own_slow_cycle(
 async def test_a_protocol_with_no_verifiable_setter_refuses_to_write(
     hass: HomeAssistant,
 ) -> None:
-    """SMG/Modbus stays read-only, and says why rather than failing obscurely.
+    """A driver with no settings backend says so rather than failing obscurely."""
+    from custom_components.dessmonitor.local.drivers import FelicityDriver
 
-    A Modbus write names a holding register by number, and no vendor register
-    map for this inverter family was obtainable. A wrong address is a changed
-    setting on someone's hardware, so the driver carries no settings backend
-    at all.
-    """
-    from custom_components.dessmonitor.local.drivers import SmgModbusDriver
-
-    assert SmgModbusDriver().settings is None
+    assert FelicityDriver().settings is None
     coordinator = _coordinator(hass, control=True)
-    coordinator._driver = SmgModbusDriver()
+    coordinator._driver = FelicityDriver()
     coordinator._devices = {SERIAL: object()}
 
     with pytest.raises(SettingNotWritable, match="no verifiable setting commands"):

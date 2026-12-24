@@ -77,6 +77,7 @@ class Pi30Inverter:
         self.commands: list[str] = []
         self.timeout_commands: set[str] = set()
         self.offered = "002 010 020 030"
+        self.offered_total = "010 080 100 110"
 
     async def send(self, payload: bytes, _code: int, _address: int) -> bytes:
         text = payload[:-3].decode("ascii")
@@ -87,6 +88,8 @@ class Pi30Inverter:
             return self._data(" ".join(self.fields))
         if text == "QMUCHGCR":
             return self._data(self.offered)
+        if text == "QMCHGCR":
+            return self._data(self.offered_total)
         return self._setter(text)
 
     def _data(self, data: str) -> bytes:
@@ -109,7 +112,13 @@ class Pi30Inverter:
                 self.fields[index] = str(int(text[len(command):]))
                 return
         if text.startswith("MUCHGC"):
-            self.fields[13] = str(int(text[7:], 10))
+            self.fields[13] = str(int(text[6:], 10))
+            return
+        if text.startswith("MCHGC"):
+            self.fields[14] = text[5:]
+            return
+        if text.startswith("MNCHGC"):
+            self.fields[14] = text[7:]
             return
         if text.startswith("F"):
             self.fields[3] = f"{int(text[1:]):d}.0"
@@ -225,9 +234,7 @@ async def test_a_read_reports_the_settings_the_inverter_answered_for(
     assert controls["Battery Bulk Voltage"]["type"] == "value"
     assert controls["Battery Bulk Voltage"]["id"] == "battery_bulk_voltage"
     assert controls["Output Source Priority"]["type"] == "options"
-    assert set(values) == {
-        key for key in snapshot.values if not snapshot.setting(key).read_only
-    }
+    assert set(values) == set(snapshot.values)
     assert all(key not in values for key in snapshot.unreported)
 
 
@@ -463,7 +470,7 @@ async def test_an_unreported_setting_is_refused_before_anything_is_sent(
     assert not [
         command
         for command in inverter.commands
-        if command not in ("QPIRI", "QMUCHGCR", "PIRI", "MCHGCR", "MUCHGCR")
+        if command not in ("QPIRI", "QMCHGCR", "QMUCHGCR", "PIRI", "MCHGCR", "MUCHGCR")
     ]
 
 
@@ -505,6 +512,51 @@ async def test_an_enumerated_limit_writes_the_inverters_own_spelling(
 
     assert outcome.verified is True
     assert outcome.requested == "020"
+
+
+@pytest.mark.parametrize("amps", ["080", "110"])
+async def test_the_total_charging_limit_leaves_the_utility_limit_alone(amps) -> None:
+    """Both forms of the command move field 14 and nothing else (#123)."""
+    inverter = Pi30Inverter()
+    backend, device = _fixture(inverter)
+    before = list(inverter.fields)
+
+    outcome, _ = await backend.async_write(
+        inverter.send, device, "max_charging_current", amps
+    )
+
+    assert outcome.verified is True
+    assert outcome.previous == "010"
+    assert [i for i, value in enumerate(inverter.fields) if value != before[i]] == [14]
+
+
+async def test_a_value_that_is_not_recognised_is_kept_for_the_download() -> None:
+    """A refused write needs what the inverter sent, not only its absence (#123)."""
+    inverter = Pi30Inverter()
+    inverter.fields[13] = "33"
+    backend, device = _fixture(inverter)
+
+    snapshot = await backend.async_read(inverter.send, device)
+
+    assert "max_ac_charging_current" in snapshot.unreported
+    assert snapshot.unrecognised["max_ac_charging_current"] == "33"
+
+
+async def test_a_list_the_inverter_does_not_give_costs_a_write_one_request() -> None:
+    """The next refresh still asks for it again."""
+    inverter = Pi30Inverter()
+    inverter.timeout_commands.add("QMCHGCR")
+    backend, device = _fixture(inverter)
+
+    outcome, snapshot = await backend.async_write(
+        inverter.send, device, "output_source_priority", "2"
+    )
+
+    assert outcome.verified is True
+    assert inverter.commands.count("QMCHGCR") == 1
+    inverter.timeout_commands.clear()
+    again = await backend.async_read(inverter.send, device, snapshot.enumerations)
+    assert again.values["max_charging_current"] == "010"
 
 
 def test_the_write_history_keeps_the_most_recent_outcomes() -> None:

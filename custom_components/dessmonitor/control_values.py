@@ -69,6 +69,26 @@ class ControlCoordinator(Protocol):
         """Write one control and report which transport carried it."""
 
 
+def inverter_value(coordinator: Any, sn: str, param_id: str) -> str | None:
+    """Return what the inverter itself reports for a control, if it can say."""
+    readback = getattr(coordinator, "control_readback", None)
+    return None if readback is None else control_value(readback(sn, param_id))
+
+
+def control_available(coordinator: Any, sn: str, param_id: str) -> bool:
+    """Return whether the only transport of a control is there to use."""
+    available = getattr(coordinator, "control_available", None)
+    return True if available is None else available(sn, param_id)
+
+
+def next_write_transport(
+    coordinator: Any, sn: str, param_id: str, value: str | None
+) -> str:
+    """Return the transport a write of this control would try first."""
+    transport = getattr(coordinator, "write_transport", None)
+    return TRANSPORT_CLOUD if transport is None else transport(sn, param_id, value)
+
+
 _MISSING = {
     "",
     "null",

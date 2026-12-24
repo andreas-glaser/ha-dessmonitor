@@ -14,8 +14,8 @@ async def test_loader_retries_on_cloud_recovery_but_not_local_pushes(
     hass: HomeAssistant,
 ) -> None:
     """Five-second local updates cannot cause repeated API control discovery."""
-    coordinator = MagicMock()
-    coordinator.cloud_revision = 0
+    coordinator = MagicMock(cloud_revision=0)
+    del coordinator.control_discovery_revision  # only a hybrid entry has it
     listeners = []
     coordinator.async_add_listener.side_effect = lambda listener: (
         listeners.append(listener) or MagicMock()
@@ -54,6 +54,7 @@ async def test_loader_can_defer_slow_control_discovery(
 ) -> None:
     """Cached/local telemetry setup is not blocked by slow API controls."""
     coordinator = MagicMock(cloud_revision=0)
+    del coordinator.control_discovery_revision  # only a hybrid entry has it
     coordinator.async_add_listener.return_value = MagicMock()
     entry = MagicMock()
     started = asyncio.Event()
@@ -83,6 +84,7 @@ async def test_loader_retries_revision_that_arrives_during_slow_scan(
 ) -> None:
     """Cloud recovery in flight immediately retries missing control entities."""
     coordinator = MagicMock(cloud_revision=0)
+    del coordinator.control_discovery_revision  # only a hybrid entry has it
     listeners = []
     coordinator.async_add_listener.side_effect = lambda listener: (
         listeners.append(listener) or MagicMock()

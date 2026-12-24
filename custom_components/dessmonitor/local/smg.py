@@ -1,8 +1,8 @@
-"""Read-only SMG-family Modbus driver over the Eybond tunnel.
+"""SMG-family Modbus discovery and telemetry over the Eybond tunnel.
 
 The register blocks and scaling follow the published ``Modbus_RTU RS232
-communication protocol, Version 1.0 (Nov 2021)``.  This module deliberately
-contains no Modbus write functions or writable register descriptions.
+communication protocol, Version 1.0 (Nov 2021)``. This module only reads; the
+writable registers are in ``smg_settings.py``.
 """
 
 from __future__ import annotations
@@ -43,8 +43,6 @@ _SERIAL_START = 186
 _SERIAL_COUNT = 12
 _LIVE_START = 201
 _LIVE_COUNT = 34
-# Output priority and battery charging priority, read as evidence for #120.
-SETTING_REGISTERS = (301, 331)
 
 _OPERATING_MODES = {
     0: "Power On",
@@ -98,6 +96,17 @@ class SmgRoute:
         if self.register_map:
             return self.register_map
         return _KNOWN_LAYOUTS.get(self.protocol_number, LEGACY_REGISTER_MAP)
+
+
+def route_for(device: Any) -> SmgRoute:
+    """Rebuild the route a discovered local device answers on."""
+    return SmgRoute(
+        device.transport_device_code,
+        device.collector_address,
+        device.device_address,
+        int(device.metadata.get("layout_code", 0)),
+        str(device.metadata.get("register_map", "")),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,26 +459,6 @@ async def poll_smg(
         except (TimeoutError, ProtocolError):
             continue
         values[title] = (words[0] << 16) | words[1]
-    return values
-
-
-async def read_setting_registers(
-    send: SendCommand, route: SmgRoute
-) -> dict[int, int | None]:
-    """Read the documented priority registers, ``None`` where one is silent.
-
-    Only the legacy map documents them at these addresses.
-    """
-    if route.selected_map != LEGACY_REGISTER_MAP:
-        return {}
-    values: dict[int, int | None] = {}
-    for register in SETTING_REGISTERS:
-        try:
-            (values[register],) = await read_holding_registers(
-                send, route, register, 1, attempts=1
-            )
-        except (TimeoutError, ProtocolError):
-            values[register] = None
     return values
 
 

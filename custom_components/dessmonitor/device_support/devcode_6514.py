@@ -101,6 +101,15 @@ PROTECTED_CONTROLS: frozenset[str] = frozenset(
     }
 )
 
+# The platform's option codes are the register values themselves. An owner of
+# an Anenji 5 kW set UTI, SBU, SUB, SUF and all three charger modes, and
+# registers 301 and 331 followed (#120). SOL is 1 in the protocol document and
+# was seen as 1 on devcode 2376.
+LOCAL_CONTROL_OPTION_VALUES: dict[str, dict[str, str]] = {
+    "bse_eybond_read_55": {"0": "0", "1": "1", "2": "2", "3": "3", "4": "4"},
+    "bat_eybond_read_74": {"1": "1", "2": "2", "3": "3"},
+}
+
 
 DEVCODE_CONFIG = {
     "device_info": DEVICE_INFO,
@@ -111,6 +120,7 @@ DEVCODE_CONFIG = {
     "value_transformations": VALUE_TRANSFORMATIONS,
     "parameter_sensor_names": PARAMETER_SENSOR_NAMES,
     "setting_readings": SETTING_READINGS,
+    "local_control_option_values": LOCAL_CONTROL_OPTION_VALUES,
     "controls_reviewed": CONTROLS_REVIEWED,
     "protected_controls": PROTECTED_CONTROLS,
 }

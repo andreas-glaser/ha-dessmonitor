@@ -5,8 +5,8 @@ through DessMonitor or ShineMonitor. Local telemetry adds a direct path from an
 Eybond-compatible Wi-Fi collector to Home Assistant. It does not require
 inverter firmware changes.
 
-Local mode reads by default. It can also **write** inverter settings, on the
-two ASCII protocols and only when you turn it on; see
+Local mode reads by default. It can also **write** inverter settings, on
+PI30, PI18 and some SMG inverters, and only when you turn it on; see
 [Writing settings over the local link](#writing-settings-over-the-local-link).
 Everything else continues to use the cloud API.
 
@@ -110,11 +110,7 @@ at most once per successful cloud refresh, without retrying on every local push.
 Explicit value reads stop after three consecutive rounds recover nothing; a
 round with partial recovery resets that budget. Ordinary cloud telemetry can
 still fill values afterward. Reloading the integration starts a new budget.
-`unknown` means no usable current value has been read; it is not an inverter
-setting and is never written as a default. Previously known values are retained
-through read failures. Select/number attributes show `control_transport: cloud`
-and `value_status: not_loaded` or `last_known`. A known value or an enabled
-control does not guarantee that the next cloud write will succeed.
+`unknown` means no usable current value has been read; it is not an inverter setting and is never written as a default. Previously known values are retained through read failures. Select and number entities have two attributes. `control_transport` is the transport that carried the last write, or before the first write the one a write would use now. `value_status` is `not_loaded` or `last_known`. A known value or an enabled control does not guarantee that the next cloud write will succeed.
 Numeric controls reporting a non-numeric format (for example a time or date)
 show `value_status: unsupported_format`; retrying the connection cannot turn
 such a value into a numeric setting.
@@ -367,8 +363,8 @@ or recorder history. Earlier incorrect readings are not rewritten.
 
 Device detection is bounded and uses read queries only, whether or not local
 control is turned on. Unsupported firmware fails closed instead of guessing
-register layouts. The Modbus helpers still implement function 03 alone: no
-write frame builder for them exists. "SMG / Modbus writes" below says why.
+register layouts. Modbus writes are limited to the two registers listed under
+"Writing settings over the local link".
 
 An explicitly configured tunnel code `2452` tries the P17/PI18 driver first,
 including when the collector reports `258` or `1`. Code `258` is shared by
@@ -452,8 +448,10 @@ nothing is offered.
 | Battery float voltage | `PBFT` | `MCHGV` |
 | AC input range | `PGR` | - |
 | AC output rating frequency | `F` | - |
-| Max charging current | read only | `MCHGC` |
+| Max charging current | `MCHGC`, from 100 A `MNCHGC` | `MCHGC` |
 | Max AC charging current | `MUCHGC` | `MUCHGC` |
+
+SMG inverters have two settings, output priority (register `301`) and battery charging priority (register `331`). They are written on hybrid entries with devcodes 2376 and 6514, through the cloud's existing controls, because the cloud's option list says which modes the inverter has. A local-only entry reads them into the diagnostics download and offers no control. Layouts 3 and 4 are not covered. To add another devcode, change each mode once and attach a diagnostics download per mode.
 
 Two PI18 commands carry two settings at once: `MCHGV` writes the bulk and
 float voltages together, and `BUCD` the re-charge and re-discharge voltages.
@@ -468,12 +466,9 @@ poll for the same reason.
 
 ### Hybrid mode
 
-A cloud entry with preferred-local telemetry gains no new entities. Its
-existing cloud controls keep their identity, history and names, and local
-becomes the transport for a write where the two sides can be paired. Anything
-that is not paired takes the cloud path it always took, and any local failure
-falls back to the cloud: you asked for a setting to change, not for a
-particular transport.
+The existing cloud controls of a cloud entry with preferred-local telemetry keep their identity, history and names, and local becomes the transport for a write where the two sides can be paired. Anything that is not paired takes the cloud path it always took, and any local failure falls back to the cloud: you asked for a setting to change, not for a particular transport.
+
+Some settings are reported and accepted by the inverter but missing from the cloud's controls. Where the devcode profile lists them, a hybrid entry with local control on adds a control for each. So far this is devcode 2428, with Charger Source Priority and Battery Re-Charge Voltage (#105). These controls are only written over the local link, with no cloud fallback, and are unavailable while the link is down. If the cloud starts offering the same control, the cloud's control is used after the next restart.
 
 A cloud control and a local setting are the same register under two names, and
 nothing in either payload says they are the same one. The pairing is made only
@@ -531,6 +526,8 @@ cloud's own figure stands otherwise:
 - The reading already carries one of that control's own option labels, and no
   other control on the device offers that label.
 
+Paired select and number controls follow the same rule and show the inverter's value ahead of the cloud's. If the local link drops, they keep it until the next cloud refresh. After a write through the cloud, they show the written value until the inverter is read again.
+
 A setting changed in the vendor app or on the inverter's panel is picked up on
 the local settings cycle, which is every 24 polls, so about two minutes at the
 default five-second interval. A write made from Home Assistant is published as
@@ -565,13 +562,6 @@ A write that fails tells you which of the three things happened:
 Each of these is a command that exists and is left out, with what would settle
 it:
 
-- **Writing the PI30 total max charging current.** The inverter reports this value, and on devcode 2428 a hybrid entry shows it when the cloud has none. Writes go through the cloud because the sources disagree on the local command: `mpp-solar` lists `MNCHGC` as the utility limit, the vendor-derived protocol page lists it as the total. A `QPIRI` reply from before and after one `MNCHGC` write would settle it, and so would the vendor PDF.
-- **A PI30 utility charging limit above 99 A.** Both published tables give
-  that command a unit digit and two current digits. The notes say a limit
-  above 99 A is sent as three digits for the *total* charging current, and
-  nothing says it is for this one. Values above 99 A are left out of the
-  offered list.
-- **SMG / Modbus writes.** The published protocol document lists output priority at register `301` and battery charging priority at `331`. Firmware in this family varies, and the document stops at `2` for output priority where some inverters also offer `SUB`. With local control enabled, both registers are read every 24 polls and appear in the diagnostics download under `setting_registers`, together with any changes seen since startup. Nothing is written. To help, change the setting on the inverter, wait a few minutes and attach the download to #120.
 - **The inverter clock (`DAT`).** Sources disagree on whether PI30 takes 12 or
   14 digits, and the PI18 read-back is a `T` query this integration does not
   issue. A vendor protocol document for one model settles it.

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections import deque
 from datetime import datetime, timezone
 from time import monotonic
 from typing import Any
@@ -44,7 +43,6 @@ from .drivers import (
     LocalDriver,
     OptionalReadingsDriver,
     ReadingPolicy,
-    SettingRegistersDriver,
     discover_supported_devices,
     driver_for,
 )
@@ -70,7 +68,6 @@ _MAX_RETRY_INTERVAL = 30.0
 # transaction in every cycle on a link that carries one at a time, and the
 # answer has already been the same three times.
 _MAX_SETTINGS_READ_FAILURES = 3
-_MAX_REGISTER_CHANGES = 20
 # How many sessions may end without a single reading before the next one is
 # opened on a delay, and how far that delay grows. A collector that is being
 # taken away from us reconnects within a second, discovery spends its first
@@ -186,9 +183,6 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         self._settings_errors: dict[str, str] = {}
         self._settings_failures: dict[str, int] = {}
         self._write_history: dict[str, WriteHistory] = {}
-        self._setting_registers: dict[str, dict[int, int | None]] = {}
-        self._register_changes: dict[str, deque[dict[str, Any]]] = {}
-        self._silent_register_reads: dict[str, int] = {}
         self._control_revision = 0
         self._control_ids: frozenset[str] = frozenset()
         # Serializes a write against the settings read-backs it depends on, so
@@ -299,6 +293,10 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         self.ctrl_value_cache.setdefault(sn, {}).update(values)
         return controls, values
 
+    def write_transport(self, _sn: str, _param_id: str, _value: str | None) -> str:
+        """Every write on a local entry goes to the inverter."""
+        return TRANSPORT_LOCAL
+
     def record_control_write(self, sn: str, field_id: str, value: str) -> None:
         """Cache a verified setting so the entity shows it immediately."""
         if not sn or not field_id:
@@ -318,7 +316,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         if driver is None or device is None:
             raise SettingNotWritable(f"{sn} is not a discovered local inverter")
         backend = driver.settings
-        if backend is None:
+        if backend is None or not backend.supports(device):
             raise SettingNotWritable(
                 f"the {driver.key} protocol has no verifiable setting commands"
             )
@@ -383,7 +381,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
             return
         slow_cycle = cycle % LOCAL_SETTINGS_REFRESH_CYCLES == 0
         for serial, device in self._devices.items():
-            if serial not in self._polled_serials:
+            if serial not in self._polled_serials or not backend.supports(device):
                 continue
             if cycle and not slow_cycle:
                 # A device whose settings are known is only re-read on the slow
@@ -428,53 +426,6 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     )
                 continue
             self._store_settings(serial, snapshot)
-
-    async def _observe_setting_registers(self, *, cycle: int) -> None:
-        """Record setting registers this integration reads but never writes.
-
-        A device that has answered none of them is asked a bounded number of
-        times, because each silent read holds up the poll loop.
-        """
-        driver = self._driver
-        if (
-            not self._control_enabled
-            or not isinstance(driver, SettingRegistersDriver)
-            or cycle % LOCAL_SETTINGS_REFRESH_CYCLES
-        ):
-            return
-        for serial, device in self._devices.items():
-            if (
-                serial not in self._polled_serials
-                or self._silent_register_reads.get(serial, 0)
-                >= _MAX_SETTINGS_READ_FAILURES
-            ):
-                continue
-            registers = await driver.read_setting_registers(self._send_command, device)
-            if not registers:
-                continue
-            known = self._setting_registers.setdefault(serial, dict.fromkeys(registers))
-            for register, value in registers.items():
-                previous = known[register]
-                if value is None or value == previous:
-                    continue
-                known[register] = value
-                if previous is not None:
-                    self._register_changes.setdefault(
-                        serial, deque(maxlen=_MAX_REGISTER_CHANGES)
-                    ).append(
-                        {
-                            "at": datetime.now(timezone.utc).isoformat(
-                                timespec="seconds"
-                            ),
-                            "register": register,
-                            "from": previous,
-                            "to": value,
-                        }
-                    )
-            if all(value is None for value in known.values()):
-                self._silent_register_reads[serial] = (
-                    self._silent_register_reads.get(serial, 0) + 1
-                )
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Return pushed local data when Home Assistant requests a refresh."""
@@ -721,7 +672,6 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         self._note_inverter_answered()
         await self._refresh_settings(cycle=0)
         self.async_set_updated_data(self._coordinator_data())
-        await self._observe_setting_registers(cycle=0)
 
     async def _poll_loop(self) -> None:
         """Poll fast data continuously and slower data on deterministic cycles."""
@@ -736,7 +686,6 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 self._note_inverter_answered()
                 await self._refresh_settings(cycle=cycle)
                 self.async_set_updated_data(self._coordinator_data())
-                await self._observe_setting_registers(cycle=cycle)
                 await self._poll_optional(now=started)
             else:
                 failures += 1
@@ -884,12 +833,6 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 for serial, device in sorted(self._devices.items())
             },
         }
-        for serial, registers in self._setting_registers.items():
-            if serial in facts["devices"]:
-                facts["devices"][serial]["setting_registers"] = {
-                    "values": {str(key): value for key, value in registers.items()},
-                    "changes": list(self._register_changes.get(serial, ())),
-                }
         if self._probe is not None:
             facts["discovery"] = self._probe.as_dict()
         if self._failed_probe is not None and self._failed_probe is not self._probe:

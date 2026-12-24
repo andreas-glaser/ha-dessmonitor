@@ -15,7 +15,7 @@ Monitor your solar inverter and configure supported settings in Home Assistant t
 - Adjust supported charging priorities, battery settings, and current limits from dashboards and automations.
 - Discover devices on your cloud account and set up the integration through the UI.
 - Read telemetry **locally** off the collector on your own network, every few seconds, with no cloud round trip. Available on compatible hardware; hybrid mode keeps the cloud as a fallback.
-- Change inverter settings **over the local link**, where the inverter reports the setting and confirms the change. Off by default, and on the two ASCII protocols only; see [writing settings over the local link](docs/LOCAL_MODE.md#writing-settings-over-the-local-link).
+- Change inverter settings **over the local link**, where the inverter reports the setting and confirms the change. Off by default, on PI30, PI18 and some SMG inverters; see [writing settings over the local link](docs/LOCAL_MODE.md#writing-settings-over-the-local-link).
 
 ## Contents
 
@@ -150,7 +150,7 @@ In cloud and hybrid modes, supported settings appear as **select**, **number**, 
 
 Available controls, options, and numeric ranges come from the device. Control discovery runs in the background, so settings may appear after the first sensor readings.
 
-Changes go through the cloud API by default. A cloud write is accepted by the platform whether or not the inverter applies it, which the platform never reports. Local control is the opposite: the inverter acknowledges the command and then reports the new value, so a change is only shown as done once it is confirmed. It is off by default, covers the settings the inverter reports on the PI30 and PI18 protocols, and adds no entities to a hybrid installation - there it only carries the write for a control that can be paired with a local setting, falling back to the cloud. See [writing settings over the local link](docs/LOCAL_MODE.md#writing-settings-over-the-local-link).
+Changes go through the cloud API by default. A cloud write is accepted by the platform whether or not the inverter applies it, which the platform never reports. Local control is the opposite: the inverter acknowledges the command and then reports the new value, so a change is only shown as done once it is confirmed. It is off by default, covers the settings the inverter reports on the PI30 and PI18 protocols and the two priorities on some SMG inverters, and adds no entities to a hybrid installation - there it only carries the write for a control that can be paired with a local setting, falling back to the cloud. See [writing settings over the local link](docs/LOCAL_MODE.md#writing-settings-over-the-local-link).
 
 ## Screenshots
 
@@ -262,15 +262,16 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/DastardlyBaker"><img src="https://github.com/DastardlyBaker.png?size=64" width="64" height="64" alt="DastardlyBaker" /><br /><sub>DastardlyBaker</sub></a></td>
     <td align="center"><a href="https://github.com/DennisAppelman"><img src="https://github.com/DennisAppelman.png?size=64" width="64" height="64" alt="DennisAppelman" /><br /><sub>DennisAppelman</sub></a></td>
     <td align="center"><a href="https://github.com/albertdb"><img src="https://github.com/albertdb.png?size=64" width="64" height="64" alt="albertdb" /><br /><sub>albertdb</sub></a></td>
-    <td align="center"><a href="https://github.com/andreausu"><img src="https://github.com/andreausu.png?size=64" width="64" height="64" alt="andreausu" /><br /><sub>andreausu</sub></a></td>
     <td align="center"><a href="https://github.com/TBRoach"><img src="https://github.com/TBRoach.png?size=64" width="64" height="64" alt="TBRoach" /><br /><sub>TBRoach</sub></a></td>
+    <td align="center"><a href="https://github.com/vyore1980"><img src="https://github.com/vyore1980.png?size=64" width="64" height="64" alt="vyore1980" /><br /><sub>vyore1980</sub></a></td>
+    <td align="center"><a href="https://github.com/andreausu"><img src="https://github.com/andreausu.png?size=64" width="64" height="64" alt="andreausu" /><br /><sub>andreausu</sub></a></td>
     <td align="center"><a href="https://github.com/Neohova"><img src="https://github.com/Neohova.png?size=64" width="64" height="64" alt="Neohova" /><br /><sub>Neohova</sub></a></td>
     <td align="center"><a href="https://github.com/nasko77"><img src="https://github.com/nasko77.png?size=64" width="64" height="64" alt="nasko77" /><br /><sub>nasko77</sub></a></td>
     <td align="center"><a href="https://github.com/banyaigabor-web"><img src="https://github.com/banyaigabor-web.png?size=64" width="64" height="64" alt="banyaigabor-web" /><br /><sub>banyaigabor-web</sub></a></td>
     <td align="center"><a href="https://github.com/Unkie-NL"><img src="https://github.com/Unkie-NL.png?size=64" width="64" height="64" alt="Unkie-NL" /><br /><sub>Unkie-NL</sub></a></td>
-    <td align="center"><a href="https://github.com/Alixgrim"><img src="https://github.com/Alixgrim.png?size=64" width="64" height="64" alt="Alixgrim" /><br /><sub>Alixgrim</sub></a></td>
   </tr>
   <tr>
+    <td align="center"><a href="https://github.com/Alixgrim"><img src="https://github.com/Alixgrim.png?size=64" width="64" height="64" alt="Alixgrim" /><br /><sub>Alixgrim</sub></a></td>
     <td align="center"><a href="https://github.com/ebolysoft-sl"><img src="https://github.com/ebolysoft-sl.png?size=64" width="64" height="64" alt="ebolysoft-sl" /><br /><sub>ebolysoft-sl</sub></a></td>
     <td align="center"><a href="https://github.com/Vovchykd"><img src="https://github.com/Vovchykd.png?size=64" width="64" height="64" alt="Vovchykd" /><br /><sub>Vovchykd</sub></a></td>
     <td align="center"><a href="https://github.com/yurkila"><img src="https://github.com/yurkila.png?size=64" width="64" height="64" alt="yurkila" /><br /><sub>yurkila</sub></a></td>
@@ -280,9 +281,9 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/eimantasq"><img src="https://github.com/eimantasq.png?size=64" width="64" height="64" alt="eimantasq" /><br /><sub>eimantasq</sub></a></td>
     <td align="center"><a href="https://github.com/ballhtml"><img src="https://github.com/ballhtml.png?size=64" width="64" height="64" alt="ballhtml" /><br /><sub>ballhtml</sub></a></td>
     <td align="center"><a href="https://github.com/onslaugh2"><img src="https://github.com/onslaugh2.png?size=64" width="64" height="64" alt="onslaugh2" /><br /><sub>onslaugh2</sub></a></td>
-    <td align="center"><a href="https://github.com/clubdeportivotenisitas"><img src="https://github.com/clubdeportivotenisitas.png?size=64" width="64" height="64" alt="clubdeportivotenisitas" /><br /><sub>clubdeportivotenisitas</sub></a></td>
   </tr>
   <tr>
+    <td align="center"><a href="https://github.com/clubdeportivotenisitas"><img src="https://github.com/clubdeportivotenisitas.png?size=64" width="64" height="64" alt="clubdeportivotenisitas" /><br /><sub>clubdeportivotenisitas</sub></a></td>
     <td align="center"><a href="https://github.com/hendrikt1479"><img src="https://github.com/hendrikt1479.png?size=64" width="64" height="64" alt="hendrikt1479" /><br /><sub>hendrikt1479</sub></a></td>
     <td align="center"><a href="https://github.com/zaSeplos"><img src="https://github.com/zaSeplos.png?size=64" width="64" height="64" alt="zaSeplos" /><br /><sub>zaSeplos</sub></a></td>
     <td align="center"><a href="https://github.com/HVSik"><img src="https://github.com/HVSik.png?size=64" width="64" height="64" alt="HVSik" /><br /><sub>HVSik</sub></a></td>
@@ -291,7 +292,6 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/vrabi-cv"><img src="https://github.com/vrabi-cv.png?size=64" width="64" height="64" alt="vrabi-cv" /><br /><sub>vrabi-cv</sub></a></td>
     <td align="center"><a href="https://github.com/pletik11-sketch"><img src="https://github.com/pletik11-sketch.png?size=64" width="64" height="64" alt="pletik11-sketch" /><br /><sub>pletik11-sketch</sub></a></td>
     <td align="center"><a href="https://github.com/pivanet"><img src="https://github.com/pivanet.png?size=64" width="64" height="64" alt="pivanet" /><br /><sub>pivanet</sub></a></td>
-    <td align="center"><a href="https://github.com/vyore1980"><img src="https://github.com/vyore1980.png?size=64" width="64" height="64" alt="vyore1980" /><br /><sub>vyore1980</sub></a></td>
     <td align="center"><a href="https://github.com/realjohndo"><img src="https://github.com/realjohndo.png?size=64" width="64" height="64" alt="realjohndo" /><br /><sub>realjohndo</sub></a></td>
   </tr>
   <tr>

@@ -425,6 +425,18 @@ def local_control_options(devcode: Any, field_id: Any) -> dict[str, str] | None:
     return {str(code): str(local) for code, local in options.items()}
 
 
+def local_only_settings(devcode: Any) -> tuple[str, ...]:
+    """Return local settings this devcode's cloud template has no control for.
+
+    Declare one only from a download whose ``control_fields`` lack it. An
+    undeclared pairing would otherwise get a second entity for one setting.
+    """
+    key = _as_devcode(devcode)
+    config = get_devcode_config(key) if key is not None else None
+    declared = config.get("local_only_settings") if config else None
+    return tuple(declared) if isinstance(declared, (tuple, list)) else ()
+
+
 def filter_control_options(
     devcode: int,
     param_id: str,

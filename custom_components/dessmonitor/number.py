@@ -17,10 +17,12 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import DessMonitorDataUpdateCoordinator
 from .const import DOMAIN
 from .control_values import (
-    TRANSPORT_CLOUD,
     cloud_control_snapshot,
+    control_available,
     control_value,
     find_control_value,
+    inverter_value,
+    next_write_transport,
 )
 from .device_support.device_registry import (
     control_enabled_by_default,
@@ -143,6 +145,7 @@ async def _async_build_number_entities(
                     current_values.get(param_id),
                     config.get("unit"),
                     config.get("hint"),
+                    unique_id_suffix=config.get("unique_id_suffix"),
                 )
             )
             known_entities.add(entity_key)
@@ -196,6 +199,8 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         initial_value: str | float | None,
         unit: str | None,
         hint: str | None,
+        *,
+        unique_id_suffix: str | None = None,
     ) -> None:
         """Initialize the number entity."""
         super().__init__(coordinator)
@@ -206,7 +211,7 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         self._api_name = api_name
         self._param_id = param_id
         self._hint = hint
-        self._control_transport = TRANSPORT_CLOUD
+        self._written_through: str | None = None
         self._last_cloud_sample: object = None
         self._last_raw_value = initial_value
         self._value_is_readback = False
@@ -215,8 +220,12 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         # Initialize identity
         device_alias = device_meta.get("alias", "DessMonitor")
         self._attr_name = f"{device_alias} {name}"
-        self._attr_unique_id = f"{device_sn}_{control_entity_suffix(name)}"
-        self._legacy_unique_id = f"{device_sn}_{control_entity_suffix(api_name)}"
+        self._attr_unique_id = (
+            f"{device_sn}_{unique_id_suffix or control_entity_suffix(name)}"
+        )
+        self._legacy_unique_id = (
+            f"{device_sn}_{unique_id_suffix or control_entity_suffix(api_name)}"
+        )
         self._attr_device_info = create_device_info(
             device_sn, device_meta, collector_meta
         )
@@ -249,6 +258,13 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         return self._legacy_unique_id
 
     @property
+    def available(self) -> bool:
+        """Follow the local link where it is this control's only transport."""
+        return super().available and control_available(
+            self.coordinator, self._device_sn, self._param_id
+        )
+
+    @property
     def extra_state_attributes(self) -> dict[str, str]:
         status = "last_known"
         if self.native_value is None:
@@ -258,7 +274,13 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
                 else "not_loaded"
             )
         return {
-            "control_transport": self._control_transport,
+            "control_transport": self._written_through
+            or next_write_transport(
+                self.coordinator,
+                self._device_sn,
+                self._param_id,
+                None if self.native_value is None else str(self.native_value),
+            ),
             "value_status": status,
         }
 
@@ -291,6 +313,7 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
 
     def _value_from_coordinator(self) -> float | None:
         """Read this control from the regular polled device payload when present."""
+        held = self._value_is_readback
         self._value_is_readback = False
         coordinator = cast(DessMonitorDataUpdateCoordinator, self.coordinator)
         stamp, points = cloud_control_snapshot(coordinator, self._device_sn)
@@ -301,6 +324,16 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
                 self._last_cloud_sample = stamp
                 self._last_raw_value = written
                 return self._coerce_value(written)
+        # The inverter's own read-back is ahead of the cloud's value and is
+        # deliberately not cached - see ``control_readback``. When the local
+        # link drops, it stands until the cloud has something newer.
+        readback = inverter_value(coordinator, self._device_sn, self._param_id)
+        if readback is not None or (held and stamp == self._last_cloud_sample):
+            self._last_cloud_sample = stamp
+            self._value_is_readback = True
+            if readback is not None:
+                self._last_raw_value = readback
+            return self._coerce_value(readback)
         if stamp != self._last_cloud_sample:
             self._last_cloud_sample = stamp
             raw = find_control_value(points, self._api_name, self._param_name)
@@ -312,16 +345,6 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
         raw = control_value(
             coordinator.ctrl_value_cache.get(self._device_sn, {}).get(self._param_id)
         )
-        # Only where the cloud has nothing: the inverter's own read-back of a
-        # paired setting, which a hybrid entry with local control on can
-        # answer when the cloud has not (#111). It is deliberately not cached
-        # - see ``control_readback`` - so the cloud's value replaces it the
-        # moment one arrives.
-        if raw is None:
-            readback = getattr(coordinator, "control_readback", None)
-            if readback is not None:
-                raw = control_value(readback(self._device_sn, self._param_id))
-                self._value_is_readback = raw is not None
         if raw is not None:
             self._last_raw_value = raw
         return self._coerce_value(raw)
@@ -397,7 +420,8 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
             # report what was sent.
             written = self._coerce_value(result.value)
             self._attr_native_value = written if written is not None else value
-            self._control_transport = result.transport
+            self._written_through = result.transport
+            self._value_is_readback = False
             self._last_cloud_sample = cloud_control_snapshot(
                 coordinator, self._device_sn
             )[0]
