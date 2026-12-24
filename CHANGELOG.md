@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0-rc.2] - 2026-12-24
+
+Changes since 3.3.0-rc.1. The new local writes have only been tested against simulated inverters.
+
+### Added
+
+- Devcodes 2376 and 6514 (SMG inverters): Output Priority and Charger Source Priority can be written over the local link, and show the inverter's own value. This replaces the read-only `setting_registers` section in the diagnostics. Requested by @TBRoach. Thanks @TBRoach and @vyore1980 for matching every mode to its register value. (#120)
+- PI30 inverters: Max Charging Current can be written over the local link, using the limits the inverter lists. Local-only entries with local control get it as a new control. On devcode 2428 hybrid entries the existing control uses it. Thanks @albertdb. (#123)
+- PI30 inverters: Max AC Charging Current offers limits above 99 A over the local link where the inverter lists them. (#123)
+- Devcode 2428: Charger Source Priority and Battery Re-Charge Voltage are available on hybrid entries. The cloud does not offer them, so they are read and written over the local link only. Requested by @albertdb. (#105)
+- Diagnostics show the value before each local write, and the raw value of a setting that was not recognised. (#123)
+
+All control changes need local control enabled. Existing entity names and ids stay the same.
+
+### Fixed
+
+- Hybrid with local control: paired selects and numbers now show the inverter's value first. After a restart they could show an older cloud value for several minutes. Reported by @DennisAppelman. (#123)
+- `control_transport` shows the transport the next write would use. Until the first write after a restart it always said `cloud`. (#123)
+- Selects list each option once when the platform has several codes for it. (#123)
+
 ## [3.3.0-rc.1] - 2026-12-22
 
 ### Added
@@ -14,22 +34,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Diagnostics now show which cloud endpoint a reading came from and the timestamp of the original record, where known. Sensor attributes are unchanged. (#110)
 - Devcode 2452: Solar Supply Priority can be written over the local link. Requested by @DastardlyBaker. (#121)
 - Devcode 2449: Max AC Charging Current can be written over the local link, and shows the inverter's value when the cloud has none. Thanks @DennisAppelman. (#123)
-- PI30 inverters: Max Charging Current can be written over the local link, using the limits the inverter lists. Local-only entries with local control get it as a new control. On devcode 2428 hybrid entries the existing control uses it and shows the inverter's value when the cloud has none. Thanks @albertdb. (#123)
-- PI30 inverters: Max AC Charging Current offers limits above 99 A over the local link where the inverter lists them. (#123)
-- Diagnostics show the value before each local write, and the raw value of a setting that was not recognised. (#123)
-- Devcodes 2376 and 6514 (SMG inverters): Output Priority and Charger Source Priority can be written over the local link, and show the inverter's own value. Requested by @TBRoach. Thanks @TBRoach and @vyore1980 for matching every mode to its register value. (#120)
-- Devcode 2428: Charger Source Priority and Battery Re-Charge Voltage are available on hybrid entries. The cloud does not offer them, so they are read and written over the local link only. Requested by @albertdb. (#105)
+- Devcode 2428: Max Charging Current shows the inverter's value when the cloud has none. Writes still go through the cloud. Thanks @albertdb. (#123)
+- SMG inverters with local control enabled: diagnostics include the output priority and charging priority registers (301 and 331) and any changes seen since startup. They are only read. (#120)
 
-The control changes need local control enabled, and a hybrid entry except where an entry above names local-only ones. Existing entity names and ids stay the same.
+The three control changes need a hybrid entry with local control enabled. Entity names and ids stay the same.
 
 ### Fixed
 
 - Local mode could drop the connection before the first poll with some collector firmware, because the collector sends extra bytes after an empty reply. These bytes are now skipped, and diagnostics count them as `undeclared_bytes_skipped`. Reported by @andreausu. (#124)
 - A local write is checked a second time if the first check returns a damaged reply or times out. Before, it was sent again through the cloud. (#121)
 - Devcodes 2428 and 2334, hybrid with local control: a reading of exactly 2.0, 15.0 or 25.0, such as a heat sink temperature, could be replaced by the AC charging current limit.
-- Hybrid with local control: paired selects and numbers now show the inverter's value first. After a restart they could show an older cloud value for several minutes. Reported by @DennisAppelman. (#123)
-- `control_transport` shows the transport the next write would use. Until the first write after a restart it always said `cloud`. (#123)
-- Selects list each option once when the platform has several codes for it. (#123)
 
 ## [3.2.0] - 2026-12-20
 
