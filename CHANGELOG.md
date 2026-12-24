@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Diagnostics now show which cloud endpoint a reading came from and the timestamp of the original record, where known. Sensor attributes are unchanged. (#110)
 - Devcode 2452: Solar Supply Priority can be written over the local link. Requested by @DastardlyBaker. (#121)
 - Devcode 2449: Max AC Charging Current can be written over the local link, and shows the inverter's value when the cloud has none. Thanks @DennisAppelman. (#123)
-- Devcode 2428: Max Charging Current shows the inverter's value when the cloud has none. Writes still go through the cloud. Thanks @albertdb. (#123)
+- PI30 inverters: Max Charging Current can be written over the local link, using the limits the inverter lists. Local-only entries with local control get it as a new control. On devcode 2428 hybrid entries the existing control uses it and shows the inverter's value when the cloud has none. Thanks @albertdb. (#123)
+- PI30 inverters: Max AC Charging Current offers limits above 99 A over the local link where the inverter lists them. (#123)
+- Diagnostics show the value before each local write, and the raw value of a setting that was not recognised. (#123)
 - Devcodes 2376 and 6514 (SMG inverters): Output Priority and Charger Source Priority can be written over the local link, and show the inverter's own value. Requested by @TBRoach. Thanks @TBRoach and @vyore1980 for matching every mode to its register value. (#120)
 - Devcode 2428: Charger Source Priority and Battery Re-Charge Voltage are available on hybrid entries. The cloud does not offer them, so they are read and written over the local link only. Requested by @albertdb. (#105)
 

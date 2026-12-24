@@ -82,9 +82,9 @@ PARAMETER_SENSOR_NAMES: set[str] = set()
 # The figures are what this declaration rests on, so they are written out
 # above and asserted against the download in tests/test_devcode_2428.py.
 #
-# ``bat_max_charging_current`` is read and not written: the local setting has
-# no established command. A probe on this devcode carried "080" in the rating
-# reply (#111) against the 80.0 the platform shows here (#123).
+# For ``bat_max_charging_current`` the evidence is a probe on this devcode,
+# whose rating reply carried "080" (#111) against the 80.0 the platform shows
+# here (#123).
 #
 # ``charger_source_priority`` and ``battery_recharge_voltage`` are absent
 # because none of the ten fields in this template is either of them. They are

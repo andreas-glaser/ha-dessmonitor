@@ -448,7 +448,7 @@ nothing is offered.
 | Battery float voltage | `PBFT` | `MCHGV` |
 | AC input range | `PGR` | - |
 | AC output rating frequency | `F` | - |
-| Max charging current | read only | `MCHGC` |
+| Max charging current | `MCHGC`, from 100 A `MNCHGC` | `MCHGC` |
 | Max AC charging current | `MUCHGC` | `MUCHGC` |
 
 SMG inverters have two settings, output priority (register `301`) and battery charging priority (register `331`). They are written on hybrid entries with devcodes 2376 and 6514, through the cloud's existing controls, because the cloud's option list says which modes the inverter has. A local-only entry reads them into the diagnostics download and offers no control. Layouts 3 and 4 are not covered. To add another devcode, change each mode once and attach a diagnostics download per mode.
@@ -562,12 +562,6 @@ A write that fails tells you which of the three things happened:
 Each of these is a command that exists and is left out, with what would settle
 it:
 
-- **Writing the PI30 total max charging current.** The inverter reports this value, and on devcode 2428 a hybrid entry shows it when the cloud has none. Writes go through the cloud because the sources disagree on the local command: `mpp-solar` lists `MNCHGC` as the utility limit, the vendor-derived protocol page lists it as the total. A `QPIRI` reply from before and after one `MNCHGC` write would settle it, and so would the vendor PDF.
-- **A PI30 utility charging limit above 99 A.** Both published tables give
-  that command a unit digit and two current digits. The notes say a limit
-  above 99 A is sent as three digits for the *total* charging current, and
-  nothing says it is for this one. Values above 99 A are left out of the
-  offered list.
 - **The inverter clock (`DAT`).** Sources disagree on whether PI30 takes 12 or
   14 digits, and the PI18 read-back is a `T` query this integration does not
   issue. A vendor protocol document for one model settles it.
