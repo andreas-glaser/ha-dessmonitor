@@ -1,8 +1,7 @@
 """Writable PI30 settings, read back from the inverter's own QPIRI reply.
 
-Every writable entry here is a command the inverter answers ``(ACK`` to and a
-field ``QPIRI`` reports, so a write can be proven rather than assumed. An entry
-marked ``read_only`` is only the reported field. Commands with
+Every entry here is a command the inverter answers ``(ACK`` to and a
+field ``QPIRI`` reports, so a write can be proven rather than assumed. Commands with
 no QPIRI field, and commands two reputable sources describe differently, are
 left out on purpose; ``docs/LOCAL_MODE.md`` names them and what evidence would
 settle each one.
@@ -17,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from .settings import KIND_OPTIONS, KIND_VALUE, LocalSetting, SettingNotWritable
+from .settings import KIND_OPTIONS, KIND_VALUE, LocalSetting
 
 # Parallel-unit number. These commands take one, and a single inverter is unit
 # zero in every example the published tables carry (``MCHGC040`` is unit 0,
@@ -33,10 +32,11 @@ _CLASS_TOLERANCE = 0.15
 # Index of the battery rating voltage in QPIRI, which decides the class above.
 _BATTERY_RATING_INDEX = 7
 
-# Allowed values for the utility charging current are enumerated by the
-# inverter rather than fixed by the protocol.
+# Allowed values for both charging currents are enumerated by the inverter
+# rather than fixed by the protocol.
+QMCHGCR = "QMCHGCR"
 QMUCHGCR = "QMUCHGCR"
-ENUMERATION_QUERIES: tuple[str, ...] = (QMUCHGCR,)
+ENUMERATION_QUERIES: tuple[str, ...] = (QMCHGCR, QMUCHGCR)
 
 # The field QPIRI reports each enumerated setting's current value in.
 _MAX_AC_CHARGING_CURRENT_INDEX = 13
@@ -61,24 +61,28 @@ def _frequency(_setting: LocalSetting, value: str, _r: Mapping[str, str]) -> str
 def _utility_current(
     setting: LocalSetting, value: str, _readback: Mapping[str, str]
 ) -> str:
-    """Encode the utility charging limit as a unit digit and two current digits."""
+    """Encode the utility charging limit in three digits.
+
+    The vendor documents give ``MUCHGC<mnn>`` with a unit digit or
+    ``MUCHGC<nnn>``, which are the same bytes for unit zero, and the MAX
+    document says a limit above 99 A is sent as ``nnn``.
+    """
+    return f"{setting.command}{int(value, 10):03d}"
+
+
+def _total_current(
+    _setting: LocalSetting, value: str, _readback: Mapping[str, str]
+) -> str:
+    """Encode the total charging limit, which has a second command from 100 A.
+
+    The vendor documents agree that both commands set the total limit and that
+    ``MUCHGC`` sets the utility one; mpp-solar describes ``MNCHGC`` as utility
+    (#123). An inverter without ``MCHGC`` refuses it and nothing changes.
+    """
     amps = int(value, 10)
-    if not 0 <= amps <= 99:
-        # Both published tables give this command two current digits. The
-        # protocol notes say a limit above 99 A is sent as three digits for the
-        # *total* charging current, and nothing says it is for this one, so a
-        # guess here would write a different limit than the owner chose.
-        raise SettingNotWritable(
-            f"{setting.name} cannot be set to {amps} A over the local link: this "
-            "command carries two current digits and no published table shows "
-            "the form a higher limit takes"
-        )
-    return f"{setting.command}{_PARALLEL_UNIT}{amps:02d}"
-
-
-def _no_command(setting: LocalSetting, _value: str, _r: Mapping[str, str]) -> str:
-    """Refuse to encode a setting whose command is not established."""
-    raise SettingNotWritable(f"{setting.name} has no verified local command")
+    if amps < 100:
+        return f"MCHGC{amps:03d}"
+    return f"MNCHGC{_PARALLEL_UNIT}{amps:03d}"
 
 
 def battery_class(rating_fields: tuple[str, ...]) -> float | None:
@@ -177,21 +181,16 @@ def settings_for(rating_fields: tuple[str, ...]) -> tuple[LocalSetting, ...]:
             encode=_utility_current,
             unit="A",
             options_from=QMUCHGCR,
-            maximum=99,
         ),
-        # Sources disagree on whether MCHGC or MNCHGC writes the total limit,
-        # so it is read and never written; see docs/LOCAL_MODE.md (#123).
         LocalSetting(
             key="max_charging_current",
             name="Max Charging Current",
-            kind=KIND_VALUE,
+            kind=KIND_OPTIONS,
             index=_MAX_CHARGING_CURRENT_INDEX,
-            command="",
-            encode=_no_command,
+            command="MCHGC",
+            encode=_total_current,
             unit="A",
-            minimum=0,
-            maximum=200,
-            read_only=True,
+            options_from=QMCHGCR,
         ),
     ]
 
@@ -245,7 +244,7 @@ def settings_for(rating_fields: tuple[str, ...]) -> tuple[LocalSetting, ...]:
 
 def parse_enumeration(command: str, data: str) -> tuple[str, ...]:
     """Decode a list of accepted current values from its own inquiry."""
-    if command != QMUCHGCR:
+    if command not in ENUMERATION_QUERIES:
         raise ValueError(f"{command} does not enumerate a setting's values")
     offered = tuple(value for value in data.split() if value.isdigit())
     if not offered:

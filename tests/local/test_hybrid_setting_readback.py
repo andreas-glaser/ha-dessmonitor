@@ -99,7 +99,10 @@ def _hybrid(hass: HomeAssistant, *, control: bool = True, controls=None):
 
 def _snapshot(**reported: str) -> SettingsSnapshot:
     settings = settings_for(tuple(_RATINGS))
-    enumerations = {"QMUCHGCR": ("002", "010", "020", "030", "080")}
+    enumerations = {
+        "QMCHGCR": ("070", "080", "090"),
+        "QMUCHGCR": ("002", "010", "020", "030", "080"),
+    }
     values = {
         setting.key: decoded
         for setting in settings
@@ -617,16 +620,16 @@ def test_the_inverters_own_spelling_is_the_code_kept() -> None:
     assert cloud_option_for(setting, "020", disagreeing, limits) is None
 
 
-async def test_the_total_charging_limit_is_shown_and_written_through_the_cloud(
+async def test_the_total_charging_limit_is_shown_and_written_by_the_inverter(
     hass: HomeAssistant,
 ) -> None:
-    """Devcode 2428: the inverter reports 80 A and no command is certain (#123)."""
+    """Devcode 2428: a limit the inverter does not list stays on the cloud (#123)."""
     coordinator = _hybrid(
         hass,
         controls=_limit(
             "bat_max_charging_current",
             "Max. Charging Current",
-            {"070": "70.0", "080": "80.0", "090": "90.0"},
+            {"070": "70.0", "080": "80.0", "120": "120.0"},
         ),
     )
     cloud = _cloud()
@@ -637,9 +640,13 @@ async def test_the_total_charging_limit_is_shown_and_written_through_the_cloud(
     assert (
         coordinator.control_readback(CLOUD_SERIAL, "bat_max_charging_current") == "80.0"
     )
+    route = coordinator._local_control_route(
+        CLOUD_SERIAL, "bat_max_charging_current", "070"
+    )
+    assert route is not None and route[2:] == ("max_charging_current", "070")
     assert (
         coordinator._local_control_route(
-            CLOUD_SERIAL, "bat_max_charging_current", "070"
+            CLOUD_SERIAL, "bat_max_charging_current", "120"
         )
         is None
     )

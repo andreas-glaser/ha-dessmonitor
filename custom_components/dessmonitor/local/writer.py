@@ -58,6 +58,8 @@ class SettingsSnapshot:
     values: dict[str, str]
     enumerations: dict[str, tuple[str, ...]]
     unreported: tuple[str, ...]
+    # What the inverter sent for a setting whose value was not recognised.
+    unrecognised: dict[str, str] = field(default_factory=dict)
 
     def setting(self, key: str) -> LocalSetting | None:
         """Return one declared setting by its control id."""
@@ -78,6 +80,7 @@ class WriteOutcome:
     acknowledged: bool = False
     verified: bool = False
     reported: str | None = None
+    previous: str | None = None
     error: str | None = None
     elapsed_ms: int = 0
 
@@ -87,6 +90,7 @@ class WriteOutcome:
             "setting": self.key,
             # The vendor command name, without the value it carried.
             "command": self.command,
+            "previous": self.previous,
             "requested": self.requested,
             "acknowledged": self.acknowledged,
             "verified": self.verified,
@@ -171,6 +175,7 @@ class SettingsBackend:
 
         values: dict[str, str] = {}
         unreported: list[str] = []
+        unrecognised: dict[str, str] = {}
         for setting in settings:
             reported = (
                 setting.decode(fields[setting.index], enumerations)
@@ -179,6 +184,8 @@ class SettingsBackend:
             )
             if reported is None:
                 unreported.append(setting.key)
+                if setting.index < len(fields) and fields[setting.index]:
+                    unrecognised[setting.key] = fields[setting.index]
                 continue
             values[setting.key] = reported
         if not values:
@@ -186,7 +193,13 @@ class SettingsBackend:
                 f"{self.rating_command} carried no recognisable setting value",
                 reason="settings_unavailable",
             )
-        return SettingsSnapshot(settings, values, enumerations, tuple(unreported))
+        return SettingsSnapshot(
+            settings,
+            values,
+            {command: offered for command, offered in enumerations.items() if offered},
+            tuple(unreported),
+            unrecognised,
+        )
 
     async def async_write(
         self,
@@ -221,6 +234,7 @@ class SettingsBackend:
         )
         accepted = setting.accept(value, snapshot.enumerations)
         outcome = WriteOutcome(key=key, command=setting.command, requested=accepted)
+        outcome.previous = snapshot.values[key]
 
         try:
             outcome.acknowledged = await self._write(send, device, command_text)
@@ -233,9 +247,11 @@ class SettingsBackend:
         except ProtocolError as err:
             outcome.error = str(err)
 
-        verified = await self._verify(
-            send, device, setting, accepted, snapshot.enumerations
-        )
+        # A list this inverter did not give a moment ago is not asked for again
+        # during the read-back; an empty one is dropped from the result, so the
+        # next refresh does ask.
+        known = dict.fromkeys(self.enumeration_queries, ()) | snapshot.enumerations
+        verified = await self._verify(send, device, setting, accepted, known)
         outcome.reported = verified.values.get(key)
         outcome.verified = outcome.reported is not None and _same_value(
             outcome.reported, accepted

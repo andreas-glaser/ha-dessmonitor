@@ -2380,6 +2380,7 @@ def _local_control_diagnostics(
             ),
             "reported": dict(snapshot.values),
             "not_reported": list(snapshot.unreported),
+            "not_recognised": dict(snapshot.unrecognised),
             "accepted_values": {
                 command: list(values)
                 for command, values in snapshot.enumerations.items()

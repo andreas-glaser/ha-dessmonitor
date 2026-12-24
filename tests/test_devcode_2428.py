@@ -200,7 +200,7 @@ def test_the_charger_priority_is_not_declared() -> None:
     assert local_control_setting(DEVCODE, "bat_charging_source") is None
 
 
-def test_the_total_charging_current_is_paired_for_reading_only() -> None:
+def test_the_total_charging_current_reads_the_same_on_both_sides() -> None:
     """The committed download predates the read-back, so the reply is quoted.
 
     It is the QPIRI answer from this devcode's probe in #111, taken while the
@@ -215,8 +215,8 @@ def test_the_total_charging_current_is_paired_for_reading_only() -> None:
     key = local_control_setting(DEVCODE, "bat_max_charging_current")
     setting = {item.key: item for item in settings_for(tuple(reply))}[key]
 
-    assert setting.read_only is True
-    assert float(setting.decode(reply[setting.index])) == float(
+    offered = {"QMCHGCR": ("070", "080", "090")}
+    assert float(setting.decode(reply[setting.index], offered)) == float(
         _cloud_controls()["bat_max_charging_current"]["value"]
     )
 

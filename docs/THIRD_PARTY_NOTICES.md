@@ -28,7 +28,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-The read-only SMG register implementation uses protocol facts from the
+The SMG register implementation uses protocol facts from the
 published `Modbus_RTU RS232 communication protocol, Version 1.0` distributed
 with [syssi/esphome-smg-ii](https://github.com/syssi/esphome-smg-ii). No code or
 configuration from that GPL-licensed project is included here.
@@ -36,6 +36,8 @@ configuration from that GPL-licensed project is included here.
 [EyeBond Local](https://github.com/groove-max/ha-eybond-local) was reviewed as
 an architectural and interoperability reference. No MPL-licensed source or
 catalog files from that project are included here.
+
+The PI30 charging current commands use protocol facts from the vendor documents `PI30MAX.Communication.Protocol20210217.pdf`, `PI30_Communication-Protocol-20150924-Customer.pdf` and `PI30_HS_MS_MSX_RS232_Protocol_20140822_after_current_upgrade.pdf`, published in [jblance/mpp-solar](https://github.com/jblance/mpp-solar/tree/master/docs/protocols). No code from that project is included here.
 
 The PI18 field layout and firmware format use protocol facts from
 [`PI18_InfiniSolar-V-protocol-20170926`](https://github.com/user-attachments/files/26123288/PI18_InfiniSolar-V-protocol-20170926.pdf),

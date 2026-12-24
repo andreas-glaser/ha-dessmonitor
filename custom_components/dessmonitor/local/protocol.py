@@ -350,7 +350,21 @@ def build_pi30_probe(command: str) -> bytes:
 # Keeping the names here rather than taking whatever string a caller passes
 # means an arbitrary command cannot reach an inverter through this transport.
 PI30_SETTER_COMMANDS = frozenset(
-    ("POP", "PCP", "PBT", "PBCV", "PBDV", "PSDV", "PCVV", "PBFT", "PGR", "F", "MUCHGC")
+    (
+        "POP",
+        "PCP",
+        "PBT",
+        "PBCV",
+        "PBDV",
+        "PSDV",
+        "PCVV",
+        "PBFT",
+        "PGR",
+        "F",
+        "MCHGC",
+        "MNCHGC",
+        "MUCHGC",
+    )
 )
 P17_SETTER_COMMANDS = frozenset(
     ("POP", "PCP", "PSP", "PBT", "PSDV", "MCHGV", "BUCD", "MCHGC", "MUCHGC")
@@ -412,8 +426,9 @@ def build_pi30_poll(command: str) -> bytes:
             "QPIGS",
             "QPIGS2",
             "QMOD",
-            # Enumerates the utility charging limits this inverter accepts, which
-            # is what makes that setting writable at all.
+            # Enumerate the total and utility charging limits this inverter
+            # accepts, which is what makes those settings writable at all.
+            "QMCHGCR",
             "QMUCHGCR",
         }
         and re.fullmatch(r"QED[0-9]{8}", command) is None
