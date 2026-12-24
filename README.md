@@ -15,7 +15,7 @@ Monitor your solar inverter and configure supported settings in Home Assistant t
 - Adjust supported charging priorities, battery settings, and current limits from dashboards and automations.
 - Discover devices on your cloud account and set up the integration through the UI.
 - Read telemetry **locally** off the collector on your own network, every few seconds, with no cloud round trip. Available on compatible hardware; hybrid mode keeps the cloud as a fallback.
-- Change inverter settings **over the local link**, where the inverter reports the setting and confirms the change. Off by default, and on the two ASCII protocols only; see [writing settings over the local link](docs/LOCAL_MODE.md#writing-settings-over-the-local-link).
+- Change inverter settings **over the local link**, where the inverter reports the setting and confirms the change. Off by default, on PI30, PI18 and some SMG inverters; see [writing settings over the local link](docs/LOCAL_MODE.md#writing-settings-over-the-local-link).
 
 ## Contents
 
@@ -150,7 +150,7 @@ In cloud and hybrid modes, supported settings appear as **select**, **number**, 
 
 Available controls, options, and numeric ranges come from the device. Control discovery runs in the background, so settings may appear after the first sensor readings.
 
-Changes go through the cloud API by default. A cloud write is accepted by the platform whether or not the inverter applies it, which the platform never reports. Local control is the opposite: the inverter acknowledges the command and then reports the new value, so a change is only shown as done once it is confirmed. It is off by default, covers the settings the inverter reports on the PI30 and PI18 protocols, and adds no entities to a hybrid installation - there it only carries the write for a control that can be paired with a local setting, falling back to the cloud. See [writing settings over the local link](docs/LOCAL_MODE.md#writing-settings-over-the-local-link).
+Changes go through the cloud API by default. A cloud write is accepted by the platform whether or not the inverter applies it, which the platform never reports. Local control is the opposite: the inverter acknowledges the command and then reports the new value, so a change is only shown as done once it is confirmed. It is off by default, covers the settings the inverter reports on the PI30 and PI18 protocols and the two priorities on some SMG inverters, and adds no entities to a hybrid installation - there it only carries the write for a control that can be paired with a local setting, falling back to the cloud. See [writing settings over the local link](docs/LOCAL_MODE.md#writing-settings-over-the-local-link).
 
 ## Screenshots
 

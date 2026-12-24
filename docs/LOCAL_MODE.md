@@ -5,8 +5,8 @@ through DessMonitor or ShineMonitor. Local telemetry adds a direct path from an
 Eybond-compatible Wi-Fi collector to Home Assistant. It does not require
 inverter firmware changes.
 
-Local mode reads by default. It can also **write** inverter settings, on the
-two ASCII protocols and only when you turn it on; see
+Local mode reads by default. It can also **write** inverter settings, on
+PI30, PI18 and some SMG inverters, and only when you turn it on; see
 [Writing settings over the local link](#writing-settings-over-the-local-link).
 Everything else continues to use the cloud API.
 
@@ -363,8 +363,8 @@ or recorder history. Earlier incorrect readings are not rewritten.
 
 Device detection is bounded and uses read queries only, whether or not local
 control is turned on. Unsupported firmware fails closed instead of guessing
-register layouts. The Modbus helpers still implement function 03 alone: no
-write frame builder for them exists. "SMG / Modbus writes" below says why.
+register layouts. Modbus writes are limited to the two registers listed under
+"Writing settings over the local link".
 
 An explicitly configured tunnel code `2452` tries the P17/PI18 driver first,
 including when the collector reports `258` or `1`. Code `258` is shared by
@@ -450,6 +450,8 @@ nothing is offered.
 | AC output rating frequency | `F` | - |
 | Max charging current | read only | `MCHGC` |
 | Max AC charging current | `MUCHGC` | `MUCHGC` |
+
+SMG inverters have two settings, output priority (register `301`) and battery charging priority (register `331`). They are written on hybrid entries with devcodes 2376 and 6514, through the cloud's existing controls, because the cloud's option list says which modes the inverter has. A local-only entry reads them into the diagnostics download and offers no control. Layouts 3 and 4 are not covered. To add another devcode, change each mode once and attach a diagnostics download per mode.
 
 Two PI18 commands carry two settings at once: `MCHGV` writes the bulk and
 float voltages together, and `BUCD` the re-charge and re-discharge voltages.
@@ -566,7 +568,6 @@ it:
   above 99 A is sent as three digits for the *total* charging current, and
   nothing says it is for this one. Values above 99 A are left out of the
   offered list.
-- **SMG / Modbus writes.** The published protocol document lists output priority at register `301` and battery charging priority at `331`. Firmware in this family varies, and the document stops at `2` for output priority where some inverters also offer `SUB`. With local control enabled, both registers are read every 24 polls and appear in the diagnostics download under `setting_registers`, together with any changes seen since startup. Nothing is written. To help, change the setting on the inverter, wait a few minutes and attach the download to #120.
 - **The inverter clock (`DAT`).** Sources disagree on whether PI30 takes 12 or
   14 digits, and the PI18 read-back is a `T` query this integration does not
   issue. A vendor protocol document for one model settles it.

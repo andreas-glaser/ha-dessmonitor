@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .diagnostics import record_query
+from .modbus import build_write_register_request, parse_write_register_response
 from .protocol import (
     ProtocolError,
     build_p17_poll,
@@ -96,7 +97,7 @@ class WriteOutcome:
 
 
 class SettingsBackend:
-    """Read and write one ASCII protocol's settings, proving each write.
+    """Read and write one protocol's settings, proving each write.
 
     Subclasses supply only the protocol's framing and tables; the sequence
     above is shared so neither protocol can drift away from verifying.
@@ -106,6 +107,10 @@ class SettingsBackend:
     rating_command: str
     separator: str
     enumeration_queries: tuple[str, ...] = ()
+
+    def supports(self, _device: Any) -> bool:
+        """Return whether this device's settings can be read at all."""
+        return True
 
     def settings_for(self, rating_fields: tuple[str, ...]) -> tuple[LocalSetting, ...]:
         """Return the declared settings for this inverter's ratings."""
@@ -118,6 +123,11 @@ class SettingsBackend:
     async def _read(self, send: Any, device: Any, command: str) -> str:
         """Return one reply's data, or raise."""
         raise NotImplementedError
+
+    async def _read_fields(self, send: Any, device: Any) -> tuple[str, ...]:
+        """Return the reported values the settings' indexes point into."""
+        data = await self._read(send, device, self.rating_command)
+        return tuple(value.strip() for value in data.split(self.separator))
 
     async def _write(self, send: Any, device: Any, command_text: str) -> bool:
         """Send one setter and return whether the inverter acknowledged it."""
@@ -137,8 +147,7 @@ class SettingsBackend:
         one transaction at a time and tells us nothing new. A write passes
         them, which is what keeps it to three frames rather than ten.
         """
-        data = await self._read(send, device, self.rating_command)
-        fields = tuple(value.strip() for value in data.split(self.separator))
+        fields = await self._read_fields(send, device)
         settings = self.settings_for(fields)
 
         enumerations: dict[str, tuple[str, ...]] = dict(known_enumerations or {})
@@ -384,6 +393,71 @@ class P17SettingsBackend(SettingsBackend):
             build_p17_setter(command_text, escape_crc=escape_crc),
             escape_crc=escape_crc,
         )
+
+
+class SmgSettingsBackend(SettingsBackend):
+    """SMG settings, each one holding register read and written on its own."""
+
+    protocol = "smg_modbus"
+
+    def __init__(self) -> None:
+        """Bind the SMG tables without importing them at module scope."""
+        from . import smg, smg_settings
+
+        self._smg = smg
+        self._tables = smg_settings
+        self.rating_command = "registers " + " and ".join(
+            str(register) for register in smg_settings.REGISTERS
+        )
+
+    def supports(self, device: Any) -> bool:
+        """Only the legacy register map documents these addresses."""
+        route = self._smg.route_for(device)
+        return bool(route.selected_map == self._smg.LEGACY_REGISTER_MAP)
+
+    def settings_for(self, _rating_fields: tuple[str, ...]) -> tuple[LocalSetting, ...]:
+        """Return the settings the legacy map documents."""
+        return self._tables.SETTINGS
+
+    async def _read_fields(self, send: Any, device: Any) -> tuple[str, ...]:
+        """Read every setting register, or raise at the first silent one."""
+        route = self._smg.route_for(device)
+        values: list[str] = []
+        for register in self._tables.REGISTERS:
+            (value,) = await self._smg.read_holding_registers(
+                send, route, register, 1, attempts=1
+            )
+            values.append(str(value))
+        return tuple(values)
+
+    async def _write(self, send: Any, device: Any, command_text: str) -> bool:
+        """Write one register and require the inverter's acknowledgement."""
+        register, value = (int(part) for part in command_text.split("="))
+        if register not in self._tables.REGISTERS:
+            raise ProtocolError(f"register {register} is not a declared setting")
+        with record_query(
+            self.protocol,
+            "write_register",
+            device.transport_device_code,
+            device.collector_address,
+            device.device_address,
+        ) as attempt:
+            attempt.details = {"start_register": register, "register_count": 1}
+            raw = await send(
+                build_write_register_request(device.device_address, register, value),
+                device.transport_device_code,
+                device.collector_address,
+            )
+            attempt.response_bytes = len(raw)
+            if not raw:
+                raise ProtocolError(
+                    "collector returned an empty inverter response",
+                    reason="empty_response",
+                )
+            parse_write_register_response(
+                raw, slave_address=device.device_address, register=register
+            )
+        return True
 
 
 async def _exchange(
