@@ -289,14 +289,17 @@ class SimulatedSmgCollector:
             assert header.function_code == FC_FORWARD_TO_DEVICE
             assert header.device_code == 1
             assert header.device_address == 0xFF
-            assert len(payload) == 8
             assert int.from_bytes(payload[-2:], "little") == crc16_modbus(payload[:-2])
             slave = payload[0]
             function = payload[1]
             register = int.from_bytes(payload[2:4], "big")
             count = int.from_bytes(payload[4:6], "big")
             self.requests.append((slave, function, register, count, header.device_code))
-            response = self._response(slave, function, register, count)
+            if function == 0x10:
+                response = self._write_response(payload)
+            else:
+                assert len(payload) == 8
+                response = self._response(slave, function, register, count)
             writer.write(
                 encode_header(
                     header.transaction_id,
@@ -308,6 +311,9 @@ class SimulatedSmgCollector:
                 + response
             )
             await writer.drain()
+
+    def _write_response(self, payload: bytes) -> bytes:
+        raise AssertionError("local SMG mode sent a write nobody asked for")
 
     @staticmethod
     def _response(slave: int, function: int, register: int, count: int) -> bytes:

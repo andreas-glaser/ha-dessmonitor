@@ -1,8 +1,8 @@
-"""Strict, read-only Modbus RTU helpers for local inverter drivers.
+"""Strict Modbus RTU helpers for local inverter drivers.
 
-Only function code 0x03 (read holding registers) is intentionally implemented.
-Keeping write frame builders out of this module makes the local-mode safety
-boundary easy to audit.
+Two function codes are implemented: 0x03 reads holding registers, and 0x10
+writes them. The write builder takes one register at a time and does not know
+which registers are safe; ``smg_settings.py`` holds the only list of those.
 """
 
 from __future__ import annotations
@@ -97,6 +97,55 @@ def parse_read_holding_response(
         int.from_bytes(payload[offset : offset + 2], "big")
         for offset in range(0, len(payload), 2)
     )
+
+
+# The error codes the SMG protocol document lists for a refused write.
+_WRITE_REFUSALS = {
+    0x01: "the register is read-only",
+    0x03: "the value is outside the accepted range",
+    0x07: "the setting cannot be changed in the current working mode",
+}
+
+
+def build_write_register_request(
+    slave_address: int, register: int, value: int
+) -> bytes:
+    """Build a Modbus RTU function-16 request that writes one register."""
+    _validate_uint(slave_address, 8, "slave_address")
+    _validate_uint(register, 16, "register")
+    _validate_uint(value, 16, "value")
+    frame = (
+        bytes((slave_address, 0x10))
+        + register.to_bytes(2, "big")
+        + b"\x00\x01\x02"
+        + value.to_bytes(2, "big")
+    )
+    return frame + crc16_modbus(frame).to_bytes(2, "little")
+
+
+def parse_write_register_response(
+    frame: bytes, *, slave_address: int, register: int
+) -> None:
+    """Require an exact acknowledgement of a one-register write, or raise."""
+    if len(frame) < 5:
+        raise ModbusError("Modbus response is too short")
+    if int.from_bytes(frame[-2:], "little") != crc16_modbus(frame[:-2]):
+        raise ModbusError("Modbus response CRC does not match", reason="crc_mismatch")
+    if frame[0] != slave_address:
+        raise ModbusError(
+            f"unexpected Modbus slave address {frame[0]} (expected {slave_address})"
+        )
+    if frame[1] == 0x90 and len(frame) == 5:
+        code = frame[2]
+        raise ModbusError(
+            "the inverter refused the command: "
+            + _WRITE_REFUSALS.get(code, f"Modbus exception code {code}"),
+            reason="modbus_exception",
+            details={"exception_code": code},
+        )
+    expected = bytes((slave_address, 0x10)) + register.to_bytes(2, "big") + b"\x00\x01"
+    if frame[:-2] != expected:
+        raise ModbusError("the inverter answered with something else than this write")
 
 
 def build_read_holding_response(slave_address: int, registers: list[int]) -> bytes:

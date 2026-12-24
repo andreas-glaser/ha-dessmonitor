@@ -93,6 +93,14 @@ PROTECTED_CONTROLS: frozenset[str] = frozenset(
     }
 )
 
+# The platform's option codes are the register values themselves. An owner of
+# an Aninerel 4.2 kW set each mode and registers 301 and 331 followed (#120).
+# Charger code 0 is documented for the register but not on that display.
+LOCAL_CONTROL_OPTION_VALUES: dict[str, dict[str, str]] = {
+    "bse_eybond_ctrl_49": {"0": "0", "1": "1", "2": "2", "3": "3"},
+    "bat_eybond_ctrl_75": {"0": "0", "1": "1", "2": "2", "3": "3"},
+}
+
 
 DEVCODE_CONFIG = {
     "device_info": DEVICE_INFO,
@@ -103,6 +111,7 @@ DEVCODE_CONFIG = {
     "value_transformations": VALUE_TRANSFORMATIONS,
     "parameter_sensor_names": PARAMETER_SENSOR_NAMES,
     "control_value_readings": CONTROL_VALUE_READINGS,
+    "local_control_option_values": LOCAL_CONTROL_OPTION_VALUES,
     "controls_reviewed": CONTROLS_REVIEWED,
     "protected_controls": PROTECTED_CONTROLS,
 }

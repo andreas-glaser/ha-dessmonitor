@@ -1,4 +1,4 @@
-"""Tests for the strict read-only Modbus RTU boundary."""
+"""Tests for the strict Modbus RTU boundary."""
 
 from __future__ import annotations
 
@@ -8,8 +8,10 @@ from custom_components.dessmonitor.local.modbus import (
     ModbusError,
     build_read_holding_request,
     build_read_holding_response,
+    build_write_register_request,
     crc16_modbus,
     parse_read_holding_response,
+    parse_write_register_response,
     to_signed_16,
 )
 
@@ -66,3 +68,48 @@ def test_read_request_bounds_are_enforced() -> None:
         build_read_holding_request(1, 0, 126)
     with pytest.raises(ModbusError):
         build_read_holding_request(1, 0xFFFF, 2)
+
+
+def _frame(text: str) -> bytes:
+    body = bytes.fromhex(text)
+    return body + crc16_modbus(body).to_bytes(2, "little")
+
+
+def test_a_register_write_follows_the_documented_frame() -> None:
+    """The document's example reply is used byte for byte.
+
+    Its example request leaves out the byte count that its own frame table
+    requires, so the request is held to the table.
+    """
+    assert build_write_register_request(1, 320, 2200) == _frame(
+        "01 10 01 40 00 01 02 08 98"
+    )
+    parse_write_register_response(
+        bytes.fromhex("01 10 01 40 00 01 01 e1"), slave_address=1, register=320
+    )
+
+
+@pytest.mark.parametrize(
+    ("frame", "message"),
+    [
+        (_frame("01 90 01"), "read-only"),
+        (_frame("01 90 03"), "outside the accepted range"),
+        (_frame("01 90 07"), "current working mode"),
+        (_frame("01 90 0b"), "exception code 11"),
+        (_frame("02 10 01 2d 00 01"), "slave address"),
+        (_frame("01 10 01 4b 00 01"), "something else"),
+        (_frame("01 10 01 2d 00 02"), "something else"),
+        (_frame("01 03 02 00 01"), "something else"),
+        (_frame("01 10 01 2d 00 01")[:-1] + b"\x00", "CRC"),
+        (b"\x01\x10", "too short"),
+    ],
+)
+def test_only_the_exact_acknowledgement_passes(frame: bytes, message: str) -> None:
+    with pytest.raises(ModbusError, match=message):
+        parse_write_register_response(frame, slave_address=1, register=301)
+
+
+@pytest.mark.parametrize("value", [-1, 0x10000, True])
+def test_a_register_write_refuses_a_value_that_does_not_fit(value) -> None:
+    with pytest.raises(ModbusError):
+        build_write_register_request(1, 301, value)

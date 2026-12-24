@@ -91,6 +91,9 @@ class LocalSetting:
     # It answers for a cloud control the cloud has no value for, is never
     # offered as a local control, and leaves every write on the cloud path.
     read_only: bool = False
+    # Used only through a devcode profile that declares the cloud control's
+    # option codes. It is never offered as a control of its own.
+    declared_only: bool = False
 
     def __post_init__(self) -> None:
         """Reject a declaration that could not be verified after a write."""
@@ -326,6 +329,8 @@ def local_option_for(
         # A profile that declares this control's vocabulary and not this value
         # has said that this option is not one the local command covers.
         return mapped if mapped is not None and mapped in options else None
+    if setting.declared_only:
+        return None
     if setting.unit:
         for candidate in (value, label):
             if not candidate:
@@ -415,9 +420,10 @@ def template_for(
     values: dict[str, str] = {}
     for setting in settings:
         current = readback.get(setting.key)
-        if current is None or setting.read_only:
+        if current is None or setting.read_only or setting.declared_only:
             # Not reported, so a write to it could not be verified, or there
-            # is no command to write it with.
+            # is no command to write it with, or no evidence of which options
+            # this inverter takes.
             continue
         if setting.kind == KIND_OPTIONS:
             options = setting.options_in(enumerations or {})
