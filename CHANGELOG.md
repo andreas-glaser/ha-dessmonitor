@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Devcodes 2376 and 6514 (SMG inverters): Output Priority and Charger Source Priority can be written over the local link, and show the inverter's own value. Requested by @TBRoach. Thanks @TBRoach and @vyore1980 for matching every mode to its register value. (#120)
 - Devcode 2428: Charger Source Priority and Battery Re-Charge Voltage are available on hybrid entries. The cloud does not offer them, so they are read and written over the local link only. Requested by @albertdb. (#105)
 
-The control changes need a hybrid entry with local control enabled. Existing entity names and ids stay the same.
+The control changes need local control enabled, and a hybrid entry except where an entry above names local-only ones. Existing entity names and ids stay the same.
 
 ### Fixed
 
