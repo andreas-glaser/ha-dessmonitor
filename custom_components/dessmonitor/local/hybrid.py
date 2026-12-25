@@ -426,39 +426,52 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             previous = published.get(serial)
             if not isinstance(previous, dict):
                 continue
-            held = {
-                point["title"]: point
-                for point in previous.get("data", [])
-                if isinstance(point, dict)
-                and point.get("title") not in _UNHELD_TITLES
-                and "title" in point
-            }
+            devcode = payload.get("device", {}).get("devcode")
+            by_title: dict[str, dict[str, Any]] = {}
+            by_sensor: dict[str, dict[str, Any]] = {}
+            for point in previous.get("data", []):
+                if not isinstance(point, dict) or "title" not in point:
+                    continue
+                if point["title"] in _UNHELD_TITLES:
+                    continue
+                by_title[point["title"]] = point
+                by_sensor.setdefault(_sensor_key(devcode, point["title"]), point)
             for point in payload.get("data", []):
                 if not isinstance(point, dict):
                     continue
-                title = point.get("title")
+                title = point.get("title", "")
+                # The overlay publishes a reading under the local driver's
+                # title, "State of Charge" where devcode 2449's cloud payload
+                # says "Battery Capacity" (#99). The exact title goes first,
+                # because two cloud titles can reach one sensor with different
+                # values.
+                previous_point = by_title.get(title) or by_sensor.get(
+                    _sensor_key(devcode, title)
+                )
                 if (
                     title in _UNHELD_TITLES
-                    or title not in held
+                    or previous_point is None
                     or (
                         (
                             serial in self._qed_readings
                             or serial in self._legacy_qed_devices
                         )
-                        and _is_daily_energy(
-                            payload.get("device", {}).get("devcode"), title
-                        )
+                        and _is_daily_energy(devcode, title)
                     )
                     or point.get("sample_source") in ("Local", "Held Local")
                     or point.get("optional_cloud_selected")
                 ):
                     continue
-                previous_point = held[title]
                 if previous.get("clears_local_on_failure") and previous_point.get(
                     "sample_source"
                 ) in ("Local", "Held Local"):
                     continue
+                # A value travels with its own title and unit: the two sources
+                # may report one quantity on different scales.
+                point["title"] = previous_point["title"]
                 point["val"] = previous_point.get("val")
+                if "unit" in previous_point:
+                    point["unit"] = previous_point["unit"]
                 for key in ("sample_timestamp", "sample_source", "cloud_provenance"):
                     point.pop(key, None)
                     if key in previous_point:
@@ -1567,6 +1580,16 @@ def _sole_device_match(
     return local_serial, local_payload
 
 
+def _sensor_key(raw_device_code: Any, title: Any) -> str:
+    """Return what a reading is matched on when two sources name it differently."""
+    text = str(title).strip()
+    try:
+        device_code = int(raw_device_code)
+    except (TypeError, ValueError):
+        device_code = 0
+    return (map_sensor_title(device_code, text) if device_code else text).casefold()
+
+
 def _merge_data_points(
     cloud_points: list[dict[str, Any]],
     local_points: list[dict[str, Any]],
@@ -1575,23 +1598,16 @@ def _merge_data_points(
     device_source: str = "Local",
 ) -> list[dict[str, Any]]:
     """Prefer normalized local values while retaining cloud-only measurements."""
-    try:
-        device_code = int(raw_device_code)
-    except (TypeError, ValueError):
-        device_code = 0
 
     def key_for(point: dict[str, Any]) -> str:
-        title = str(point.get("title", "")).strip()
-        return (
-            map_sensor_title(device_code, title) if device_code else title
-        ).casefold()
+        return _sensor_key(raw_device_code, point.get("title", ""))
 
     today = dt_util.now().date().isoformat()
     qed = next((point for point in local_points if point.get("qed_day") == today), None)
     local_by_key: dict[str, dict[str, Any]] = {}
     for point in local_points:
         if "qed_day" in point or (
-            qed is not None and _is_daily_energy(device_code, point.get("title"))
+            qed is not None and _is_daily_energy(raw_device_code, point.get("title"))
         ):
             continue
         key = key_for(point)
@@ -1603,7 +1619,7 @@ def _merge_data_points(
     result: list[dict[str, Any]] = []
     overlaid: set[str] = set()
     for point in cloud_points:
-        if qed is not None and _is_daily_energy(device_code, point.get("title")):
+        if qed is not None and _is_daily_energy(raw_device_code, point.get("title")):
             result.append({**qed, "title": point["title"]})
             continue
         key = key_for(point)
