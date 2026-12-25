@@ -113,3 +113,19 @@ def test_only_the_exact_acknowledgement_passes(frame: bytes, message: str) -> No
 def test_a_register_write_refuses_a_value_that_does_not_fit(value) -> None:
     with pytest.raises(ModbusError):
         build_write_register_request(1, 301, value)
+
+
+@pytest.mark.parametrize(
+    ("code", "reason"),
+    [(1, "write_refused"), (3, "write_refused"), (7, "write_refused")]
+    + [(5, "modbus_exception"), (6, "modbus_exception")],
+)
+def test_only_a_documented_code_means_the_write_was_dropped(code, reason) -> None:
+    """Code 5 is "accepted, still processing", so the read-back must wait."""
+    body = bytes((1, 0x90, code))
+    frame = body + crc16_modbus(body).to_bytes(2, "little")
+
+    with pytest.raises(ModbusError) as error:
+        parse_write_register_response(frame, slave_address=1, register=301)
+
+    assert error.value.reason == reason

@@ -20,6 +20,7 @@ from custom_components.dessmonitor.support_report import (
     UNSUPPORTED,
     build_support_report,
     is_identifier_name,
+    without_identifying_values,
     report_checksum,
     short_identity,
 )
@@ -243,6 +244,16 @@ def test_a_control_whose_identifying_name_is_only_its_id_is_blanked() -> None:
     )
 
     assert report["control_fields"][0]["value"] == ""
+
+
+def test_a_password_that_was_never_read_still_says_so() -> None:
+    """Blank means redacted, and the download counts the unread ones."""
+    fields = without_identifying_values(
+        {"Password input": {"value": "Not read"}, "User password": {"value": "7391"}}
+    )
+
+    assert fields["Password input"]["value"] == "Not read"
+    assert fields["User password"]["value"] == ""
 
 
 def test_the_module_loads_without_the_integration_package() -> None:

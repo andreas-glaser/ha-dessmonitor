@@ -134,6 +134,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         self._cumulative_high: dict[tuple[str, str], tuple[float, Any]] = {}
         self._qed_readings: dict[str, tuple[str, float]] = {}
         self._legacy_qed_devices: set[str] = set()
+        self._qed_unsaved = False
         self._qed_cloud_high: dict[str, tuple[str, float]] = {}
         self._qed_store: Store[dict[str, list[str | float | None]]] = entry_store(
             hass, entry_id, STORE_DAILY_ENERGY
@@ -201,6 +202,10 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         for result in results:
             if isinstance(result, Exception):
                 _LOGGER.warning("Local telemetry shutdown failed: %s", result)
+        if self._qed_unsaved:
+            # Written now, because a save still waiting would bring the file
+            # back after a removed entry's files were deleted.
+            await self._qed_store.async_save(self._qed_records())
         await super().async_shutdown()
 
     async def _async_update_data(self) -> dict[str, Any]:
@@ -386,19 +391,22 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                 point.update(val=value, unit="kWh")
                 point.pop("cloud_provenance", None)
         if changed:
-            self._qed_store.async_delay_save(
-                lambda: {
-                    **{
-                        serial: [None, None, "qed_capable"]
-                        for serial in self._legacy_qed_devices
-                    },
-                    **{
-                        serial: [day, value, "local_qed"]
-                        for serial, (day, value) in self._qed_readings.items()
-                    },
-                },
-                10,
-            )
+            self._qed_unsaved = True
+            self._qed_store.async_delay_save(self._qed_records, 10)
+
+    def _qed_records(self) -> dict[str, list[str | float | None]]:
+        """Return the daily energy readings as they are stored."""
+        self._qed_unsaved = False
+        return {
+            **{
+                serial: [None, None, "qed_capable"]
+                for serial in self._legacy_qed_devices
+            },
+            **{
+                serial: [day, value, "local_qed"]
+                for serial, (day, value) in self._qed_readings.items()
+            },
+        }
 
     def _hold_published_readings(self, merged: dict[str, Any]) -> dict[str, Any]:
         """Keep the published values when neither transport is live.
