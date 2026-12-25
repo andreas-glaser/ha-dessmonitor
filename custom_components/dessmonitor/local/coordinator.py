@@ -38,6 +38,7 @@ from ..sensor_titles import resolve_sensor_key, sensor_unit
 from .announcer import CollectorAnnouncer
 from .diagnostics import ProbeDiagnostics
 from .discovery import inverter_addresses
+from .driver_memory import DriverMemory
 from .drivers import (
     LocalDevice,
     LocalDriver,
@@ -115,10 +116,17 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
 
     is_local = True
 
-    def __init__(self, hass: HomeAssistant, entry_data: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry_data: dict[str, Any],
+        *,
+        driver_memory: DriverMemory | None = None,
+    ) -> None:
         """Initialize local services without opening sockets."""
         super().__init__(hass, _LOGGER, name=f"{DOMAIN}_local", always_update=False)
         self._entry_data = entry_data
+        self._driver_memory = driver_memory
         self._device_address = entry_data.get(
             CONF_LOCAL_DEVICE_ADDRESS, DEFAULT_LOCAL_DEVICE_ADDRESS
         )
@@ -623,6 +631,8 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         """
         probe = ProbeDiagnostics()
         self._probe = probe
+        memory = self._driver_memory
+        collector_ip = self._entry_data[CONF_LOCAL_COLLECTOR_IP]
         try:
             driver, devices = await discover_supported_devices(
                 self._send_command,
@@ -637,6 +647,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 max_address=_MAX_DEVICE_ADDRESS,
                 device_address=self._device_address,
                 preferred_driver_key=self._driver.key if self._driver else None,
+                remembered_driver_key=memory.recall(collector_ip) if memory else None,
             )
         except (TimeoutError, ProtocolError) as err:
             self._failed_probe = probe
@@ -670,6 +681,8 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                 "Inverter discovery succeeded but status polling failed"
             )
         self._note_inverter_answered()
+        if memory is not None:
+            await memory.async_remember(collector_ip, driver.key)
         await self._refresh_settings(cycle=0)
         self.async_set_updated_data(self._coordinator_data())
 

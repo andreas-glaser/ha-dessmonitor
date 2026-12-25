@@ -77,6 +77,12 @@ from .device_support import (
     needs_parameter_fetch,
 )
 from .sensor_titles import lifetime_key_for, reading_float, sensor_display_name
+from .storage import (
+    STORE_AUTH,
+    STORE_CLOUD_SNAPSHOT,
+    async_remove_entry_stores,
+    entry_store,
+)
 from .summary_history import migrate_replaced_summary_sensors
 from .support_report import PARTIAL as SUPPORT_PARTIAL
 from .support_report import SUPPORTED as SUPPORT_SUPPORTED
@@ -291,8 +297,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def _async_setup_local_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a non-blocking, read-only local collector entry."""
     from .local.coordinator import DessMonitorLocalCoordinator
+    from .local.driver_memory import DriverMemory
 
-    coordinator = DessMonitorLocalCoordinator(hass, {**entry.data, **entry.options})
+    memory = DriverMemory(hass, entry.entry_id)
+    await memory.async_load()
+    coordinator = DessMonitorLocalCoordinator(
+        hass, {**entry.data, **entry.options}, driver_memory=memory
+    )
     try:
         await coordinator.async_setup()
     except OSError as err:
@@ -314,7 +325,7 @@ def _create_api_client(hass: HomeAssistant, entry: ConfigEntry) -> DessMonitorAP
 
     api_profile = resolve_api_profile(entry.data)
 
-    store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}_{entry.entry_id}_auth")
+    store = entry_store(hass, entry.entry_id, STORE_AUTH)
 
     return DessMonitorAPI(
         username=username,
@@ -453,6 +464,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete what was stored for an entry the owner removed."""
+    await async_remove_entry_stores(hass, entry.entry_id)
+
+
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload config entry when options change."""
     _LOGGER.info("Reloading DessMonitor integration due to configuration changes")
@@ -540,7 +556,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         # support_report; see record_observed_values (#63, item 2).
         self.observed_reading_values: dict[str, dict[str, dict[str, Any]]] = {}
         self._cloud_snapshot_store: Store[dict[str, Any]] | None = (
-            Store(hass, 1, f"{DOMAIN}_{entry_id}_cloud_snapshot") if entry_id else None
+            entry_store(hass, entry_id, STORE_CLOUD_SNAPSHOT) if entry_id else None
         )
         # The last control field list the cloud gave for each device, kept
         # beside the cached snapshot it belongs to, and the devices currently
