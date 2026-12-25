@@ -522,6 +522,57 @@ async def test_diagnostics_report_the_control_values_the_entities_show(
     assert config["Backlight Control"]["value"] == "Not read"
 
 
+async def test_no_section_of_a_download_carries_an_inverter_password(
+    hass: HomeAssistant,
+) -> None:
+    """The settings menu code is a control on devcode 2537, and was printed (#126).
+
+    The device download repeats the control values outside the signed report,
+    so the serial number devcode 567 offers as a control has to go there too.
+    """
+    secrets = {"password_input": "73915", "sn": "ESN-0001", "user_password": "48260"}
+    coordinator = MagicMock()
+    coordinator.data = {
+        "SN-1": {
+            "collector": {"pn": "PN-1"},
+            "device": {"devcode": 2537, "devaddr": 1, "alias": "Inverter"},
+            "data": [
+                {"title": "Battery Voltage", "val": "53.1", "unit": "V"},
+                {"title": "Password setting", "val": "61847", "unit": ""},
+            ],
+        }
+    }
+    coordinator.ctrl_value_cache = {"SN-1": {**secrets, "capacity": "400"}}
+    coordinator.api.get_device_control_fields = AsyncMock(
+        return_value={
+            "Password input": {"id": "password_input", "type": "value"},
+            "User password setting value": {"id": "user_password", "type": "value"},
+            "Device e-SN": {"id": "sn", "type": "value"},
+            "Battery nominal capacity": {"id": "capacity", "type": "value"},
+        }
+    )
+    coordinator.api.get_device_parameters = AsyncMock(
+        return_value={"Menu password now": {"value": "52093", "unit": ""}}
+    )
+    entry = MagicMock()
+    entry.entry_id = "entry-1"
+    entry.data, entry.options = {}, {}
+    hass.data[DOMAIN] = {"entry-1": coordinator}
+    device = DeviceEntry(identifiers={(DOMAIN, "SN-1")})
+
+    downloads = (
+        await diagnostics_platform.async_get_device_diagnostics(hass, entry, device),
+        await diagnostics_platform.async_get_config_entry_diagnostics(hass, entry),
+    )
+
+    for download in downloads:
+        text = json.dumps(download, default=str)
+        for secret in (*secrets.values(), "61847", "52093"):
+            assert secret not in text
+        assert "Password input" in text
+    assert downloads[0]["configuration"]["Battery nominal capacity"]["value"] == "400"
+
+
 async def test_hub_diagnostics_do_not_disclose_local_network_addresses(
     hass: HomeAssistant,
 ) -> None:

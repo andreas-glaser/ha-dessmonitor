@@ -87,6 +87,7 @@ from .support_report import (
     record_observed_values,
     report_checksum,
     short_identity,
+    without_identifying_values,
 )
 
 PLATFORMS: list[Platform] = [
@@ -2283,7 +2284,10 @@ def _categorize_device_data(
         elif any(keyword in normalized_title for keyword in STATUS_KEYWORDS):
             status[title] = {"value": value, "unit": unit}
 
-    return configuration, status
+    return (
+        without_identifying_values(configuration),
+        without_identifying_values(status),
+    )
 
 
 def _cloud_readings_under_overlay(
@@ -2515,7 +2519,13 @@ async def _fetch_control_details(
         len(device_parameters),
         device_sn,
     )
-    return formatted_fields, device_parameters, control_error
+    # Blanked here because the caller puts these into several sections of the
+    # download, and only the signed report did it for itself (#126).
+    return (
+        without_identifying_values(formatted_fields),
+        without_identifying_values(device_parameters),
+        control_error,
+    )
 
 
 def _known_control_values(

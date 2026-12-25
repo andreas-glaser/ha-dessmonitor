@@ -189,6 +189,10 @@ def test_the_checksum_covers_the_report_it_ships_with() -> None:
         ("Device e-SN", True),
         ("e-SN", True),
         ("sn", True),
+        # Settings menu codes, spelled the ways devcodes 2537 and 518 do.
+        ("Password input", True),
+        ("User password setting value", True),
+        ("hml_password_setting", True),
         ("Battery Voltage", False),
         ("Grid frequency", False),
     ],
