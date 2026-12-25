@@ -323,7 +323,7 @@ class SettingsBackend:
                 return False
             except ProtocolError as err:
                 outcome.error = str(err)
-                return err.reason == "modbus_exception"
+                return err.reason == "write_refused"
             if outcome.acknowledged:
                 return False
         return True

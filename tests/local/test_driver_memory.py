@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.dessmonitor.const import (
     CONF_LOCAL_COLLECTOR_IP,
@@ -18,8 +23,12 @@ from custom_components.dessmonitor.const import (
 )
 from custom_components.dessmonitor.local.coordinator import DessMonitorLocalCoordinator
 from custom_components.dessmonitor.local.driver_memory import DriverMemory
-from custom_components.dessmonitor.storage import entry_store
+from custom_components.dessmonitor.storage import (
+    async_remove_entry_stores,
+    entry_store,
+)
 from tests.local.test_coordinator import SimulatedCollector, _wait_until
+from tests.local.test_hybrid import _hybrid_coordinator
 
 pytestmark = pytest.mark.usefixtures("socket_enabled")
 
@@ -109,3 +118,23 @@ def test_only_a_listed_store_can_be_opened(hass: HomeAssistant) -> None:
     """A store missing from the list would outlive its entry."""
     with pytest.raises(ValueError):
         entry_store(hass, "entry-1", "something_new")
+
+
+async def test_a_waiting_save_does_not_bring_a_removed_file_back(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """The daily energy is saved ten seconds late, which can be after removal."""
+    coordinator = _hybrid_coordinator(hass)
+    store = f"{DOMAIN}_hybrid-test_qed"
+    coordinator._qed_readings = {"SN": ("2026-12-26", 4.5)}
+    coordinator._qed_unsaved = True
+    coordinator._qed_store.async_delay_save(coordinator._qed_records, 10)
+
+    await coordinator.async_shutdown()
+    # Kept for a reload, which stops the entry in the same way.
+    assert hass_storage[store]["data"] == {"SN": ["2026-12-26", 4.5, "local_qed"]}
+
+    await async_remove_entry_stores(hass, "hybrid-test")
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=30))
+    await hass.async_block_till_done()
+    assert store not in hass_storage

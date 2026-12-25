@@ -140,7 +140,9 @@ def parse_write_register_response(
         raise ModbusError(
             "the inverter refused the command: "
             + _WRITE_REFUSALS.get(code, f"Modbus exception code {code}"),
-            reason="modbus_exception",
+            # Other codes do not say the write was dropped: 5 means it is
+            # still being processed.
+            reason="write_refused" if code in _WRITE_REFUSALS else "modbus_exception",
             details={"exception_code": code},
         )
     expected = bytes((slave_address, 0x10)) + register.to_bytes(2, "big") + b"\x00\x01"

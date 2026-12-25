@@ -785,7 +785,7 @@ async def test_qed_uses_existing_daily_entity_and_holds_only_for_its_day(
         {CONF_LOCAL_COLLECTOR_IP: "192.168.1.50", CONF_LOCAL_LISTEN_IP: "127.0.0.1"},
         "qed-test",
     )
-    coordinator._qed_store = MagicMock()
+    coordinator._qed_store = MagicMock(async_save=AsyncMock())
     cloud = _cloud_payload()
     local = _local_payload()
     device = cloud["CLOUD-SERIAL"]
@@ -835,7 +835,7 @@ async def test_live_undated_cloud_after_midnight_cannot_block_first_qed(
     hass, monkeypatch
 ):
     coordinator = _hybrid_coordinator(hass)
-    coordinator._qed_store = MagicMock()
+    coordinator._qed_store = MagicMock(async_save=AsyncMock())
     today = datetime(2026, 12, 6, 0, 0, 11)
     monkeypatch.setattr(hybrid.dt_util, "now", lambda: today)
     coordinator._qed_readings["CLOUD-SERIAL"] = ("2026-12-05", 23.6)
@@ -900,7 +900,7 @@ async def test_live_undated_cloud_after_midnight_cannot_block_first_qed(
 
 async def test_device_without_qed_keeps_undated_cloud_daily_energy(hass, monkeypatch):
     coordinator = _hybrid_coordinator(hass)
-    coordinator._qed_store = MagicMock()
+    coordinator._qed_store = MagicMock(async_save=AsyncMock())
     monkeypatch.setattr(hybrid.dt_util, "now", lambda: datetime(2026, 12, 6, 0, 0, 11))
     cloud, local = _cloud_payload(), _local_payload()
     daily = {"title": "energyToday", "val": "23.6", "unit": "kWh"}
@@ -929,7 +929,7 @@ async def test_device_without_qed_keeps_undated_cloud_daily_energy(hass, monkeyp
 
 async def test_qed_dated_cloud_fallback_is_not_persisted_as_local(hass, monkeypatch):
     coordinator = _hybrid_coordinator(hass)
-    coordinator._qed_store = MagicMock()
+    coordinator._qed_store = MagicMock(async_save=AsyncMock())
     monkeypatch.setattr(
         hybrid.dt_util, "now", lambda: datetime(2026, 12, 6, 13, tzinfo=timezone.utc)
     )
@@ -999,7 +999,7 @@ async def test_qed_store_skips_invalid_records_at_startup(hass):
     coordinator = _hybrid_coordinator(hass)
     coordinator.async_setup_cloud_cache = AsyncMock()
     coordinator.local.async_setup = AsyncMock()
-    coordinator._qed_store = MagicMock()
+    coordinator._qed_store = MagicMock(async_save=AsyncMock())
     coordinator._qed_store.async_load = AsyncMock(
         return_value={
             "ok": ["2026-12-05", 23.6, "local_qed"],

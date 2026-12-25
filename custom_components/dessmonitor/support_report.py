@@ -62,6 +62,10 @@ _LOCAL_TRANSPORT_NOTE = (
     "protocol, which is a different report from devcode support."
 )
 
+# A control this integration has no value for. It is not the same as a value of
+# zero or an empty setting, and a support file has to say which it means.
+UNREAD = "Not read"
+
 # Readings the integration publishes as an entity attribute rather than as a
 # sensor of their own, so they are not dropped and must not be counted as such.
 _ATTRIBUTE_READINGS = {"timestamp"}
@@ -601,7 +605,13 @@ def without_identifying_values(fields: Mapping[str, Any]) -> dict[str, Any]:
         # serial is advertised as a control named "Device e-SN" with the id
         # "sn", and matching on the name alone let it through (#89).
         if is_identifier_name(str(name)) or is_identifier_name(str(row.get("id", ""))):
-            row.update({key: "" for key in ("val", "value") if key in row})
+            row.update(
+                {
+                    key: ""
+                    for key in ("val", "value")
+                    if row.get(key) not in (None, UNREAD)
+                }
+            )
         result[name] = row
     return result
 
