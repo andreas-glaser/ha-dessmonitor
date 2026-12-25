@@ -76,6 +76,11 @@ class Pi30Inverter:
         self.apply = apply
         self.commands: list[str] = []
         self.timeout_commands: set[str] = set()
+        # Command names this firmware answers NAK to, and what its next rating
+        # reply says in field 13 after one.
+        self.refused: tuple[str, ...] = ()
+        self.after_refusal: str | None = None
+        self._glitch: str | None = None
         self.offered = "002 010 020 030"
         self.offered_total = "010 080 100 110"
 
@@ -85,7 +90,10 @@ class Pi30Inverter:
         if text in self.timeout_commands:
             raise TimeoutError(text)
         if text == "QPIRI":
-            return self._data(" ".join(self.fields))
+            fields = list(self.fields)
+            if self._glitch is not None:
+                fields[13], self._glitch = self._glitch, None
+            return self._data(" ".join(fields))
         if text == "QMUCHGCR":
             return self._data(self.offered)
         if text == "QMCHGCR":
@@ -97,9 +105,12 @@ class Pi30Inverter:
         return content + _crc(content) + b"\r"
 
     def _setter(self, text: str) -> bytes:
-        if self.ack and self.apply:
+        ack = self.ack and not text.startswith(self.refused or ("-",))
+        if ack and self.apply:
             self._apply(text)
-        content = b"(ACK" if self.ack else b"(NAK"
+        if not ack:
+            self._glitch = self.after_refusal
+        content = b"(ACK" if ack else b"(NAK"
         return content + _crc(content) + b"\r"
 
     def _apply(self, text: str) -> None:
@@ -528,6 +539,91 @@ async def test_the_total_charging_limit_leaves_the_utility_limit_alone(amps) -> 
     assert outcome.verified is True
     assert outcome.previous == "010"
     assert [i for i, value in enumerate(inverter.fields) if value != before[i]] == [14]
+
+
+def _setters(inverter) -> list[str]:
+    return [command for command in inverter.commands if not command.startswith("Q")]
+
+
+async def test_a_refused_total_limit_is_tried_in_its_other_form() -> None:
+    """A devcode 2428 inverter lists 070 and refuses MCHGC070 (#123)."""
+    inverter = Pi30Inverter()
+    inverter.refused = ("MCHGC",)
+    backend, device = _fixture(inverter)
+    before = list(inverter.fields)
+
+    outcome, snapshot = await backend.async_write(
+        inverter.send, device, "max_charging_current", "080"
+    )
+
+    assert _setters(inverter) == ["MCHGC080", "MNCHGC0080"]
+    assert outcome.verified is True
+    assert outcome.error is None
+    assert outcome.command == "MCHGC, MNCHGC"
+    assert snapshot.values["max_charging_current"] == "080"
+    assert [i for i, value in enumerate(inverter.fields) if value != before[i]] == [14]
+
+
+@pytest.mark.parametrize("amps", ["080", "110"])
+async def test_an_accepted_total_limit_is_sent_once(amps) -> None:
+    inverter = Pi30Inverter()
+    backend, device = _fixture(inverter)
+
+    await backend.async_write(inverter.send, device, "max_charging_current", amps)
+
+    assert len(_setters(inverter)) == 1
+
+
+async def test_an_unanswered_total_limit_is_not_followed_by_another_command() -> None:
+    """Only a refusal says the first command did nothing."""
+    inverter = Pi30Inverter()
+    inverter.timeout_commands.add("MCHGC080")
+    backend, device = _fixture(inverter)
+
+    outcome, _ = await backend.async_write(
+        inverter.send, device, "max_charging_current", "080"
+    )
+
+    assert _setters(inverter) == ["MCHGC080"]
+    assert outcome.verified is False
+
+
+async def test_a_refused_write_keeps_the_values_read_before_it() -> None:
+    """The first reply after a refusal had 188 A in the utility limit (#123)."""
+    inverter = Pi30Inverter()
+    inverter.refused = ("MUCHGC",)
+    inverter.after_refusal = "188"
+    backend, device = _fixture(inverter)
+
+    outcome, snapshot = await backend.async_write(
+        inverter.send, device, "max_ac_charging_current", "030"
+    )
+
+    assert outcome.verified is False
+    assert outcome.error == "the inverter refused the command"
+    assert snapshot.values["max_ac_charging_current"] == "010"
+    assert outcome.ratings_before.split()[13] == "10"
+    assert outcome.ratings_after.split()[13] == "188"
+    # One read before the command and one after: nothing has to settle.
+    assert inverter.commands.count("QPIRI") == 2
+
+
+async def test_a_refusal_stands_when_the_read_after_it_fails() -> None:
+    inverter = Pi30Inverter(ack=False)
+    backend, device = _fixture(inverter)
+
+    async def send(payload: bytes, code: int, address: int) -> bytes:
+        if _setters(inverter):
+            raise TimeoutError("no reply")
+        return await inverter.send(payload, code, address)
+
+    outcome, snapshot = await backend.async_write(
+        send, device, "output_source_priority", "2"
+    )
+
+    assert outcome.error == "the inverter refused the command"
+    assert outcome.ratings_after is None
+    assert snapshot.values["output_source_priority"] == "0"
 
 
 async def test_a_value_that_is_not_recognised_is_kept_for_the_download() -> None:
