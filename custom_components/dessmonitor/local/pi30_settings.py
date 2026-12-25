@@ -82,6 +82,23 @@ def _total_current(
     amps = int(value, 10)
     if amps < 100:
         return f"MCHGC{amps:03d}"
+    return _long_total_current(amps)
+
+
+def _total_current_alternative(
+    _setting: LocalSetting, value: str, _readback: Mapping[str, str]
+) -> str | None:
+    """Return the four-digit form for a limit that is first sent as ``MCHGC``.
+
+    A devcode 2428 inverter refused ``MCHGC070`` and ``MCHGC060`` while listing
+    both values as accepted (#123).
+    """
+    amps = int(value, 10)
+    return _long_total_current(amps) if amps < 100 else None
+
+
+def _long_total_current(amps: int) -> str:
+    """Encode the total charging limit with a unit digit and three more."""
     return f"MNCHGC{_PARALLEL_UNIT}{amps:03d}"
 
 
@@ -189,6 +206,7 @@ def settings_for(rating_fields: tuple[str, ...]) -> tuple[LocalSetting, ...]:
             index=_MAX_CHARGING_CURRENT_INDEX,
             command="MCHGC",
             encode=_total_current,
+            encode_alternative=_total_current_alternative,
             unit="A",
             options_from=QMCHGCR,
         ),

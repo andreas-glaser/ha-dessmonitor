@@ -33,7 +33,7 @@ from .protocol import (
     build_pi30_setter,
     parse_p17_response,
 )
-from .settings import LocalSetting, SettingNotWritable, template_for
+from .settings import LocalSetting, SettingNotWritable, command_name, template_for
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,6 +60,8 @@ class SettingsSnapshot:
     unreported: tuple[str, ...]
     # What the inverter sent for a setting whose value was not recognised.
     unrecognised: dict[str, str] = field(default_factory=dict)
+    # The rating reply this was decoded from. It carries no identifiers.
+    ratings: str = ""
 
     def setting(self, key: str) -> LocalSetting | None:
         """Return one declared setting by its control id."""
@@ -83,6 +85,10 @@ class WriteOutcome:
     previous: str | None = None
     error: str | None = None
     elapsed_ms: int = 0
+    # The rating replies around the write, to tell a refusal from a reply that
+    # was decoded wrongly (#123).
+    ratings_before: str | None = None
+    ratings_after: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return JSON-ready evidence for the diagnostics download."""
@@ -97,6 +103,8 @@ class WriteOutcome:
             "reported": self.reported,
             "error": self.error,
             "elapsed_ms": self.elapsed_ms,
+            "ratings_before": self.ratings_before,
+            "ratings_after": self.ratings_after,
         }
 
 
@@ -109,7 +117,7 @@ class SettingsBackend:
 
     protocol: str
     rating_command: str
-    separator: str
+    separator: str = " "
     enumeration_queries: tuple[str, ...] = ()
 
     def supports(self, _device: Any) -> bool:
@@ -199,6 +207,7 @@ class SettingsBackend:
             {command: offered for command, offered in enumerations.items() if offered},
             tuple(unreported),
             unrecognised,
+            self.separator.join(fields),
         )
 
     async def async_write(
@@ -229,29 +238,32 @@ class SettingsBackend:
                 f"{setting.name} is not reported by this inverter, so a write to "
                 "it could not be verified"
             )
-        command_text = setting.command_for(
-            value, snapshot.values, snapshot.enumerations
-        )
         accepted = setting.accept(value, snapshot.enumerations)
+        commands = [
+            setting.command_for(value, snapshot.values, snapshot.enumerations),
+            setting.alternative_command_for(
+                value, snapshot.values, snapshot.enumerations
+            ),
+        ]
         outcome = WriteOutcome(key=key, command=setting.command, requested=accepted)
         outcome.previous = snapshot.values[key]
-
-        try:
-            outcome.acknowledged = await self._write(send, device, command_text)
-        except TimeoutError:
-            # The collector forwards one transaction at a time and answers
-            # late often enough to matter (#53). The command may well have
-            # been delivered, so the question is answered by reading the
-            # setting, never by sending it a second time.
-            outcome.error = "the inverter did not acknowledge the command in time"
-        except ProtocolError as err:
-            outcome.error = str(err)
+        outcome.ratings_before = snapshot.ratings
+        refused = await self._send_until_accepted(send, device, commands, outcome)
 
         # A list this inverter did not give a moment ago is not asked for again
         # during the read-back; an empty one is dropped from the result, so the
         # next refresh does ask.
         known = dict.fromkeys(self.enumeration_queries, ()) | snapshot.enumerations
-        verified = await self._verify(send, device, setting, accepted, known)
+        try:
+            verified = await self._verify(
+                send, device, setting, accepted, known, settle=not refused
+            )
+        except (TimeoutError, ProtocolError):
+            if not refused:
+                raise
+            verified = snapshot
+        else:
+            outcome.ratings_after = verified.ratings
         outcome.reported = verified.values.get(key)
         outcome.verified = outcome.reported is not None and _same_value(
             outcome.reported, accepted
@@ -273,7 +285,48 @@ class SettingsBackend:
                     "the inverter acknowledged the command but still reports "
                     f"{outcome.reported!r}"
                 )
+        if refused and not outcome.verified:
+            # Nothing was changed, so the values read just before the command
+            # still stand. One inverter answers the read right after a refusal
+            # with a figure it never reports otherwise (#123).
+            return outcome, snapshot
         return outcome, verified
+
+    async def _send_until_accepted(
+        self,
+        send: Any,
+        device: Any,
+        commands: list[str | None],
+        outcome: WriteOutcome,
+    ) -> bool:
+        """Send a setting's command, and return whether it was refused outright.
+
+        The second form goes out only after an explicit refusal of the first.
+        After a timeout or a damaged reply the command may have been applied,
+        so nothing more is sent and the read-back decides.
+        """
+        sent: list[str] = []
+        for command_text in commands:
+            if command_text is None:
+                continue
+            sent.append(command_name(command_text))
+            outcome.command = ", ".join(sent)
+            outcome.error = None
+            try:
+                outcome.acknowledged = await self._write(send, device, command_text)
+            except TimeoutError:
+                # The collector forwards one transaction at a time and answers
+                # late often enough to matter (#53). The command may well have
+                # been delivered, so the question is answered by reading the
+                # setting, never by sending it a second time.
+                outcome.error = "the inverter did not acknowledge the command in time"
+                return False
+            except ProtocolError as err:
+                outcome.error = str(err)
+                return err.reason == "modbus_exception"
+            if outcome.acknowledged:
+                return False
+        return True
 
     async def _verify(
         self,
@@ -282,8 +335,13 @@ class SettingsBackend:
         setting: LocalSetting,
         accepted: str,
         enumerations: Mapping[str, tuple[str, ...]],
+        *,
+        settle: bool,
     ) -> SettingsSnapshot:
         """Re-read the settings, allowing one settling delay.
+
+        There is nothing to wait for after a refusal, so ``settle`` is off then
+        and one read is enough.
 
         An unreadable first reply gets the same second read as an old value:
         the command has already gone out, so giving up on one garbled frame
@@ -292,6 +350,8 @@ class SettingsBackend:
         try:
             snapshot = await self.async_read(send, device, enumerations)
         except (TimeoutError, ProtocolError) as err:
+            if not settle:
+                raise
             _LOGGER.debug(
                 "Local %s read-back of %s failed, reading once more: %s",
                 self.protocol,
@@ -300,7 +360,7 @@ class SettingsBackend:
             )
         else:
             current = snapshot.values.get(setting.key)
-            if current is not None and _same_value(current, accepted):
+            if not settle or (current is not None and _same_value(current, accepted)):
                 return snapshot
         await asyncio.sleep(_SETTLE_SECONDS)
         return await self.async_read(send, device, enumerations)
@@ -524,7 +584,7 @@ async def _acknowledged(
     Only the command name is recorded as evidence; the value it carried is
     reported by the write outcome, which the owner downloads themselves.
     """
-    name = command_text.split(",")[0].rstrip("0123456789.+-")
+    name = command_name(command_text)
     with record_query(
         protocol,
         f"set {name}",
