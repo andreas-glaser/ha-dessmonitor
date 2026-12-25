@@ -51,6 +51,7 @@ class SettingNotWritable(ValueError):
 #: protocols write two settings in one command and the partner's value has to
 #: be sent along unchanged.
 Encoder = Callable[["LocalSetting", str, Mapping[str, str]], str]
+AlternativeEncoder = Callable[["LocalSetting", str, Mapping[str, str]], str | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +88,9 @@ class LocalSetting:
     # proceed while any of them is unknown, because the command has to carry
     # their current values and guessing one would change a second setting.
     writes_with: tuple[str, ...] = ()
+    # A second documented command for this setting, sent only when the inverter
+    # refuses the first. It returns None where there is no second form.
+    encode_alternative: AlternativeEncoder | None = None
     # Used only through a devcode profile that declares the cloud control's
     # option codes. It is never offered as a control of its own.
     declared_only: bool = False
@@ -246,6 +250,24 @@ class LocalSetting:
                 f"{', '.join(missing)}, which the inverter has not reported yet"
             )
         return self.encode(self, accepted, readback)
+
+    def alternative_command_for(
+        self,
+        value: str,
+        readback: Mapping[str, str],
+        enumerations: Mapping[str, tuple[str, ...]] | None = None,
+    ) -> str | None:
+        """Return the second documented command for ``value``, if there is one."""
+        if self.encode_alternative is None:
+            return None
+        return self.encode_alternative(self, self.accept(value, enumerations), readback)
+
+
+def command_name(command_text: str) -> str:
+    """Return a command's vendor name without the value it carries."""
+    if "=" in command_text:
+        return command_text.split("=")[0]
+    return command_text.split(",")[0].rstrip("0123456789.+-")
 
 
 def _as_number(text: str) -> float | None:

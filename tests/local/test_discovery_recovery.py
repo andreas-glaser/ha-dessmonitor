@@ -231,3 +231,31 @@ async def test_a_collector_that_names_a_layout_it_will_not_be_read_on_says_so() 
     assert "register layout 7" in message
     assert "layouts 0, 1, 3 and 4" in message
     assert not diagnostics.silent
+
+
+async def test_a_driver_remembered_across_a_restart_goes_first() -> None:
+    """Devcode 2449 waited two minutes on SMG before PI30 was asked (#125)."""
+
+    async def send(*_args: object) -> bytes:
+        return b""
+
+    diagnostics = ProbeDiagnostics()
+    with pytest.raises(DiscoveryError):
+        await _discover(send, diagnostics, remembered_driver_key="pi30")
+
+    assert diagnostics.attempts[0].protocol == "pi30"
+
+
+async def test_a_silent_remembered_driver_does_not_hide_a_replaced_inverter() -> None:
+    """An inverter that speaks another protocol is just as silent."""
+    blind_send, blind_queries = _silent()
+    remembered_send, remembered_queries = _silent()
+
+    with pytest.raises(DiscoveryError):
+        await _discover(blind_send, ProbeDiagnostics())
+    with pytest.raises(DiscoveryError):
+        await _discover(
+            remembered_send, ProbeDiagnostics(), remembered_driver_key="pi30"
+        )
+
+    assert sorted(remembered_queries) == sorted(blind_queries)

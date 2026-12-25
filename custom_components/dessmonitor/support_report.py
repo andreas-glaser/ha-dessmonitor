@@ -62,6 +62,10 @@ _LOCAL_TRANSPORT_NOTE = (
     "protocol, which is a different report from devcode support."
 )
 
+# A control this integration has no value for. It is not the same as a value of
+# zero or an empty setting, and a support file has to say which it means.
+UNREAD = "Not read"
+
 # Readings the integration publishes as an entity attribute rather than as a
 # sensor of their own, so they are not dropped and must not be counted as such.
 _ATTRIBUTE_READINGS = {"timestamp"}
@@ -591,19 +595,33 @@ def _profile_facts(devcode: Any) -> dict[str, Any]:
     }
 
 
-def _redacted_controls(fields: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return control metadata as a list, without identifying values."""
-    rows: list[dict[str, Any]] = []
+def without_identifying_values(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """Return named fields with every identifying or secret value blanked."""
+    result: dict[str, Any] = {}
     for name, config in fields.items():
-        row = {"name": str(name), **copy.deepcopy(config or {})}
+        row = copy.deepcopy(config or {})
         # The vendor's display name and the field id are two spellings of the
         # same field and either can be the identifying one: devcode 567's
         # serial is advertised as a control named "Device e-SN" with the id
         # "sn", and matching on the name alone let it through (#89).
         if is_identifier_name(str(name)) or is_identifier_name(str(row.get("id", ""))):
-            row["val"] = ""
-            row["value"] = ""
-        rows.append(row)
+            row.update(
+                {
+                    key: ""
+                    for key in ("val", "value")
+                    if row.get(key) not in (None, UNREAD)
+                }
+            )
+        result[name] = row
+    return result
+
+
+def _redacted_controls(fields: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return control metadata as a list, without identifying values."""
+    rows = [
+        {"name": str(name), **row}
+        for name, row in without_identifying_values(fields).items()
+    ]
     return sorted(rows, key=lambda item: str(item.get("name", "")).casefold())
 
 
@@ -634,6 +652,10 @@ def redact_analysis(analysis: dict[str, Any]) -> dict[str, Any]:
 def is_identifier_name(name: str) -> bool:
     """Recognize vendor identity labels, including 'devise serial number'."""
     normalized = re.sub(r"[^a-z0-9]", "", str(name).casefold())
+    # Anywhere in the name: devcode 2537 has "Password input" and "User
+    # password setting value" among its controls (#126).
+    if "password" in normalized:
+        return True
     return normalized in {
         "id",
         "recordid",
@@ -674,7 +696,6 @@ def is_identifier_name(name: str) -> bool:
             "macaddress",
             "ipaddress",
             "ssid",
-            "password",
             "token",
             "secret",
         )

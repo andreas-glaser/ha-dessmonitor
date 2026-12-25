@@ -448,7 +448,7 @@ nothing is offered.
 | Battery float voltage | `PBFT` | `MCHGV` |
 | AC input range | `PGR` | - |
 | AC output rating frequency | `F` | - |
-| Max charging current | `MCHGC`, from 100 A `MNCHGC` | `MCHGC` |
+| Max charging current | `MCHGC`, or `MNCHGC` from 100 A and where `MCHGC` is refused | `MCHGC` |
 | Max AC charging current | `MUCHGC` | `MUCHGC` |
 
 SMG inverters have two settings, output priority (register `301`) and battery charging priority (register `331`). They are written on hybrid entries with devcodes 2376 and 6514, through the cloud's existing controls, because the cloud's option list says which modes the inverter has. A local-only entry reads them into the diagnostics download and offers no control. Layouts 3 and 4 are not covered. To add another devcode, change each mode once and attach a diagnostics download per mode.
@@ -540,15 +540,13 @@ diagnostics**, or the download on the integration card, carries a
 `local_control` section with the settings the inverter
 reported, the limits it says it accepts, the ones it did not report, the cloud
 controls each setting looks like, and the outcome of every local write this
-session attempted - including the command name, whether it was acknowledged
-and whether the read-back confirmed it.
+session attempted - including the command name, whether it was acknowledged,
+whether the read-back confirmed it, and the inverter's full rating reply
+before and after.
 
 A write that fails tells you which of the three things happened:
 
-- *the inverter refused the command* - it answered NAK. The value is one the
-  firmware will not take in its current state; a float voltage above the bulk
-  voltage is the usual one, and that pairing is refused by name before it is
-  sent.
+- *the inverter refused the command* - it answered NAK. The value is one the firmware will not take in its current state; a float voltage above the bulk voltage is the usual one, and that pairing is refused by name before it is sent. An inverter can also refuse a value from its own list of accepted ones. The control keeps the value it had.
 - *the inverter acknowledged the command but still reports ...* - it accepted
   the command and did not apply it. Nothing is cached, and the entity stays
   where it was.
@@ -671,6 +669,8 @@ then start it again; the configured integration reconnects automatically.
   it, and probing stops when that driver receives nothing at all, because
   silence says nothing about which protocol a collector speaks. A collector
   that answers is still probed in full, so new hardware is still identified.
+  After a Home Assistant restart the driver that last worked is also asked
+  first, and the others follow if it gets no answer.
 - **The collector drops the session a fraction of a second after its first
   reply:** look for something else on the network steering it before blaming
   its firmware. A collector takes a `set>server=` command from any host that

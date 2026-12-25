@@ -265,12 +265,13 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/TBRoach"><img src="https://github.com/TBRoach.png?size=64" width="64" height="64" alt="TBRoach" /><br /><sub>TBRoach</sub></a></td>
     <td align="center"><a href="https://github.com/vyore1980"><img src="https://github.com/vyore1980.png?size=64" width="64" height="64" alt="vyore1980" /><br /><sub>vyore1980</sub></a></td>
     <td align="center"><a href="https://github.com/andreausu"><img src="https://github.com/andreausu.png?size=64" width="64" height="64" alt="andreausu" /><br /><sub>andreausu</sub></a></td>
+    <td align="center"><a href="https://github.com/devneok"><img src="https://github.com/devneok.png?size=64" width="64" height="64" alt="devneok" /><br /><sub>devneok</sub></a></td>
     <td align="center"><a href="https://github.com/Neohova"><img src="https://github.com/Neohova.png?size=64" width="64" height="64" alt="Neohova" /><br /><sub>Neohova</sub></a></td>
     <td align="center"><a href="https://github.com/nasko77"><img src="https://github.com/nasko77.png?size=64" width="64" height="64" alt="nasko77" /><br /><sub>nasko77</sub></a></td>
     <td align="center"><a href="https://github.com/banyaigabor-web"><img src="https://github.com/banyaigabor-web.png?size=64" width="64" height="64" alt="banyaigabor-web" /><br /><sub>banyaigabor-web</sub></a></td>
-    <td align="center"><a href="https://github.com/Unkie-NL"><img src="https://github.com/Unkie-NL.png?size=64" width="64" height="64" alt="Unkie-NL" /><br /><sub>Unkie-NL</sub></a></td>
   </tr>
   <tr>
+    <td align="center"><a href="https://github.com/Unkie-NL"><img src="https://github.com/Unkie-NL.png?size=64" width="64" height="64" alt="Unkie-NL" /><br /><sub>Unkie-NL</sub></a></td>
     <td align="center"><a href="https://github.com/Alixgrim"><img src="https://github.com/Alixgrim.png?size=64" width="64" height="64" alt="Alixgrim" /><br /><sub>Alixgrim</sub></a></td>
     <td align="center"><a href="https://github.com/ebolysoft-sl"><img src="https://github.com/ebolysoft-sl.png?size=64" width="64" height="64" alt="ebolysoft-sl" /><br /><sub>ebolysoft-sl</sub></a></td>
     <td align="center"><a href="https://github.com/Vovchykd"><img src="https://github.com/Vovchykd.png?size=64" width="64" height="64" alt="Vovchykd" /><br /><sub>Vovchykd</sub></a></td>
@@ -280,9 +281,9 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/spintexroad"><img src="https://github.com/spintexroad.png?size=64" width="64" height="64" alt="spintexroad" /><br /><sub>spintexroad</sub></a></td>
     <td align="center"><a href="https://github.com/eimantasq"><img src="https://github.com/eimantasq.png?size=64" width="64" height="64" alt="eimantasq" /><br /><sub>eimantasq</sub></a></td>
     <td align="center"><a href="https://github.com/ballhtml"><img src="https://github.com/ballhtml.png?size=64" width="64" height="64" alt="ballhtml" /><br /><sub>ballhtml</sub></a></td>
-    <td align="center"><a href="https://github.com/onslaugh2"><img src="https://github.com/onslaugh2.png?size=64" width="64" height="64" alt="onslaugh2" /><br /><sub>onslaugh2</sub></a></td>
   </tr>
   <tr>
+    <td align="center"><a href="https://github.com/onslaugh2"><img src="https://github.com/onslaugh2.png?size=64" width="64" height="64" alt="onslaugh2" /><br /><sub>onslaugh2</sub></a></td>
     <td align="center"><a href="https://github.com/clubdeportivotenisitas"><img src="https://github.com/clubdeportivotenisitas.png?size=64" width="64" height="64" alt="clubdeportivotenisitas" /><br /><sub>clubdeportivotenisitas</sub></a></td>
     <td align="center"><a href="https://github.com/hendrikt1479"><img src="https://github.com/hendrikt1479.png?size=64" width="64" height="64" alt="hendrikt1479" /><br /><sub>hendrikt1479</sub></a></td>
     <td align="center"><a href="https://github.com/zaSeplos"><img src="https://github.com/zaSeplos.png?size=64" width="64" height="64" alt="zaSeplos" /><br /><sub>zaSeplos</sub></a></td>
@@ -292,9 +293,9 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/vrabi-cv"><img src="https://github.com/vrabi-cv.png?size=64" width="64" height="64" alt="vrabi-cv" /><br /><sub>vrabi-cv</sub></a></td>
     <td align="center"><a href="https://github.com/pletik11-sketch"><img src="https://github.com/pletik11-sketch.png?size=64" width="64" height="64" alt="pletik11-sketch" /><br /><sub>pletik11-sketch</sub></a></td>
     <td align="center"><a href="https://github.com/pivanet"><img src="https://github.com/pivanet.png?size=64" width="64" height="64" alt="pivanet" /><br /><sub>pivanet</sub></a></td>
-    <td align="center"><a href="https://github.com/realjohndo"><img src="https://github.com/realjohndo.png?size=64" width="64" height="64" alt="realjohndo" /><br /><sub>realjohndo</sub></a></td>
   </tr>
   <tr>
+    <td align="center"><a href="https://github.com/realjohndo"><img src="https://github.com/realjohndo.png?size=64" width="64" height="64" alt="realjohndo" /><br /><sub>realjohndo</sub></a></td>
     <td align="center"><a href="https://github.com/shanidks"><img src="https://github.com/shanidks.png?size=64" width="64" height="64" alt="shanidks" /><br /><sub>shanidks</sub></a></td>
     <td align="center"><a href="https://github.com/FifoTheHein"><img src="https://github.com/FifoTheHein.png?size=64" width="64" height="64" alt="FifoTheHein" /><br /><sub>FifoTheHein</sub></a></td>
     <td align="center"><a href="https://github.com/infordbf"><img src="https://github.com/infordbf.png?size=64" width="64" height="64" alt="infordbf" /><br /><sub>infordbf</sub></a></td>
@@ -304,9 +305,9 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/respira-crece-lidera"><img src="https://github.com/respira-crece-lidera.png?size=64" width="64" height="64" alt="respira-crece-lidera" /><br /><sub>respira-crece-lidera</sub></a></td>
     <td align="center"><a href="https://github.com/ufika"><img src="https://github.com/ufika.png?size=64" width="64" height="64" alt="ufika" /><br /><sub>ufika</sub></a></td>
     <td align="center"><a href="https://github.com/v7"><img src="https://github.com/v7.png?size=64" width="64" height="64" alt="v7" /><br /><sub>v7</sub></a></td>
-    <td align="center"><a href="https://github.com/blihtar"><img src="https://github.com/blihtar.png?size=64" width="64" height="64" alt="blihtar" /><br /><sub>blihtar</sub></a></td>
   </tr>
   <tr>
+    <td align="center"><a href="https://github.com/blihtar"><img src="https://github.com/blihtar.png?size=64" width="64" height="64" alt="blihtar" /><br /><sub>blihtar</sub></a></td>
     <td align="center"><a href="https://github.com/arasuludag"><img src="https://github.com/arasuludag.png?size=64" width="64" height="64" alt="arasuludag" /><br /><sub>arasuludag</sub></a></td>
     <td align="center"><a href="https://github.com/Dymyk"><img src="https://github.com/Dymyk.png?size=64" width="64" height="64" alt="Dymyk" /><br /><sub>Dymyk</sub></a></td>
     <td align="center"><a href="https://github.com/Obibokhomie"><img src="https://github.com/Obibokhomie.png?size=64" width="64" height="64" alt="Obibokhomie" /><br /><sub>Obibokhomie</sub></a></td>
@@ -316,9 +317,9 @@ measurement that settled a question.
     <td align="center"><a href="https://github.com/KIBkz"><img src="https://github.com/KIBkz.png?size=64" width="64" height="64" alt="KIBkz" /><br /><sub>KIBkz</sub></a></td>
     <td align="center"><a href="https://github.com/dekov3"><img src="https://github.com/dekov3.png?size=64" width="64" height="64" alt="dekov3" /><br /><sub>dekov3</sub></a></td>
     <td align="center"><a href="https://github.com/baziliolg"><img src="https://github.com/baziliolg.png?size=64" width="64" height="64" alt="baziliolg" /><br /><sub>baziliolg</sub></a></td>
-    <td align="center"><a href="https://github.com/AndyTempleman"><img src="https://github.com/AndyTempleman.png?size=64" width="64" height="64" alt="AndyTempleman" /><br /><sub>AndyTempleman</sub></a></td>
   </tr>
   <tr>
+    <td align="center"><a href="https://github.com/AndyTempleman"><img src="https://github.com/AndyTempleman.png?size=64" width="64" height="64" alt="AndyTempleman" /><br /><sub>AndyTempleman</sub></a></td>
     <td align="center"><a href="https://github.com/TheJudge01"><img src="https://github.com/TheJudge01.png?size=64" width="64" height="64" alt="TheJudge01" /><br /><sub>TheJudge01</sub></a></td>
     <td align="center"><a href="https://github.com/mielune"><img src="https://github.com/mielune.png?size=64" width="64" height="64" alt="mielune" /><br /><sub>mielune</sub></a></td>
     <td align="center"><a href="https://github.com/pjJedi"><img src="https://github.com/pjJedi.png?size=64" width="64" height="64" alt="pjJedi" /><br /><sub>pjJedi</sub></a></td>

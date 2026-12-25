@@ -77,9 +77,16 @@ from .device_support import (
     needs_parameter_fetch,
 )
 from .sensor_titles import lifetime_key_for, reading_float, sensor_display_name
+from .storage import (
+    STORE_AUTH,
+    STORE_CLOUD_SNAPSHOT,
+    async_remove_entry_stores,
+    entry_store,
+)
 from .summary_history import migrate_replaced_summary_sensors
 from .support_report import PARTIAL as SUPPORT_PARTIAL
 from .support_report import SUPPORTED as SUPPORT_SUPPORTED
+from .support_report import UNREAD
 from .support_report import UNSUPPORTED as SUPPORT_UNSUPPORTED
 from .support_report import (
     build_support_report,
@@ -87,6 +94,7 @@ from .support_report import (
     record_observed_values,
     report_checksum,
     short_identity,
+    without_identifying_values,
 )
 
 PLATFORMS: list[Platform] = [
@@ -290,8 +298,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def _async_setup_local_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a non-blocking, read-only local collector entry."""
     from .local.coordinator import DessMonitorLocalCoordinator
+    from .local.driver_memory import DriverMemory
 
-    coordinator = DessMonitorLocalCoordinator(hass, {**entry.data, **entry.options})
+    memory = DriverMemory(hass, entry.entry_id)
+    await memory.async_load()
+    coordinator = DessMonitorLocalCoordinator(
+        hass, {**entry.data, **entry.options}, driver_memory=memory
+    )
     try:
         await coordinator.async_setup()
     except OSError as err:
@@ -313,7 +326,7 @@ def _create_api_client(hass: HomeAssistant, entry: ConfigEntry) -> DessMonitorAP
 
     api_profile = resolve_api_profile(entry.data)
 
-    store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}_{entry.entry_id}_auth")
+    store = entry_store(hass, entry.entry_id, STORE_AUTH)
 
     return DessMonitorAPI(
         username=username,
@@ -452,6 +465,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return unload_ok
 
 
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete what was stored for an entry the owner removed."""
+    await async_remove_entry_stores(hass, entry.entry_id)
+
+
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload config entry when options change."""
     _LOGGER.info("Reloading DessMonitor integration due to configuration changes")
@@ -539,7 +557,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         # support_report; see record_observed_values (#63, item 2).
         self.observed_reading_values: dict[str, dict[str, dict[str, Any]]] = {}
         self._cloud_snapshot_store: Store[dict[str, Any]] | None = (
-            Store(hass, 1, f"{DOMAIN}_{entry_id}_cloud_snapshot") if entry_id else None
+            entry_store(hass, entry_id, STORE_CLOUD_SNAPSHOT) if entry_id else None
         )
         # The last control field list the cloud gave for each device, kept
         # beside the cached snapshot it belongs to, and the devices currently
@@ -2109,7 +2127,7 @@ def _control_read_state(
     unread = sum(
         1
         for field in control_fields.values()
-        if isinstance(field, dict) and field.get("value") == _UNREAD
+        if isinstance(field, dict) and field.get("value") == UNREAD
     )
     restored = getattr(coordinator, "_ctrl_fields_restored", None)
     return {
@@ -2245,11 +2263,8 @@ CONFIG_KEYWORDS = {
     "configuration",
 }
 STATUS_KEYWORDS = {"status", "operating mode", "state", "online", "connectivity"}
-# A control this integration has no value for. It is not the same as a value
-# of zero or an empty setting, and a support file has to say which it means.
-_UNREAD = "Not read"
-# Nor is it the same as a control the API answered for with a value the
-# control's own options do not offer, which no entity can display.
+# A control the API answered for with a value the control's own options do not
+# offer, which no entity can display. ``UNREAD`` is one with no value at all.
 _UNMATCHED = "not one of the options offered"
 
 PRIORITY_MAPPINGS = {
@@ -2283,7 +2298,10 @@ def _categorize_device_data(
         elif any(keyword in normalized_title for keyword in STATUS_KEYWORDS):
             status[title] = {"value": value, "unit": unit}
 
-    return configuration, status
+    return (
+        without_identifying_values(configuration),
+        without_identifying_values(status),
+    )
 
 
 def _cloud_readings_under_overlay(
@@ -2515,7 +2533,13 @@ async def _fetch_control_details(
         len(device_parameters),
         device_sn,
     )
-    return formatted_fields, device_parameters, control_error
+    # Blanked here because the caller puts these into several sections of the
+    # download, and only the signed report did it for itself (#126).
+    return (
+        without_identifying_values(formatted_fields),
+        without_identifying_values(device_parameters),
+        control_error,
+    )
 
 
 def _known_control_values(
@@ -2616,7 +2640,7 @@ def _format_numeric_field(
     current_value = _extract_sensor_value(device_data, field_name)
     if current_value is None:
         read_value = _read_control_value(field_data, known_values)
-        current_value = _UNREAD if read_value is None else read_value
+        current_value = UNREAD if read_value is None else read_value
 
     unit = ""
     if "Voltage" in field_name:
@@ -2661,7 +2685,7 @@ def _resolve_option_value(
     if read_value is not None:
         return _lookup_option_value(field_data, read_value)
 
-    return _UNREAD
+    return UNREAD
 
 
 def _match_priority_option(field_name: str, sensor_value: str) -> str | None:

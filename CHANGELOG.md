@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0-rc.3] - 2026-12-26
+
+Changes since 3.3.0-rc.2. The new handling of refused writes has only been tested against simulated inverters.
+
+### Added
+
+- Local mode remembers which protocol the inverter answered and asks that one first after a restart. On some collectors this saves about two minutes. The first restart after this update is still slow. Suggested by @DennisAppelman. (#125)
+- Diagnostics hold the inverter's full rating reply before and after a local write. (#123)
+
+Existing entity names and ids stay the same.
+
+### Fixed
+
+- PI30 inverters: if the inverter refuses the usual command for Max Charging Current, the second documented one is tried, for values below 100 A. After changing it, check on the inverter that Max AC Charging Current stayed the same. Reported by @albertdb. (#123)
+- When an inverter refuses a local write, the control keeps its value. It could go blank until the next settings refresh. Reported by @DennisAppelman. (#123)
+- Hybrid: while neither the local link nor the cloud answers, a reading whose local and cloud names differ keeps its last value. On devcode 2449, State of Charge could step back to an old cloud value. Reported and traced by @DennisAppelman. (#99)
+
+### Security
+
+- Removing the integration entry now also deletes its stored login token, cloud data and daily energy from Home Assistant's `.storage` folder. Files left by entries you removed before this version are not cleaned up.
+- Diagnostics downloads no longer contain the inverter's settings password where the cloud offers it as a control, as on devcode 2537. The account password was never included. A device download also printed the serial number on inverters that offer it as a control. If you attached a download to a public issue, check it for "password", "serial" and "SN" and edit the file if needed. Reported by @devneok. (#126)
+
 ## [3.3.0-rc.2] - 2026-12-24
 
 Changes since 3.3.0-rc.1. The new local writes have only been tested against simulated inverters.
