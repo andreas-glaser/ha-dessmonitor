@@ -1453,3 +1453,77 @@ async def test_duplicate_optional_aliases_and_cached_republication(hass, monkeyp
                     assert entity.extra_state_attributes["last_updated"] == newer
         finally:
             await coordinator.async_shutdown()
+
+
+def _held(coordinator, devcode, published, retained) -> dict[str, tuple]:
+    """Publish one snapshot, then hold it over an older cloud payload."""
+    device = {"devcode": devcode, "devaddr": 1}
+    coordinator.data = {"SN": {"device": device, "data": published}}
+    merged = {"SN": {"device": device, "data": retained}}
+    return {
+        point["title"]: (point["val"], point.get("unit"))
+        for point in coordinator._hold_published_readings(merged)["SN"]["data"]
+    }
+
+
+async def test_a_local_reading_is_held_over_the_clouds_own_title(
+    hass: HomeAssistant,
+) -> None:
+    """The local driver and the platform name one sensor differently (#99).
+
+    A 17 second gap published an 85 minute old state of charge, 35% after 37%,
+    because devcode 2449's cloud payload calls it Battery Capacity.
+    """
+    points = _held(
+        _hybrid_coordinator(hass),
+        2449,
+        [
+            {"title": "Battery Voltage", "val": 53.5, "unit": "V"},
+            {"title": "State of Charge", "val": 37, "unit": "%"},
+            {"title": "Data Source", "val": "Local", "unit": ""},
+        ],
+        [
+            {"title": "Battery Voltage", "val": "52.9", "unit": "V"},
+            {"title": "Battery Capacity", "val": "35", "unit": "%"},
+            {"title": "Data Source", "val": "Cached Cloud", "unit": ""},
+        ],
+    )
+
+    assert points == {
+        "Battery Voltage": (53.5, "V"),
+        "State of Charge": (37, "%"),
+        "Data Source": ("Cached Cloud", ""),
+    }
+
+
+async def test_two_cloud_titles_for_one_sensor_keep_their_own_values(
+    hass: HomeAssistant,
+) -> None:
+    """Matching on the sensor must not copy one reading over the other."""
+    titles = ("Battery Capacity", "State of Charge")
+    published = [
+        {"title": title, "val": value, "unit": "%"}
+        for title, value in zip(titles, (40, 41))
+    ]
+    retained = [
+        {"title": title, "val": value, "unit": "%"}
+        for title, value in zip(titles, (30, 31))
+    ]
+
+    points = _held(_hybrid_coordinator(hass), 2449, published, retained)
+
+    assert points == {"Battery Capacity": (40, "%"), "State of Charge": (41, "%")}
+
+
+async def test_a_held_value_keeps_the_unit_it_was_published_in(
+    hass: HomeAssistant,
+) -> None:
+    """A local kWh figure under the cloud's Wh label would be a thousandth."""
+    points = _held(
+        _hybrid_coordinator(hass),
+        2449,
+        [{"title": "Energy Total", "val": 12.5, "unit": "kWh"}],
+        [{"title": "Energy Total", "val": "12400", "unit": "Wh"}],
+    )
+
+    assert points == {"Energy Total": (12.5, "kWh")}

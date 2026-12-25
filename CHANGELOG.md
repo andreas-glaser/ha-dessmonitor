@@ -28,6 +28,7 @@ The control changes need local control enabled, and a hybrid entry except where 
 - Hybrid with local control: paired selects and numbers now show the inverter's value first. After a restart they could show an older cloud value for several minutes. Reported by @DennisAppelman. (#123)
 - `control_transport` shows the transport the next write would use. Until the first write after a restart it always said `cloud`. (#123)
 - Selects list each option once when the platform has several codes for it. (#123)
+- Hybrid: while neither the local link nor the cloud answers, a reading whose local and cloud names differ keeps its last value. On devcode 2449, State of Charge could step back to an old cloud value. Reported and traced by @DennisAppelman. (#99)
 
 ## [3.2.0] - 2026-12-20
 
