@@ -30,6 +30,10 @@ The control changes need local control enabled, and a hybrid entry except where 
 - Selects list each option once when the platform has several codes for it. (#123)
 - Hybrid: while neither the local link nor the cloud answers, a reading whose local and cloud names differ keeps its last value. On devcode 2449, State of Charge could step back to an old cloud value. Reported and traced by @DennisAppelman. (#99)
 
+### Security
+
+- Diagnostics downloads no longer contain the inverter's settings password where the cloud offers it as a control, as on devcode 2537. The account password was never included. A device download also printed the serial number on inverters that offer it as a control. If you attached a download to a public issue, check it for "password" and "e-SN" and edit the file if needed. Reported by @devneok. (#126)
+
 ## [3.2.0] - 2026-12-20
 
 This stable release includes all changes since 3.1.0, including everything
