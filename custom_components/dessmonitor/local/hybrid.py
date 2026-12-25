@@ -17,7 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from .. import DessMonitorDataUpdateCoordinator
 from ..api import DessMonitorAPI
-from ..const import CONF_LOCAL_COLLECTOR_IP, CONF_LOCAL_COLLECTOR_IPS, DOMAIN
+from ..const import CONF_LOCAL_COLLECTOR_IP, CONF_LOCAL_COLLECTOR_IPS
 from ..control_values import TRANSPORT_CLOUD, TRANSPORT_LOCAL, ControlWriteResult
 from ..data_sources import with_data_source
 from ..device_support import (
@@ -39,7 +39,9 @@ from ..sensor_titles import (
     sensor_display_name,
     sensor_unit,
 )
+from ..storage import STORE_DAILY_ENERGY, entry_store
 from .coordinator import DessMonitorLocalCoordinator
+from .driver_memory import DriverMemory
 from .drivers import ReadingPolicy, driver_for
 from .pi30 import PV_ENERGY_TODAY
 from .protocol import ProtocolError
@@ -102,9 +104,12 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
             config_entry=config_entry,
         )
         collector_ips = _configured_collector_ips(local_config)
+        self._driver_memory = DriverMemory(hass, entry_id)
         self.locals = tuple(
             DessMonitorLocalCoordinator(
-                hass, {**local_config, CONF_LOCAL_COLLECTOR_IP: collector_ip}
+                hass,
+                {**local_config, CONF_LOCAL_COLLECTOR_IP: collector_ip},
+                driver_memory=self._driver_memory,
             )
             for collector_ip in collector_ips
         )
@@ -130,8 +135,8 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
         self._qed_readings: dict[str, tuple[str, float]] = {}
         self._legacy_qed_devices: set[str] = set()
         self._qed_cloud_high: dict[str, tuple[str, float]] = {}
-        self._qed_store: Store[dict[str, list[str | float | None]]] = Store(
-            hass, 1, f"{DOMAIN}_{entry_id}_qed"
+        self._qed_store: Store[dict[str, list[str | float | None]]] = entry_store(
+            hass, entry_id, STORE_DAILY_ENERGY
         )
 
     async def async_setup_local(self) -> None:
@@ -167,6 +172,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                         and record[2] == "local_qed"
                     }
                 )
+        await self._driver_memory.async_load()
         for local in self.locals:
             try:
                 await local.async_setup()

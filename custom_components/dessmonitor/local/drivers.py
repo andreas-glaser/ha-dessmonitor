@@ -740,6 +740,7 @@ async def discover_supported_devices(
     device_address: int = 0,
     diagnostics: ProbeDiagnostics | None = None,
     preferred_driver_key: str | None = None,
+    remembered_driver_key: str | None = None,
 ) -> tuple[LocalDriver, tuple[LocalDevice, ...]]:
     """Try a bounded driver order and return the first verified protocol.
 
@@ -749,6 +750,10 @@ async def discover_supported_devices(
     drivers are not probed: silence says nothing about which protocol the
     collector speaks, and every further query costs another request timeout
     while local telemetry is unavailable.
+
+    ``remembered_driver_key`` is one that worked before the last restart. It
+    only decides which protocol goes first. The inverter may have been replaced
+    since, and one that speaks another protocol is just as silent.
     """
     drivers = list(DRIVERS)
     diagnostics = diagnostics if diagnostics is not None else ProbeDiagnostics()
@@ -757,8 +762,8 @@ async def discover_supported_devices(
         and reported_device_code in SMG_REPORTED_COLLECTOR_CODES
     ):
         drivers[0], drivers[1] = drivers[1], drivers[0]
-    if preferred_driver_key is not None:
-        drivers.sort(key=lambda driver: driver.key != preferred_driver_key)
+    if first := preferred_driver_key or remembered_driver_key:
+        drivers.sort(key=lambda driver: driver.key != first)
 
     failures: list[str] = []
     _LOGGER.debug(

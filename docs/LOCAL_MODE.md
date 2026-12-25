@@ -669,6 +669,8 @@ then start it again; the configured integration reconnects automatically.
   it, and probing stops when that driver receives nothing at all, because
   silence says nothing about which protocol a collector speaks. A collector
   that answers is still probed in full, so new hardware is still identified.
+  After a Home Assistant restart the driver that last worked is also asked
+  first, and the others follow if it gets no answer.
 - **The collector drops the session a fraction of a second after its first
   reply:** look for something else on the network steering it before blaming
   its firmware. A collector takes a `set>server=` command from any host that

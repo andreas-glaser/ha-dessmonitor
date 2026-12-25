@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Diagnostics show the value before each local write, and the raw value of a setting that was not recognised. They also hold the inverter's full rating reply before and after the write. (#123)
 - Devcodes 2376 and 6514 (SMG inverters): Output Priority and Charger Source Priority can be written over the local link, and show the inverter's own value. Requested by @TBRoach. Thanks @TBRoach and @vyore1980 for matching every mode to its register value. (#120)
 - Devcode 2428: Charger Source Priority and Battery Re-Charge Voltage are available on hybrid entries. The cloud does not offer them, so they are read and written over the local link only. Requested by @albertdb. (#105)
+- Local mode remembers which protocol the inverter answered and asks that one first after a restart. On some collectors this saves about two minutes. Suggested by @DennisAppelman. (#125)
 
 The control changes need local control enabled, and a hybrid entry except where an entry above names local-only ones. Existing entity names and ids stay the same.
 
@@ -34,6 +35,7 @@ The control changes need local control enabled, and a hybrid entry except where 
 
 ### Security
 
+- Removing the integration entry now also deletes its stored login token, cloud data and daily energy from Home Assistant's `.storage` folder. Files left by entries you removed before this version are not cleaned up.
 - Diagnostics downloads no longer contain the inverter's settings password where the cloud offers it as a control, as on devcode 2537. The account password was never included. A device download also printed the serial number on inverters that offer it as a control. If you attached a download to a public issue, check it for "password" and "e-SN" and edit the file if needed. Reported by @devneok. (#126)
 
 ## [3.2.0] - 2026-12-20
