@@ -36,7 +36,7 @@ The control changes need local control enabled, and a hybrid entry except where 
 ### Security
 
 - Removing the integration entry now also deletes its stored login token, cloud data and daily energy from Home Assistant's `.storage` folder. Files left by entries you removed before this version are not cleaned up.
-- Diagnostics downloads no longer contain the inverter's settings password where the cloud offers it as a control, as on devcode 2537. The account password was never included. A device download also printed the serial number on inverters that offer it as a control. If you attached a download to a public issue, check it for "password" and "e-SN" and edit the file if needed. Reported by @devneok. (#126)
+- Diagnostics downloads no longer contain the inverter's settings password where the cloud offers it as a control, as on devcode 2537. The account password was never included. A device download also printed the serial number on inverters that offer it as a control. If you attached a download to a public issue, check it for "password", "serial" and "SN" and edit the file if needed. Reported by @devneok. (#126)
 
 ## [3.2.0] - 2026-12-20
 

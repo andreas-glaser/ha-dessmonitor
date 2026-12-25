@@ -86,6 +86,7 @@ from .storage import (
 from .summary_history import migrate_replaced_summary_sensors
 from .support_report import PARTIAL as SUPPORT_PARTIAL
 from .support_report import SUPPORTED as SUPPORT_SUPPORTED
+from .support_report import UNREAD
 from .support_report import UNSUPPORTED as SUPPORT_UNSUPPORTED
 from .support_report import (
     build_support_report,
@@ -2126,7 +2127,7 @@ def _control_read_state(
     unread = sum(
         1
         for field in control_fields.values()
-        if isinstance(field, dict) and field.get("value") == _UNREAD
+        if isinstance(field, dict) and field.get("value") == UNREAD
     )
     restored = getattr(coordinator, "_ctrl_fields_restored", None)
     return {
@@ -2262,11 +2263,8 @@ CONFIG_KEYWORDS = {
     "configuration",
 }
 STATUS_KEYWORDS = {"status", "operating mode", "state", "online", "connectivity"}
-# A control this integration has no value for. It is not the same as a value
-# of zero or an empty setting, and a support file has to say which it means.
-_UNREAD = "Not read"
-# Nor is it the same as a control the API answered for with a value the
-# control's own options do not offer, which no entity can display.
+# A control the API answered for with a value the control's own options do not
+# offer, which no entity can display. ``UNREAD`` is one with no value at all.
 _UNMATCHED = "not one of the options offered"
 
 PRIORITY_MAPPINGS = {
@@ -2642,7 +2640,7 @@ def _format_numeric_field(
     current_value = _extract_sensor_value(device_data, field_name)
     if current_value is None:
         read_value = _read_control_value(field_data, known_values)
-        current_value = _UNREAD if read_value is None else read_value
+        current_value = UNREAD if read_value is None else read_value
 
     unit = ""
     if "Voltage" in field_name:
@@ -2687,7 +2685,7 @@ def _resolve_option_value(
     if read_value is not None:
         return _lookup_option_value(field_data, read_value)
 
-    return _UNREAD
+    return UNREAD
 
 
 def _match_priority_option(field_name: str, sensor_value: str) -> str | None:
