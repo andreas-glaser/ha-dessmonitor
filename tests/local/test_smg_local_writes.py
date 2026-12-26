@@ -152,6 +152,23 @@ async def test_a_local_only_entry_offers_no_control(started) -> None:
     assert controls == {}
 
 
+async def test_diagnostics_name_the_model_and_not_the_unit(started) -> None:
+    """A tested model has to be recognisable without a cloud devcode (#127)."""
+    coordinator, _collector = await started({301: 0, 331: 1})
+    (device,) = coordinator._devices.values()
+    device.metadata["ID"] = SERIAL
+
+    (facts,) = coordinator.diagnostics()["devices"].values()
+
+    assert facts["model_facts"] == {
+        "layout_code": 1,
+        "register_map": "legacy",
+        "model_code": 0x1E00,
+        "rated_power": 6200,
+    }
+    assert SERIAL not in str(facts)
+
+
 async def test_without_local_control_the_registers_are_left_alone(started) -> None:
     coordinator, collector = await started({301: 0, 331: 1}, control=False)
     polls = collector.polls()

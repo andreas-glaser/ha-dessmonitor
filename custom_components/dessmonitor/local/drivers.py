@@ -61,6 +61,9 @@ except ImportError:
     )
 
 
+_MODEL_FACT_KEYS = ("layout_code", "register_map", "model_code", "rated_power")
+
+
 @dataclass(slots=True)
 class LocalDevice:
     """Protocol-neutral description and runtime state for one inverter."""
@@ -80,6 +83,16 @@ class LocalDevice:
     address_verified: bool = True
     pv_energy_day: date | None = None
     next_pv_energy_poll: float = 0.0
+
+    @property
+    def model_facts(self) -> dict[str, Any]:
+        """Return what identifies the model, and never the single unit.
+
+        An allowlist, because ``metadata`` also holds the serial number.
+        """
+        return {
+            key: self.metadata[key] for key in _MODEL_FACT_KEYS if key in self.metadata
+        }
 
 
 @dataclass(frozen=True)

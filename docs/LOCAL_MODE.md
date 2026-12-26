@@ -451,7 +451,7 @@ nothing is offered.
 | Max charging current | `MCHGC`, or `MNCHGC` from 100 A and where `MCHGC` is refused | `MCHGC` |
 | Max AC charging current | `MUCHGC` | `MUCHGC` |
 
-SMG inverters have two settings, output priority (register `301`) and battery charging priority (register `331`). They are written on hybrid entries with devcodes 2376 and 6514, through the cloud's existing controls, because the cloud's option list says which modes the inverter has. A local-only entry reads them into the diagnostics download and offers no control. Layouts 3 and 4 are not covered. To add another devcode, change each mode once and attach a diagnostics download per mode.
+SMG inverters have two settings, output priority (register `301`) and battery charging priority (register `331`). They are written on hybrid entries with devcodes 2376 and 6514, through the cloud's existing controls, because the cloud's option list says which modes the inverter has. A local-only entry reads them into the diagnostics download and offers no control. Layouts 3 and 4 are not covered. To add another devcode, change each mode once and attach a diagnostics download per mode. `model_facts` in the download holds the layout code, register map, model code and rated power the inverter reported, so that a tested model can be recognised on a local-only entry later (#127).
 
 Two PI18 commands carry two settings at once: `MCHGV` writes the bulk and
 float voltages together, and `BUCD` the re-charge and re-discharge voltages.
