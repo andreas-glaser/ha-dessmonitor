@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Diagnostics can collect SP device record times and matching LastData field names when LastData refuses. (#110)
+
 - Diagnostics now show which cloud endpoint a reading came from and the timestamp of the original record, where known. Sensor attributes are unchanged. (#110)
 - Devcode 2452: Solar Supply Priority can be written over the local link. Requested by @DastardlyBaker. (#121)
 - Devcode 2449: Max AC Charging Current can be written over the local link, and shows the inverter's value when the cloud has none. Thanks @DennisAppelman. (#123)

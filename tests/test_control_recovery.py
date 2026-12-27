@@ -698,6 +698,7 @@ async def test_the_download_says_whether_reads_have_been_given_up_on(hass):
     data = _cloud("first")
     coordinator = _coordinator(hass, data)
     coordinator.api.get_device_parameters = AsyncMock(return_value={})
+    coordinator.api.get_sp_diagnostics = AsyncMock(return_value=None)
     entry = MagicMock(entry_id="entry", data={"username": "u"}, options={})
 
     async def _state():
