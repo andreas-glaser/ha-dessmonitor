@@ -8,7 +8,7 @@ writable registers are in ``smg_settings.py``.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -636,14 +636,31 @@ async def _read_identity_metadata(send: SendCommand, route: SmgRoute) -> dict[st
         # route from this rather than probing again.
         "register_map": route.selected_map,
     }
+    result |= await read_model_facts(send, route)
+    return result
+
+
+async def read_model_facts(
+    send: SendCommand,
+    route: SmgRoute,
+    known: Mapping[str, Any] | None = None,
+    *,
+    attempts: int = 2,
+) -> dict[str, int]:
+    """Read the registers that name the model, except those already ``known``."""
+    result: dict[str, int] = {}
     fields = [(171, "model_code")]
     # In the 2024 document's layouts, 643 is a battery setting, NOT a power
     # rating.
     if route.selected_map == LEGACY_REGISTER_MAP:
         fields.append((643, "rated_power"))
     for register, key in fields:
+        if key in (known or {}):
+            continue
         try:
-            words = await read_holding_registers(send, route, register, 1)
+            words = await read_holding_registers(
+                send, route, register, 1, attempts=attempts
+            )
         except (TimeoutError, ProtocolError):
             continue
         result[key] = words[0]
