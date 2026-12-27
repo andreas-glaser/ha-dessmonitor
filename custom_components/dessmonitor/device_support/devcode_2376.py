@@ -26,6 +26,7 @@ OUTPUT_PRIORITY_MAPPING = {
 CHARGER_PRIORITY_MAPPING = {
     "Utility First": "Grid charging priority",
     "PV First": "Solar charging priority",
+    "PV priority": "Solar charging priority",
     "PV Is At The Same Level As Utility": "Solar and grid equal",
     "PV is at the same level as mains": "Solar and grid equal",
     "Only PV": "Solar only charging",
