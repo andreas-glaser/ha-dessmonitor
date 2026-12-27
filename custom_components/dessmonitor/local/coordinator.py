@@ -840,6 +840,9 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     "collector_address": device.collector_address,
                     "device_address": device.device_address,
                     "address_verified": device.address_verified,
+                    # Which model this is. A local-only entry knows no
+                    # devcode, so a tested model is recognised by these (#127).
+                    "model_facts": device.model_facts,
                     "settings_error": self._settings_errors.get(serial),
                     "polled": serial in self._polled_serials,
                 }

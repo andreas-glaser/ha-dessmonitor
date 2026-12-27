@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0-rc.4] - 2026-12-27
+
+Changes since 3.3.0-rc.3. The new local-only controls have only been tested against a simulated inverter.
+
+### Added
+
+- Aninerel 4.2 kW (SMG): Output Priority and Charger Source Priority are available on local-only entries with local control, with the modes this inverter accepts. Other SMG models stay read-only on local-only entries until an owner has tested them. Thanks @TBRoach. (#127)
+- Diagnostics show the layout code, register map, model code and rated power an SMG inverter reports, so that tested models can be recognised. (#127)
+
+Existing entity names and ids stay the same.
+
+### Fixed
+
+- Devcode 2376: the Charger Source Priority sensor showed Unknown while the inverter was set to charge from solar first. (#127)
+
 ## [3.3.0-rc.3] - 2026-12-26
 
 Changes since 3.3.0-rc.2. The new handling of refused writes has only been tested against simulated inverters.

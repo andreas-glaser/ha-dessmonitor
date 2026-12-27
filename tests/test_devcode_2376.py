@@ -16,6 +16,11 @@ import pytest
 
 from custom_components.dessmonitor import _format_control_fields
 from custom_components.dessmonitor.control_values import option_key_for, setting_value
+from custom_components.dessmonitor.device_support.device_registry import (
+    apply_devcode_transformations,
+    get_all_charger_priorities,
+    map_charger_priority,
+)
 from custom_components.dessmonitor.select import _async_build_select_entities
 
 DEVCODE = 2376
@@ -210,3 +215,13 @@ def test_a_devcode_without_a_declaration_is_unaffected() -> None:
     assert control_value_reading(DEVCODE, "bse_eybond_ctrl_65") is None
     assert control_value_reading(2477, "bse_eybond_ctrl_64") is None
     assert control_value_reading(None, "bse_eybond_ctrl_64") is None
+
+
+def test_the_solar_first_charging_state_is_one_the_sensor_offers() -> None:
+    """The reading says "PV priority" where the control says "PV First" (#127)."""
+    point = {"title": "Charger Source Priority", "val": "PV priority", "unit": ""}
+
+    value = apply_devcode_transformations(DEVCODE, point)["val"]
+
+    assert value == map_charger_priority(DEVCODE, "PV First")
+    assert value in get_all_charger_priorities()
