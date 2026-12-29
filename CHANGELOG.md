@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Support for devcode 2375 (Enertik IVM-3K-24, 24 V, used with WatchPower): output power in W and VA, output voltage and frequency, load, battery percentage, PV readings, operating mode, ratings and settings. The old `outpower` sensor, which always read 0 kW on this inverter, becomes unavailable and can be deleted. Thanks @alejandroarbo-cloud. (#128)
 - While the cloud refuses the usual readings request, a diagnostics download also asks the cloud's second endpoint (`querySPDeviceLastData`) once and records the time of its record and which reading names match. Sensors are unchanged. This shows whether that endpoint can serve as a fallback. Thanks @mmchokor and @DennisAppelman. (#110)
 - Diagnostics now show which cloud endpoint a reading came from and the timestamp of the original record, where known. Sensor attributes are unchanged. (#110)
 - Devcode 2452: Solar Supply Priority can be written over the local link. Requested by @DastardlyBaker. (#121)
