@@ -113,11 +113,10 @@ def async_migrate_control_unique_ids(
             continue
         if registry.async_get_entity_id(platform, DOMAIN, current_id) is not None:
             _LOGGER.debug(
-                "Not migrating %s to %s: that unique id is already registered",
+                "Not migrating %s: its current unique id is already registered",
                 entity_id,
-                current_id,
             )
             continue
 
         registry.async_update_entity(entity_id, new_unique_id=current_id)
-        _LOGGER.info("Migrated %s from %s to %s", entity_id, legacy_id, current_id)
+        _LOGGER.info("Migrated %s to its current unique id", entity_id)

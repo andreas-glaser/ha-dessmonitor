@@ -21,6 +21,7 @@ from custom_components.dessmonitor.api import DessMonitorError
 from custom_components.dessmonitor.control_values import control_value
 from custom_components.dessmonitor.number import _async_build_number_entities
 from custom_components.dessmonitor.select import _async_build_select_entities
+from custom_components.dessmonitor.support_report import short_identity
 
 CONTROLS = {
     "Main Output Priority": {
@@ -679,7 +680,7 @@ async def test_exhausting_the_budget_is_reported_once_per_device(hass, caplog):
         and record.getMessage().startswith("Giving up on")
     ]
     assert len(warnings) == 1
-    assert "TEST" in warnings[0].getMessage()
+    assert short_identity("TEST") in warnings[0].getMessage()
     await coordinator.async_shutdown()
 
 
@@ -698,6 +699,7 @@ async def test_the_download_says_whether_reads_have_been_given_up_on(hass):
     data = _cloud("first")
     coordinator = _coordinator(hass, data)
     coordinator.api.get_device_parameters = AsyncMock(return_value={})
+    coordinator.api.get_sp_diagnostics = AsyncMock(return_value=None)
     entry = MagicMock(entry_id="entry", data={"username": "u"}, options={})
 
     async def _state():

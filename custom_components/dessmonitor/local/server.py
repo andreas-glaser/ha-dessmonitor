@@ -621,14 +621,13 @@ class CollectorServer:
         """Report the collector dropping the session, and say what a run of it means.
 
         One of these is ordinary: a collector reconnects, and the message says
-        so. A run of them within a fraction of a second of connecting is not,
-        and it has one known cause - a collector takes ``set>server=`` from any
-        host on the network, so a second local client steals the session as
-        soon as this integration uses it, and only one client can own a
-        collector at a time. In #76 that read exactly like a 300 ms firmware
-        timeout and was the reporter's own LAN watchdog; the local-only entry
-        in #98 logged this line 578 times in six minutes, every one of them
-        identical and none of them naming the thing to look for.
+        so. A run of them within a fraction of a second of connecting is not.
+        A collector takes ``set>server=`` from any host on the network and
+        reconnects for each one, so a second local client steals the session as
+        soon as this integration uses it. In #76 that read exactly like a
+        300 ms firmware timeout and was the reporter's own LAN watchdog. In #127
+        the requests were our own, three per attempt until the announcer was
+        limited to one, and #98 shows the same pattern on the same collector.
 
         So the run is counted, the diagnosis is said once when it starts, and
         the rest go to debug until the collector holds a session again.

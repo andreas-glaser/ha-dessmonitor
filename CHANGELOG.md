@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0-rc.5] - 2026-12-29
+
+Changes since 3.3.0-rc.4. The connection fix has only been tested without a real collector.
+
+### Added
+
+- Support for devcode 2375 (Enertik IVM-3K-24, 24 V, used with WatchPower): output power in W and VA, output voltage and frequency, load, battery percentage, PV readings, operating mode, ratings and settings. The old `outpower` sensor, which always read 0 kW on this inverter, becomes unavailable and can be deleted. Thanks @alejandroarbo-cloud. (#128)
+- While the cloud refuses the usual readings request, a diagnostics download also asks the cloud's second endpoint (`querySPDeviceLastData`) once and records the time of its record and which reading names match. Sensors are unchanged. This shows whether that endpoint can serve as a fallback. Thanks @mmchokor and @DennisAppelman. (#110)
+
+On an account with devcode 2375, the old power sensor that always read 0 kW is replaced. Other existing entity names and ids stay the same.
+
+### Fixed
+
+- Local mode: after a restart, a reload or a lost connection, some collectors dropped the connection up to eight times in a row before the first reading, which took 20 to 40 seconds. The integration sent three callback requests at once and the collector reconnected for each of them. It now sends one at a time. Reported by @TBRoach. (#98, #127)
+
+### Security
+
+- The integration's log lines no longer contain inverter serials, collector numbers or the account name. They show the same `sha256:` value as the diagnostics download. If you attached a log to a public issue, search it for your serial and edit the file if needed. (#127)
+
 ## [3.3.0-rc.4] - 2026-12-27
 
 Changes since 3.3.0-rc.3. The new local-only controls have only been tested against a simulated inverter.
