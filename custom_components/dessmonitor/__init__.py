@@ -1769,6 +1769,10 @@ async def async_get_device_diagnostics(
     if control_error:
         diagnostics["battery_config_error"] = control_error
 
+    sp = await _device_sp_diagnostics(coordinator, device_sn, device_info)
+    if sp is not None:
+        diagnostics["sp_evidence"] = sp
+
     local_control = _local_control_diagnostics(
         coordinator,
         device_sn,
@@ -2220,8 +2224,39 @@ async def _build_device_support_report(
         report["cloud_status"] = {"code": status, "text": vendor_status_text(status)}
     if control_error:
         report["control_error"] = control_error
+    sp = await _device_sp_diagnostics(coordinator, serial, payload)
+    if sp is not None:
+        report["sp_evidence"] = sp
     report["checksum"] = report_checksum(report)
     return report
+
+
+async def _device_sp_diagnostics(
+    coordinator: DessMonitorDataUpdateCoordinator,
+    serial: str,
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Probe only known cloud routes, including the cloud side of hybrid entries."""
+    if getattr(coordinator, "is_local", False) is True:
+        return None
+    pn = payload.get("collector", {}).get("pn")
+    device = payload.get("device", {})
+    devcode, devaddr = device.get("devcode"), device.get("devaddr")
+    if (
+        not isinstance(pn, str)
+        or not pn
+        or not all(
+            type(value) is int
+            or (isinstance(value, str) and value.isascii() and value.isdecimal())
+            for value in (devcode, devaddr)
+        )
+    ):
+        return None
+    try:
+        return await coordinator.api.get_sp_diagnostics(pn, devcode, devaddr, serial)
+    except Exception:  # pylint: disable=broad-except
+        # Supplementary evidence must not prevent downloading the main report.
+        return None
 
 
 def _build_base_diagnostics(

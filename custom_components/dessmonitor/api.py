@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import re
 import time
 from typing import Any
 from urllib.parse import quote_plus
@@ -23,6 +24,7 @@ from .const import (
     VERSION,
     resolve_api_profile,
 )
+from .sp_diagnostics import field_identities, sp_evidence
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -94,6 +96,9 @@ class DessMonitorAPI:
         self.token_expire: int | None = None
         self._store = store
         self._last_forced_reauth: float | None = None
+        self._last_data_fields: dict[
+            tuple[str, int | str, int | str, str], frozenset[tuple[str, str | None]]
+        ] = {}
 
         if self._session is None:
             self._session = aiohttp.ClientSession()
@@ -171,6 +176,7 @@ class DessMonitorAPI:
         params: dict[str, Any] | None,
         *,
         caller_reports_failure: bool = False,
+        redact_description: bool = False,
     ) -> dict[str, Any]:
         """Sign and send one request with the credentials held right now."""
         salt = str(int(time.time() * 1000))
@@ -186,7 +192,10 @@ class DessMonitorAPI:
             action, url, caller_reports_failure=caller_reports_failure
         )
         return self._validate_api_response(
-            action, response_data, caller_reports_failure=caller_reports_failure
+            action,
+            response_data,
+            caller_reports_failure=caller_reports_failure,
+            redact_description=redact_description,
         )
 
     async def _async_renew_rejected_token(self, action: str, err: Exception) -> bool:
@@ -366,7 +375,11 @@ class DessMonitorAPI:
 
     @staticmethod
     def _validate_api_response(
-        action: str, data: dict[str, Any], *, caller_reports_failure: bool = False
+        action: str,
+        data: dict[str, Any],
+        *,
+        caller_reports_failure: bool = False,
+        redact_description: bool = False,
     ) -> dict[str, Any]:
         """Validate API payload and raise errors when needed."""
         if data.get("err", 0) != 0:
@@ -375,9 +388,13 @@ class DessMonitorAPI:
             _LOGGER.log(
                 logging.DEBUG if caller_reports_failure else logging.ERROR,
                 "API returned error %s for action '%s': %s",
-                error_code,
+                (
+                    "[redacted]"
+                    if redact_description and type(error_code) is not int
+                    else error_code
+                ),
                 action,
-                error_msg,
+                "[redacted]" if redact_description else error_msg,
             )
             raise DessMonitorError(
                 error_msg, error_code if type(error_code) is int else None
@@ -706,16 +723,23 @@ class DessMonitorAPI:
         return devices_data
 
     async def get_device_last_data(
-        self, pn: str, devcode: int, devaddr: int, sn: str
+        self,
+        pn: str,
+        devcode: int | str,
+        devaddr: int | str,
+        sn: str,
+        *,
+        diagnostic: bool = False,
     ) -> list[dict[str, Any]]:
         """Get latest device data."""
-        _LOGGER.debug(
-            "Fetching device data: pn=%s, devcode=%s, devaddr=%s, sn=%s",
-            pn,
-            devcode,
-            devaddr,
-            sn,
-        )
+        if not diagnostic:
+            _LOGGER.debug(
+                "Fetching device data: pn=%s, devcode=%s, devaddr=%s, sn=%s",
+                pn,
+                devcode,
+                devaddr,
+                sn,
+            )
 
         params = {
             "pn": pn,
@@ -725,7 +749,15 @@ class DessMonitorAPI:
             "i18n": "en",
         }
 
-        response = await self._make_request("queryDeviceLastData", params)
+        if diagnostic:
+            response = await self._send_signed_request(
+                "queryDeviceLastData",
+                params,
+                caller_reports_failure=True,
+                redact_description=True,
+            )
+        else:
+            response = await self._make_request("queryDeviceLastData", params)
         device_data = response.get("dat", [])
         if not isinstance(device_data, list) or any(
             not isinstance(point, dict) or not isinstance(point.get("title"), str)
@@ -733,13 +765,71 @@ class DessMonitorAPI:
         ):
             raise DessMonitorError("Invalid device data response")
 
-        _LOGGER.debug("Retrieved %d data points for device %s", len(device_data), sn)
-
-        if device_data and _LOGGER.isEnabledFor(logging.DEBUG):
-            data_types = [d.get("title", "Unknown") for d in device_data]
-            _LOGGER.debug("Data point types for device %s: %s", sn, data_types)
+        if "dat" in response:
+            self._last_data_fields[pn, devcode, devaddr, sn] = field_identities(
+                device_data, "title"
+            )
+        if not diagnostic:
+            _LOGGER.debug(
+                "Retrieved %d data points for device %s", len(device_data), sn
+            )
+            if device_data and _LOGGER.isEnabledFor(logging.DEBUG):
+                data_types = [d.get("title", "Unknown") for d in device_data]
+                _LOGGER.debug("Data point types for device %s: %s", sn, data_types)
 
         return device_data
+
+    async def get_sp_diagnostics(
+        self, pn: str, devcode: int | str, devaddr: int | str, sn: str
+    ) -> dict[str, Any] | None:
+        """Read SP evidence only after an explicit LastData vendor refusal.
+
+        Reuse the current session and signed transport without the application
+        layer's login or resend. aiohttp's own transport behavior still applies.
+        """
+        if (
+            not self._session
+            or not self.token
+            or not self.secret
+            or self._is_token_expired()
+        ):
+            return None
+        try:
+            await self.get_device_last_data(pn, devcode, devaddr, sn, diagnostic=True)
+        except DessMonitorError as err:
+            # Vendor codes may mean different things on the two platforms.
+            if (
+                err.code is None
+                or _is_token_rejection(err)
+                or not re.fullmatch(
+                    r"ERR_(?:SYSTEM_EXCEPTION|FAIL)(?:\([^\r\n]*\))?", str(err)
+                )
+            ):
+                return None
+        except (AttributeError, TypeError):
+            return None
+        else:
+            return None
+        # A successful poll may replace this route's identities while SP waits.
+        last_good_fields = self._last_data_fields.get((pn, devcode, devaddr, sn))
+        if not self.token or not self.secret or self._is_token_expired():
+            return None
+        try:
+            response = await self._send_signed_request(
+                "querySPDeviceLastData",
+                {
+                    "pn": pn,
+                    "devcode": devcode,
+                    "devaddr": devaddr,
+                    "sn": sn,
+                    "i18n": "en_US",
+                },
+                caller_reports_failure=True,
+                redact_description=True,
+            )
+            return sp_evidence(response.get("dat"), last_good_fields)
+        except (DessMonitorError, AttributeError, TypeError):
+            return {"status": "request_failed"}
 
     async def get_device_summary_data(self, pid: int) -> dict[str, dict[str, Any]]:
         """Get device summary data from webQueryDeviceEs API."""
