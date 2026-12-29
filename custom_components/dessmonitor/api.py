@@ -25,6 +25,7 @@ from .const import (
     resolve_api_profile,
 )
 from .sp_diagnostics import field_identities, sp_evidence
+from .support_report import short_identity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -703,19 +704,21 @@ class DessMonitorAPI:
 
     async def get_collector_devices(self, pn: str) -> dict[str, Any]:
         """Get devices under a collector."""
-        _LOGGER.debug("Fetching devices for collector PN: %s", pn)
+        _LOGGER.debug("Fetching devices for collector PN: %s", short_identity(pn))
         response = await self._make_request("queryCollectorDevices", {"pn": pn})
 
         devices_data = response.get("dat", {})
         device_count = len(devices_data.get("dev", []))
-        _LOGGER.debug("Found %d devices for collector %s", device_count, pn)
+        _LOGGER.debug(
+            "Found %d devices for collector %s", device_count, short_identity(pn)
+        )
 
         if device_count > 0:
             for i, device in enumerate(devices_data.get("dev", [])):
                 _LOGGER.debug(
                     "Device %d: SN=%s, devcode=%s, devaddr=%s",
                     i,
-                    device.get("sn"),
+                    short_identity(device.get("sn")),
                     device.get("devcode"),
                     device.get("devaddr"),
                 )
@@ -735,10 +738,10 @@ class DessMonitorAPI:
         if not diagnostic:
             _LOGGER.debug(
                 "Fetching device data: pn=%s, devcode=%s, devaddr=%s, sn=%s",
-                pn,
+                short_identity(pn),
                 devcode,
                 devaddr,
-                sn,
+                short_identity(sn),
             )
 
         params = {
@@ -771,11 +774,15 @@ class DessMonitorAPI:
             )
         if not diagnostic:
             _LOGGER.debug(
-                "Retrieved %d data points for device %s", len(device_data), sn
+                "Retrieved %d data points for device %s",
+                len(device_data),
+                short_identity(sn),
             )
             if device_data and _LOGGER.isEnabledFor(logging.DEBUG):
                 data_types = [d.get("title", "Unknown") for d in device_data]
-                _LOGGER.debug("Data point types for device %s: %s", sn, data_types)
+                _LOGGER.debug(
+                    "Data point types for device %s: %s", short_identity(sn), data_types
+                )
 
         return device_data
 
@@ -849,7 +856,6 @@ class DessMonitorAPI:
             sn = device.get("sn")
             if sn:
                 device_summary = []
-                device_alias = device.get("devalias", "Unknown")
 
                 if "outpower" in device:
                     device_summary.append(
@@ -860,9 +866,8 @@ class DessMonitorAPI:
                         }
                     )
                     _LOGGER.debug(
-                        "Added Total PV Power for %s (%s): %s kW",
-                        device_alias,
-                        sn,
+                        "Added Total PV Power for %s: %s kW",
+                        short_identity(sn),
                         device["outpower"],
                     )
 
@@ -875,9 +880,8 @@ class DessMonitorAPI:
                         }
                     )
                     _LOGGER.debug(
-                        "Added Energy Today for %s (%s): %s kWh",
-                        device_alias,
-                        sn,
+                        "Added Energy Today for %s: %s kWh",
+                        short_identity(sn),
                         device["energyToday"],
                     )
 
@@ -890,9 +894,8 @@ class DessMonitorAPI:
                         }
                     )
                     _LOGGER.debug(
-                        "Added Energy Total for %s (%s): %s kWh",
-                        device_alias,
-                        sn,
+                        "Added Energy Total for %s: %s kWh",
+                        short_identity(sn),
                         device["energyTotal"],
                     )
 
@@ -910,7 +913,7 @@ class DessMonitorAPI:
 
                 _LOGGER.debug(
                     "Summary data for device %s: %d data points",
-                    sn,
+                    short_identity(sn),
                     len(device_summary),
                 )
 
@@ -925,7 +928,9 @@ class DessMonitorAPI:
         entry, so the coordinator bounds the attempts and warns once; this layer
         keeps its own account of them at debug (#62).
         """
-        _LOGGER.debug("Fetching device control fields for device: %s", sn)
+        _LOGGER.debug(
+            "Fetching device control fields for device: %s", short_identity(sn)
+        )
 
         response = await self._make_request(
             "queryDeviceCtrlField",
@@ -943,7 +948,9 @@ class DessMonitorAPI:
         control_data = response.get("dat", {})
         fields = control_data.get("field", [])
 
-        _LOGGER.debug("Retrieved %d control fields for device %s", len(fields), sn)
+        _LOGGER.debug(
+            "Retrieved %d control fields for device %s", len(fields), short_identity(sn)
+        )
 
         config_settings = {}
 
@@ -954,7 +961,7 @@ class DessMonitorAPI:
             if not field_name or not field_id:
                 _LOGGER.warning(
                     "Skipping control field for device %s: name %r, id %r",
-                    sn,
+                    short_identity(sn),
                     field_name,
                     field_id,
                 )
@@ -989,7 +996,7 @@ class DessMonitorAPI:
         self, pn: str, devcode: int, devaddr: int, sn: str
     ) -> dict[str, Any]:
         """Get device parameters (current parameter values)."""
-        _LOGGER.debug("Fetching device parameters for device: %s", sn)
+        _LOGGER.debug("Fetching device parameters for device: %s", short_identity(sn))
 
         response = await self._make_request(
             "queryDeviceParsEs",
@@ -1006,7 +1013,9 @@ class DessMonitorAPI:
         param_data = response.get("dat", {})
         parameters = param_data.get("parameter", [])
 
-        _LOGGER.debug("Retrieved %d parameters for device %s", len(parameters), sn)
+        _LOGGER.debug(
+            "Retrieved %d parameters for device %s", len(parameters), short_identity(sn)
+        )
 
         param_settings = {}
 
@@ -1067,7 +1076,7 @@ class DessMonitorAPI:
             "Setting param %s to %s for device %s",
             param_id,
             value,
-            _mask_identifier(sn),
+            short_identity(sn),
         )
 
         params = {

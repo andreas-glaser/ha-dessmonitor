@@ -44,6 +44,7 @@ from .sensor_titles import (
     sensor_display_name,
     sensor_display_name_override,
 )
+from .support_report import log_unique_id, short_identity
 from .utils import create_device_info
 
 _LOGGER = logging.getLogger(__name__)
@@ -260,7 +261,7 @@ def _build_sensor_entities(
                     "Skipping %s for device %s: another reading already "
                     "publishes that name",
                     sensor_type,
-                    device_sn,
+                    short_identity(device_sn),
                 )
                 continue
 
@@ -284,14 +285,14 @@ def _build_sensor_entities(
             _LOGGER.debug(
                 "Created sensor: %s for device %s (aliases: %s)",
                 sensor_type,
-                device_sn,
+                short_identity(device_sn),
                 ", ".join(sorted(source_titles)),
             )
 
         if supported_sensors:
             _LOGGER.debug(
                 "Device %s: created %d sensors, skipped %d duplicates",
-                device_sn,
+                short_identity(device_sn),
                 supported_sensors,
                 duplicate_sensors,
             )
@@ -352,10 +353,9 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         )
 
         _LOGGER.debug(
-            "Initialized sensor: name='%s', unique_id='%s', device='%s', type='%s'",
-            self._attr_name,
-            self._attr_unique_id,
-            device_sn,
+            "Initialized sensor: unique_id='%s', device='%s', type='%s'",
+            log_unique_id(self._attr_unique_id, self._device_sn),
+            short_identity(device_sn),
             sensor_type,
         )
 
@@ -542,7 +542,8 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         """Return cached device payload for this sensor."""
         if not self.coordinator.data:
             _LOGGER.debug(
-                "No coordinator data available for sensor %s", self._attr_unique_id
+                "No coordinator data available for sensor %s",
+                log_unique_id(self._attr_unique_id, self._device_sn),
             )
             return None
 
@@ -550,8 +551,8 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         if not device_info:
             _LOGGER.debug(
                 "No device info found for device %s (sensor: %s)",
-                self._device_sn,
-                self._attr_unique_id,
+                short_identity(self._device_sn),
+                log_unique_id(self._attr_unique_id, self._device_sn),
             )
             return None
 
@@ -586,7 +587,7 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         if not found:
             _LOGGER.debug(
                 "No matching data point found for sensor %s (looking for: %s)",
-                self._attr_unique_id,
+                log_unique_id(self._attr_unique_id, self._device_sn),
                 ", ".join(sorted(self._source_titles)),
             )
 
@@ -632,7 +633,7 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
             _LOGGER.warning(
                 "Sensor %s reports %r and already offers %d options, so it "
                 "reads Unknown; this reading is probably not an enumeration",
-                self._attr_unique_id,
+                log_unique_id(self._attr_unique_id, self._device_sn),
                 text,
                 len(options),
             )
@@ -642,7 +643,7 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         _LOGGER.info(
             "Sensor %s reports %r, which no devcode registers; adding it to "
             "the options this entity offers",
-            self._attr_unique_id,
+            log_unique_id(self._attr_unique_id, self._device_sn),
             text,
         )
         return text
@@ -679,7 +680,7 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
             }:
                 _LOGGER.debug(
                     "Treating placeholder value as None for sensor %s: %s",
-                    self._attr_unique_id,
+                    log_unique_id(self._attr_unique_id, self._device_sn),
                     value,
                 )
                 return None
@@ -691,7 +692,7 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
         except (ValueError, TypeError) as err:
             _LOGGER.debug(
                 "Could not convert value to float for sensor %s: %s (%s)",
-                self._attr_unique_id,
+                log_unique_id(self._attr_unique_id, self._device_sn),
                 value,
                 err,
             )

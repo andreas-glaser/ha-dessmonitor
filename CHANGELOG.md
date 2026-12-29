@@ -9,8 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Diagnostics can collect SP device record times and matching LastData field names when LastData refuses. (#110)
-
+- While the cloud refuses the usual readings request, a diagnostics download also asks the cloud's second endpoint (`querySPDeviceLastData`) once and records the time of its record and which reading names match. Sensors are unchanged. This shows whether that endpoint can serve as a fallback. Thanks @mmchokor and @DennisAppelman. (#110)
 - Diagnostics now show which cloud endpoint a reading came from and the timestamp of the original record, where known. Sensor attributes are unchanged. (#110)
 - Devcode 2452: Solar Supply Priority can be written over the local link. Requested by @DastardlyBaker. (#121)
 - Devcode 2449: Max AC Charging Current can be written over the local link, and shows the inverter's value when the cloud has none. Thanks @DennisAppelman. (#123)
@@ -41,6 +40,7 @@ The control changes need local control enabled, and a hybrid entry except where 
 
 ### Security
 
+- The integration's log lines no longer contain inverter serials, collector numbers or the account name. They show the same `sha256:` value as the diagnostics download. If you attached a log to a public issue, search it for your serial and edit the file if needed. (#127)
 - Removing the integration entry now also deletes its stored login token, cloud data and daily energy from Home Assistant's `.storage` folder. Files left by entries you removed before this version are not cleaned up.
 - Diagnostics downloads no longer contain the inverter's settings password where the cloud offers it as a control, as on devcode 2537. The account password was never included. A device download also printed the serial number on inverters that offer it as a control. If you attached a download to a public issue, check it for "password", "serial" and "SN" and edit the file if needed. Reported by @devneok. (#126)
 

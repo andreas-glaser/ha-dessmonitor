@@ -307,6 +307,8 @@ async def test_an_inverter_that_never_answers_is_not_asked_every_poll(
     )
 
     coordinator, collector = await _started(hass, control=True)
+    # The counts below are per poll, so the pause between polls only adds time.
+    coordinator._poll_interval = 0.05
     try:
         # The inverter answers telemetry and refuses the rating inquiry, which
         # is what a firmware without it looks like.
