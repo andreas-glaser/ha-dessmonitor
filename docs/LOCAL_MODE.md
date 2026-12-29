@@ -713,8 +713,11 @@ logger:
 ```
 
 Debug messages avoid authentication tokens and the inverter payloads
-themselves, but may include collector product numbers, device serials, private
-IP addresses, and live readings. Review logs and reports before sharing them.
+themselves. Serials and collector product numbers appear as the same `sha256:`
+value the diagnostics download shows, so the two can be matched. Private IP
+addresses, entity names and live readings are still included. Versions before
+3.3.0 also log serials and product numbers in full. Review logs and reports
+before sharing them.
 
 To see the frames as well - only when a maintainer asks, because these carry
 whatever the inverter answered - name their own logger beside the one above:

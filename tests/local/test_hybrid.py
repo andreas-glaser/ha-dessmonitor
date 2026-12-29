@@ -26,6 +26,7 @@ from custom_components.dessmonitor.local.hybrid import (
     merge_cloud_and_local,
 )
 from custom_components.dessmonitor.sensor import _build_sensor_entities
+from custom_components.dessmonitor.support_report import short_identity
 
 
 def _cloud_payload() -> dict:
@@ -164,7 +165,8 @@ def test_an_unpairable_local_address_is_reported_with_what_to_set(caplog) -> Non
     with caplog.at_level("WARNING"):
         merge_cloud_and_local(cloud, local, local_available=True)
 
-    assert "COLLECTOR-1 answered locally for RS485 address(es) 5" in caplog.text
+    assert "answered locally for RS485 address(es) 5" in caplog.text
+    assert short_identity("COLLECTOR-1") in caplog.text
     assert "Inverter address" in caplog.text
 
     # Said once, not on every poll.

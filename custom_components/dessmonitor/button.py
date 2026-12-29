@@ -20,6 +20,7 @@ from .device_support.device_registry import (
     map_control_field,
 )
 from .entity_loader import async_setup_dynamic_entities
+from .support_report import log_unique_id
 from .utils import (
     async_migrate_control_unique_ids,
     control_entity_suffix,
@@ -189,7 +190,11 @@ class DessMonitorButton(CoordinatorEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Handle the button press."""
         coordinator = cast(DessMonitorDataUpdateCoordinator, self.coordinator)
-        _LOGGER.info("Pressing %s (param %s)", self._attr_unique_id, self._param_id)
+        _LOGGER.info(
+            "Pressing %s (param %s)",
+            log_unique_id(self._attr_unique_id, self._device_sn),
+            self._param_id,
+        )
 
         await coordinator.async_set_control_value(
             self._device_sn,
