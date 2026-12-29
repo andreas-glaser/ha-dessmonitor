@@ -680,6 +680,9 @@ then start it again; the configured integration reconnects automatically.
   Eybond firmware 3.6.6.6 collector in #76 that looked exactly like a 300 ms
   firmware timeout, and the collector held a continuous session once the other
   tool was stopped. Only one local client can own a collector at a time.
+  Versions before 3.3.0 could also cause a run of these themselves, for up to
+  40 seconds after a restart or a lost connection, by sending several callback
+  requests at once (#127).
 - **Cloud data is selected:** inspect the Data Source sensor and Home Assistant
   logs. Local failures do not delete cloud-only fields or recorder history.
 - **Telemetry keeps switching between local and cloud:** read the log lines

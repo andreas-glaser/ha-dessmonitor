@@ -14,7 +14,14 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class CollectorAnnouncer:
-    """Periodically request a callback from one configured collector."""
+    """Periodically request a callback from one configured collector.
+
+    One datagram goes out per interval. A collector acts on every request it
+    receives, also while it is connected: it drops the session and connects
+    again. Sending all three firmware variants at once therefore cost two
+    sessions, and the requests sent after each of those drops cost more. In
+    #127 nine datagrams produced exactly nine connections, four times in a row.
+    """
 
     def __init__(
         self,
@@ -39,11 +46,14 @@ class CollectorAnnouncer:
         self.interval = interval
         self.warning_after = warning_after
         self._task: asyncio.Task[None] | None = None
+        # Moves on only when a request went unanswered for a whole interval, so
+        # the variant this collector understands is asked first next time.
+        self._variant = 0
 
     @property
     def payload(self) -> bytes:
-        """Return the canonical collector callback command."""
-        return self.payloads[0]
+        """Return the callback command the next request sends."""
+        return self.payloads[self._variant]
 
     @property
     def payloads(self) -> tuple[bytes, ...]:
@@ -107,15 +117,14 @@ class CollectorAnnouncer:
                 )
                 warning_logged = True
             await asyncio.sleep(self.interval)
+            self._variant = (self._variant + 1) % len(self.payloads)
 
     async def _send_once(self) -> None:
-        """Send three small compatibility variants using a short-lived socket."""
+        """Send one callback request using a short-lived socket."""
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.setblocking(False)
-            loop = asyncio.get_running_loop()
-            for payload in self.payloads:
-                await loop.sock_sendto(
-                    sock,
-                    payload,
-                    (self.collector_ip, self.collector_udp_port),
-                )
+            await asyncio.get_running_loop().sock_sendto(
+                sock,
+                self.payload,
+                (self.collector_ip, self.collector_udp_port),
+            )
