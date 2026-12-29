@@ -31,6 +31,7 @@ from .device_support.device_registry import (
 )
 from .entity_loader import async_setup_dynamic_entities
 from .number_range import compute_range_and_step, is_hint_range_usable
+from .support_report import log_unique_id, short_identity
 from .utils import (
     async_migrate_control_unique_ids,
     control_entity_suffix,
@@ -101,7 +102,7 @@ async def _async_build_number_entities(
         if not pn or devcode is None or devaddr is None:
             _LOGGER.debug(
                 "Missing device identity info for %s; skipping controls",
-                device_sn,
+                short_identity(device_sn),
             )
             continue
 
@@ -123,7 +124,7 @@ async def _async_build_number_entities(
                     "Skipping control %s on device %s: it reports %r, which is "
                     "not a number",
                     param_id,
-                    device_sn,
+                    short_identity(device_sn),
                     current_values.get(param_id),
                 )
                 continue
@@ -247,7 +248,7 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
             _LOGGER.warning(
                 "Could not convert initial value '%s' to float for %s",
                 initial_value,
-                self._attr_unique_id,
+                log_unique_id(self._attr_unique_id, self._device_sn),
             )
 
         self._apply_range_and_step(hint, current_value)
@@ -403,7 +404,11 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
                 "not a number; this control cannot be written as one"
             )
 
-        _LOGGER.debug("Setting %s to %s", self._attr_unique_id, value)
+        _LOGGER.debug(
+            "Setting %s to %s",
+            log_unique_id(self._attr_unique_id, self._device_sn),
+            value,
+        )
 
         coordinator = cast(DessMonitorDataUpdateCoordinator, self.coordinator)
         serialized = _format_control_value(value)
@@ -427,5 +432,9 @@ class DessMonitorNumber(CoordinatorEntity, NumberEntity):
             )[0]
             self.async_write_ha_state()
         except Exception as err:
-            _LOGGER.error("Failed to set value for %s: %s", self._attr_unique_id, err)
+            _LOGGER.error(
+                "Failed to set value for %s: %s",
+                log_unique_id(self._attr_unique_id, self._device_sn),
+                err,
+            )
             raise

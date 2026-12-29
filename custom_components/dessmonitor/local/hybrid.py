@@ -40,6 +40,7 @@ from ..sensor_titles import (
     sensor_unit,
 )
 from ..storage import STORE_DAILY_ENERGY, entry_store
+from ..support_report import short_identity
 from .coordinator import DessMonitorLocalCoordinator
 from .driver_memory import DriverMemory
 from .drivers import ReadingPolicy, driver_for
@@ -578,7 +579,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                     "Local write of %s on %s did not succeed, so it is being "
                     "written through the cloud instead: %s",
                     control_name or param_id,
-                    sn,
+                    short_identity(sn),
                     err,
                 )
             else:
@@ -903,7 +904,7 @@ class DessMonitorHybridCoordinator(DessMonitorDataUpdateCoordinator):
                     "%s on %s reads %r from the cloud and %r from the "
                     "inverter itself; publishing the inverter's",
                     point.get("title"),
-                    sn,
+                    short_identity(sn),
                     point.get("val"),
                     label,
                 )
@@ -1423,7 +1424,7 @@ def _report_unpaired_local(
             "none of the addresses the cloud records for it (%s), so that local "
             "telemetry is not published. Set the integration's Inverter address "
             "option to the address the collector answers on",
-            collector,
+            short_identity(collector),
             ", ".join(addresses),
             ", ".join(cloud_addresses),
         )
@@ -1586,8 +1587,8 @@ def _sole_device_match(
             "local telemetry is paired with %s although the RS485 addresses "
             "differ (local %s, cloud %s). Set the inverter address to the local "
             "one to pair on the address instead",
-            cloud_collector,
-            cloud_serial,
+            short_identity(cloud_collector),
+            short_identity(cloud_serial),
             local_payload.get("device", {}).get("devaddr"),
             cloud_address,
         )

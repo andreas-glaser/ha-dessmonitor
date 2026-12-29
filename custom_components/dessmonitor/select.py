@@ -30,6 +30,7 @@ from .device_support.device_registry import (
     map_control_field,
 )
 from .entity_loader import async_setup_dynamic_entities
+from .support_report import log_unique_id
 from .utils import (
     async_migrate_control_unique_ids,
     control_entity_suffix,
@@ -318,7 +319,10 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
             raise ValueError(f"Invalid option: {option}")
 
         _LOGGER.debug(
-            "Setting %s to %s (API: %s)", self._attr_unique_id, option, api_value
+            "Setting %s to %s (API: %s)",
+            log_unique_id(self._attr_unique_id, self._device_sn),
+            option,
+            api_value,
         )
 
         try:
@@ -337,5 +341,9 @@ class DessMonitorSelect(CoordinatorEntity, SelectEntity):
             self._attr_current_option = option
             self.async_write_ha_state()
         except Exception as err:
-            _LOGGER.error("Failed to set option for %s: %s", self._attr_unique_id, err)
+            _LOGGER.error(
+                "Failed to set option for %s: %s",
+                log_unique_id(self._attr_unique_id, self._device_sn),
+                err,
+            )
             raise

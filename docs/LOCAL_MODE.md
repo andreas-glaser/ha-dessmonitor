@@ -680,6 +680,9 @@ then start it again; the configured integration reconnects automatically.
   Eybond firmware 3.6.6.6 collector in #76 that looked exactly like a 300 ms
   firmware timeout, and the collector held a continuous session once the other
   tool was stopped. Only one local client can own a collector at a time.
+  Versions before 3.3.0 could also cause a run of these themselves, for up to
+  40 seconds after a restart or a lost connection, by sending several callback
+  requests at once (#127).
 - **Cloud data is selected:** inspect the Data Source sensor and Home Assistant
   logs. Local failures do not delete cloud-only fields or recorder history.
 - **Telemetry keeps switching between local and cloud:** read the log lines
@@ -710,8 +713,11 @@ logger:
 ```
 
 Debug messages avoid authentication tokens and the inverter payloads
-themselves, but may include collector product numbers, device serials, private
-IP addresses, and live readings. Review logs and reports before sharing them.
+themselves. Serials and collector product numbers appear as the same `sha256:`
+value the diagnostics download shows, so the two can be matched. Private IP
+addresses, entity names and live readings are still included. Versions before
+3.3.0 also log serials and product numbers in full. Review logs and reports
+before sharing them.
 
 To see the frames as well - only when a maintainer asks, because these carry
 whatever the inverter answered - name their own logger beside the one above:
