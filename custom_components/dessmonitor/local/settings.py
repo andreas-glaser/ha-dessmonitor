@@ -92,7 +92,8 @@ class LocalSetting:
     # refuses the first. It returns None where there is no second form.
     encode_alternative: AlternativeEncoder | None = None
     # Used only through a devcode profile that declares the cloud control's
-    # option codes. It is never offered as a control of its own.
+    # option codes, or with the values a driver knows this model takes. It is
+    # never offered as a control of its own without those.
     declared_only: bool = False
 
     def __post_init__(self) -> None:
@@ -415,22 +416,33 @@ def template_for(
     settings: tuple[LocalSetting, ...],
     readback: Mapping[str, str],
     enumerations: Mapping[str, tuple[str, ...]] | None = None,
+    tested: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Build a cloud-shaped control template from reported settings only.
 
     The pair returned is what ``async_get_controls_with_values`` contracts for:
     controls keyed by display name, and current values keyed by control id.
+
+    ``tested`` holds the values this model is known to take, by setting key. A
+    ``declared_only`` setting is offered with those values or not at all.
     """
+    tested = tested or {}
     controls: dict[str, Any] = {}
     values: dict[str, str] = {}
     for setting in settings:
         current = readback.get(setting.key)
-        if current is None or setting.declared_only:
+        if current is None or (setting.declared_only and setting.key not in tested):
             # Not reported, so a write to it could not be verified, or no
             # evidence of which options this inverter takes.
             continue
         if setting.kind == KIND_OPTIONS:
             options = setting.options_in(enumerations or {})
+            if setting.declared_only:
+                options = {
+                    value: label
+                    for value, label in options.items()
+                    if value in tested[setting.key]
+                }
             if len(options) < 2:
                 # Either the inverter listed nothing or it listed one value,
                 # which is not a choice to publish an entity for.

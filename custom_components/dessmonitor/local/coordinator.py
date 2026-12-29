@@ -35,6 +35,7 @@ from ..const import (
 from ..control_values import TRANSPORT_LOCAL, ControlWriteResult
 from ..device_support.device_registry import note_local_transport_devcode
 from ..sensor_titles import resolve_sensor_key, sensor_unit
+from ..support_report import short_identity
 from .announcer import CollectorAnnouncer
 from .diagnostics import ProbeDiagnostics
 from .discovery import inverter_addresses
@@ -322,7 +323,9 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         driver = self._driver
         device = self._devices.get(sn)
         if driver is None or device is None:
-            raise SettingNotWritable(f"{sn} is not a discovered local inverter")
+            raise SettingNotWritable(
+                f"{short_identity(sn)} is not a discovered local inverter"
+            )
         backend = driver.settings
         if backend is None or not backend.supports(device):
             raise SettingNotWritable(
@@ -341,7 +344,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
             _LOGGER.warning(
                 "Local write of %s on %s did not take effect: %s",
                 control_name or param_id,
-                sn,
+                short_identity(sn),
                 outcome.error,
             )
             raise SettingNotWritable(
@@ -350,7 +353,7 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
         _LOGGER.info(
             "Local write of %s on %s verified as %s",
             control_name or param_id,
-            sn,
+            short_identity(sn),
             outcome.reported,
         )
         self.record_control_write(sn, param_id, outcome.reported or value)
@@ -840,6 +843,9 @@ class DessMonitorLocalCoordinator(DataUpdateCoordinator):
                     "collector_address": device.collector_address,
                     "device_address": device.device_address,
                     "address_verified": device.address_verified,
+                    # Which model this is. A local-only entry knows no
+                    # devcode, so a tested model is recognised by these (#127).
+                    "model_facts": device.model_facts,
                     "settings_error": self._settings_errors.get(serial),
                     "polled": serial in self._polled_serials,
                 }

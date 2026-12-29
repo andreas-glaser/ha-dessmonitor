@@ -46,6 +46,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN, SENSOR_TYPES
 from .device_support.device_registry import map_sensor_title
 from .sensor_titles import sensor_display_name
+from .support_report import log_unique_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -151,6 +152,6 @@ def _carry_history(
         "%s keeps its history on the reading the devcode profile now publishes "
         "(unique id %s is now %s)",
         old_entity_id,
-        old_unique_id,
-        new_unique_id,
+        log_unique_id(old_unique_id, serial),
+        log_unique_id(new_unique_id, serial),
     )

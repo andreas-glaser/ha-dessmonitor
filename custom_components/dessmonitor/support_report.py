@@ -97,6 +97,16 @@ def short_identity(value: Any) -> str:
     return f"sha256:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:12]}"
 
 
+def log_unique_id(unique_id: str | None, serial: Any) -> str:
+    """Return a unique id for the log, with the serial it starts with hashed.
+
+    Debug logs are attached to public issues, and the hash is the one the
+    diagnostics download prints, so the two can still be matched (#127).
+    """
+    text, secret = str(unique_id or ""), str(serial or "").strip()
+    return text.replace(secret, short_identity(secret)) if secret else text
+
+
 def resolved_key_for(devcode: Any, point: dict[str, Any]) -> str | None:
     """Return the canonical sensor a raw reading reaches, or None.
 

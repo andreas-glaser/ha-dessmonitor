@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import socket
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -87,3 +88,75 @@ async def test_the_first_redirect_can_be_held_back() -> None:
 
     # The hold comes before the first datagram, not between the repeats.
     assert slept == [16.0, announcer.interval]
+
+
+@pytest.fixture
+def collector_socket(socket_enabled):
+    """Listen where the collector would, for the datagrams it would receive."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.setblocking(False)
+        yield sock
+
+
+def _announcer_for(collector: socket.socket, interval: float) -> CollectorAnnouncer:
+    return CollectorAnnouncer(
+        server_ip="127.0.0.1",
+        server_port=8899,
+        collector_ip="127.0.0.1",
+        collector_udp_port=collector.getsockname()[1],
+        interval=interval,
+    )
+
+
+async def _received(collector: socket.socket) -> bytes:
+    loop = asyncio.get_running_loop()
+    return await asyncio.wait_for(loop.sock_recv(collector, 512), timeout=2)
+
+
+async def test_one_request_is_sent_per_interval(collector_socket) -> None:
+    """A collector reconnects for every request, so a second one drops it (#127)."""
+    announcer = _announcer_for(collector_socket, interval=60)
+
+    await announcer.start()
+    try:
+        assert await _received(collector_socket) == b"set>server=127.0.0.1:8899;"
+        await asyncio.sleep(0.05)
+        with pytest.raises(BlockingIOError):
+            collector_socket.recv(512)
+    finally:
+        await announcer.stop()
+
+
+async def test_unanswered_requests_go_through_every_firmware_variant(
+    collector_socket,
+) -> None:
+    """Older firmware needs a line ending, so each form still gets its turn."""
+    announcer = _announcer_for(collector_socket, interval=0.01)
+
+    await announcer.start()
+    try:
+        received = [await _received(collector_socket) for _ in range(4)]
+    finally:
+        await announcer.stop()
+
+    base = b"set>server=127.0.0.1:8899;"
+    assert received == [base, base + b"\r\n", base + b"\n", base]
+
+
+async def test_the_variant_that_was_answered_is_sent_first_next_time(
+    collector_socket,
+) -> None:
+    """The coordinator stops the announcer when the collector calls back."""
+    announcer = _announcer_for(collector_socket, interval=0.2)
+
+    await announcer.start()
+    await _received(collector_socket)
+    answered = await _received(collector_socket)
+    await announcer.stop()
+
+    await announcer.start()
+    try:
+        assert await _received(collector_socket) == answered
+    finally:
+        await announcer.stop()

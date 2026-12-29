@@ -27,6 +27,12 @@ async def test_device_diagnostics_returns_the_device_payload(
 ) -> None:
     """The platform wrapper reaches the real builder and its data."""
     coordinator = MagicMock()
+    coordinator.api.get_sp_diagnostics = AsyncMock(
+        return_value={
+            "record_wall_time": "2026-12-26T12:22:45.855",
+            "matching_fields": ["Battery Voltage"],
+        }
+    )
     coordinator.data = {
         "SN-1": {
             "collector": {"pn": "PN-1"},
@@ -42,6 +48,8 @@ async def test_device_diagnostics_returns_the_device_payload(
     report = await diagnostics_platform.async_get_device_diagnostics(
         hass, entry, device
     )
+    assert report["sp_evidence"] == coordinator.api.get_sp_diagnostics.return_value
+    coordinator.api.get_sp_diagnostics.assert_awaited_once_with("PN-1", 6544, 1, "SN-1")
 
     # Both downloads are attached to public issues, so neither prints the
     # serial, the collector product number or the user's alias (#53).
@@ -173,6 +181,12 @@ async def test_hub_diagnostics_cover_every_device_without_identifying_one(
     serial = "SN-SECRET-0001"
     collector_pn = "Q0000SECRETPN0"
     coordinator = MagicMock()
+    coordinator.api.get_sp_diagnostics = AsyncMock(
+        return_value={
+            "record_wall_time": "2026-12-26T12:22:45.855",
+            "matching_fields": ["Battery Voltage"],
+        }
+    )
     coordinator.is_hybrid = False
     coordinator.last_update_success = True
     coordinator.cloud_revision = 7
@@ -228,6 +242,10 @@ async def test_hub_diagnostics_cover_every_device_without_identifying_one(
     assert report["coordinator"]["devices_on_a_retained_cloud_payload"] == 1
 
     (device,) = report["devices"]
+    from custom_components.dessmonitor.support_report import report_checksum
+
+    assert device["sp_evidence"] == coordinator.api.get_sp_diagnostics.return_value
+    assert device["checksum"] == report_checksum(device)
     assert device["devcode"] == 6515
     assert device["device_identity"].startswith("sha256:")
     assert device["support"]["status"] == "partial"

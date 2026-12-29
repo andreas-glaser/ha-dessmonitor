@@ -20,7 +20,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .diagnostics import record_query
@@ -42,6 +42,11 @@ _LOGGER = logging.getLogger(__name__)
 # this covers a device that stores the value before it reports it.
 _SETTLE_SECONDS = 1.0
 
+# How often a silent model register is asked for again in one session, and the
+# name those tries have in the diagnostics download.
+_MAX_MODEL_FACT_FAILURES = 3
+_MODEL_FACTS_QUERY = "model_facts"
+
 # Write outcomes kept per device for the diagnostics download.
 MAX_WRITE_HISTORY = 20
 
@@ -62,6 +67,8 @@ class SettingsSnapshot:
     unrecognised: dict[str, str] = field(default_factory=dict)
     # The rating reply this was decoded from. It carries no identifiers.
     ratings: str = ""
+    # The values this model is known to take, for a ``declared_only`` setting.
+    tested: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def setting(self, key: str) -> LocalSetting | None:
         """Return one declared setting by its control id."""
@@ -69,7 +76,7 @@ class SettingsSnapshot:
 
     def template(self) -> tuple[dict[str, Any], dict[str, str]]:
         """Return the cloud-shaped control template for this inverter."""
-        return template_for(self.settings, self.values, self.enumerations)
+        return template_for(self.settings, self.values, self.enumerations, self.tested)
 
 
 @dataclass(slots=True)
@@ -494,6 +501,35 @@ class SmgSettingsBackend(SettingsBackend):
     def settings_for(self, _rating_fields: tuple[str, ...]) -> tuple[LocalSetting, ...]:
         """Return the settings the legacy map documents."""
         return self._tables.SETTINGS
+
+    async def async_read(
+        self,
+        send: Any,
+        device: Any,
+        known_enumerations: Mapping[str, tuple[str, ...]] | None = None,
+    ) -> SettingsSnapshot:
+        """Read both priorities, with the modes this model was tested with."""
+        snapshot = await super().async_read(send, device, known_enumerations)
+        await self._read_missing_model_facts(send, device)
+        return replace(snapshot, tested=self._tables.confirmed_modes(device.metadata))
+
+    async def _read_missing_model_facts(self, send: Any, device: Any) -> None:
+        """Ask again for a model register that was silent during discovery.
+
+        Without it a tested model would lose its controls until the next
+        reconnect. The tries are limited, because some inverters never answer.
+        """
+        failures = device.optional_query_failures.get(_MODEL_FACTS_QUERY, 0)
+        missing = {"model_code", "rated_power"} - device.metadata.keys()
+        if not missing or failures >= _MAX_MODEL_FACT_FAILURES:
+            return
+        device.metadata |= await self._smg.read_model_facts(
+            send, self._smg.route_for(device), device.metadata, attempts=1
+        )
+        if missing <= device.metadata.keys():
+            device.optional_query_failures.pop(_MODEL_FACTS_QUERY, None)
+        else:
+            device.optional_query_failures[_MODEL_FACTS_QUERY] = failures + 1
 
     async def _read_fields(self, send: Any, device: Any) -> tuple[str, ...]:
         """Read every setting register, or raise at the first silent one."""

@@ -16,11 +16,16 @@ from custom_components.dessmonitor.local.modbus import (
 )
 from custom_components.dessmonitor.local.protocol import ProtocolError
 from custom_components.dessmonitor.local.settings import SettingNotWritable
-from custom_components.dessmonitor.local.smg_settings import REGISTERS, SETTINGS
+from custom_components.dessmonitor.local.smg_settings import (
+    REGISTERS,
+    SETTINGS,
+    confirmed_modes,
+)
 from custom_components.dessmonitor.local.writer import (
     SettingsSnapshot,
     SmgSettingsBackend,
 )
+from custom_components.dessmonitor.select import _async_build_select_entities
 from tests.local.test_coordinator import SimulatedSmgCollector, _wait_until
 from tests.local.test_hybrid_setting_readback import (
     CLOUD_SERIAL,
@@ -51,8 +56,13 @@ class PriorityCollector(SimulatedSmgCollector):
         self.writes: list[tuple[int, int]] = []
         self.refusal: int | None = None
         self.apply = True
+        # What the model registers 171 and 643 answer; None leaves them silent.
+        self.model: dict[int, int | None] = {}
 
     def _response(self, slave, function, register, count) -> bytes:
+        if register in self.model:
+            word = self.model[register]
+            return b"" if word is None else build_read_holding_response(slave, [word])
         if register not in REGISTERS:
             return super()._response(slave, function, register, count)
         assert function == 3 and count == 1
@@ -85,11 +95,12 @@ async def started(hass: HomeAssistant, socket_enabled):
     """Start a coordinator and its collector, and stop both afterwards."""
     running = []
 
-    async def start(priorities, *, control: bool = True):
+    async def start(priorities, *, control: bool = True, model=None):
         coordinator = _coordinator(hass, control=control)
         coordinator._poll_interval = 0.02
         await coordinator.async_setup()
         collector = PriorityCollector(coordinator._server.listening_port, priorities)
+        collector.model = dict(model or {})
         running.append((coordinator, collector))
         await collector.start()
         await _wait_until(lambda: bool(coordinator.data))
@@ -143,13 +154,135 @@ async def test_nothing_undeclared_is_ever_written(started, key, value) -> None:
     assert collector.writes == []
 
 
-async def test_a_local_only_entry_offers_no_control(started) -> None:
+ANINEREL = {171: 31234, 643: 4200}
+
+
+@pytest.fixture
+def entities_can_update(monkeypatch) -> None:
+    """Let an entity that no platform registered write its state."""
+    monkeypatch.setattr(
+        "custom_components.dessmonitor.select.DessMonitorSelect.async_write_ha_state",
+        lambda _self: None,
+    )
+
+
+async def test_a_tested_model_offers_its_own_modes_on_a_local_only_entry(
+    started, entities_can_update
+) -> None:
+    """The Aninerel 4.2 kW has no "Utility first" charging mode (#127)."""
+    coordinator, collector = await started({301: 3, 331: 1}, model=ANINEREL)
+
+    selects = {
+        entity._param_id: entity
+        for entity in await _async_build_select_entities(coordinator, set())
+    }
+
+    assert selects.keys() == {OUTPUT, CHARGER}
+    assert selects[OUTPUT].options == [
+        "Utility first (UTI)",
+        "Solar first (SOL)",
+        "Solar → Battery → Utility (SBU)",
+        "Solar → Utility → Battery (SUB)",
+    ]
+    assert selects[OUTPUT].current_option == "Solar → Utility → Battery (SUB)"
+    assert selects[CHARGER].options == [
+        "Solar first",
+        "Solar and Utility",
+        "Only Solar",
+    ]
+    assert all(item.entity_registry_enabled_default for item in selects.values())
+
+    await selects[OUTPUT].async_select_option("Solar first (SOL)")
+    with pytest.raises(ValueError, match="Invalid option"):
+        await selects[CHARGER].async_select_option("Utility first")
+
+    assert collector.writes == [(301, 1)]
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {"model_code": 31234},
+        {"rated_power": 4200},
+        {"model_code": 31234, "rated_power": 6200},
+        {"model_code": 0x1E00, "rated_power": 4200},
+    ],
+)
+def test_a_model_that_matches_only_in_part_is_untested(metadata) -> None:
+    assert confirmed_modes(metadata) == {}
+
+
+@pytest.fixture
+def every_poll_reads_the_settings(monkeypatch) -> None:
+    """Shorten the slow settings cycle, which a test cannot wait for."""
+    monkeypatch.setattr(
+        "custom_components.dessmonitor.local.coordinator.LOCAL_SETTINGS_REFRESH_CYCLES",
+        1,
+    )
+
+
+async def test_a_model_register_that_answers_late_still_brings_the_controls(
+    started, every_poll_reads_the_settings
+) -> None:
+    coordinator, collector = await started(
+        {301: 3, 331: 1}, model={171: 31234, 643: None}
+    )
+    assert coordinator.settings_snapshot(SERIAL).template() == ({}, {})
+    revision = coordinator.cloud_revision
+
+    collector.model = ANINEREL
+    await _wait_until(lambda: coordinator.settings_snapshot(SERIAL).tested)
+
+    assert coordinator.cloud_revision > revision
+    controls, _ = coordinator.settings_snapshot(SERIAL).template()
+    assert {config["id"] for config in controls.values()} == {OUTPUT, CHARGER}
+
+
+async def test_a_silent_model_register_is_not_asked_for_forever(
+    started, every_poll_reads_the_settings
+) -> None:
+    coordinator, collector = await started(
+        {301: 3, 331: 1}, model={171: 31234, 643: None}
+    )
+
+    def asked() -> int:
+        return sum(1 for request in collector.requests if request[2] == 643)
+
+    # Two tries during discovery and three with the settings.
+    await _wait_until(lambda: asked() == 5)
+    settings = collector.setting_requests()
+    await _wait_until(lambda: collector.setting_requests() >= settings + 4)
+
+    assert asked() == 5
+
+
+async def test_an_untested_model_offers_no_control_on_a_local_only_entry(
+    started,
+) -> None:
     """Without the cloud's list, nothing says which modes this inverter has."""
     coordinator, _collector = await started({301: 0, 331: 1})
 
     assert coordinator.settings_snapshot(SERIAL) is not None
     controls, _ = await coordinator.async_get_controls_with_values("", 2376, 1, SERIAL)
     assert controls == {}
+
+
+async def test_diagnostics_name_the_model_and_not_the_unit(started) -> None:
+    """A tested model has to be recognisable without a cloud devcode (#127)."""
+    coordinator, _collector = await started({301: 0, 331: 1})
+    (device,) = coordinator._devices.values()
+    device.metadata["ID"] = SERIAL
+
+    (facts,) = coordinator.diagnostics()["devices"].values()
+
+    assert facts["model_facts"] == {
+        "layout_code": 1,
+        "register_map": "legacy",
+        "model_code": 0x1E00,
+        "rated_power": 6200,
+    }
+    assert SERIAL not in str(facts)
 
 
 async def test_without_local_control_the_registers_are_left_alone(started) -> None:
@@ -244,7 +377,12 @@ def _evidence_controls(filename: str, *ids: str) -> dict[str, dict]:
 
 PROFILES = [
     (2376, "analysis_2376.json", "bse_eybond_ctrl_49", "bat_eybond_ctrl_75"),
-    (6514, "analysis_6514_anenji_4200.json", "bse_eybond_read_55", "bat_eybond_read_74"),
+    (
+        6514,
+        "analysis_6514_anenji_4200.json",
+        "bse_eybond_read_55",
+        "bat_eybond_read_74",
+    ),
 ]
 
 
@@ -287,6 +425,4 @@ async def test_a_devcode_without_a_declaration_stays_on_the_cloud(
     }
     coordinator = _smg_entry(hass, 9999, controls)
 
-    assert (
-        coordinator._local_control_route(CLOUD_SERIAL, "undeclared", "1") is None
-    )
+    assert coordinator._local_control_route(CLOUD_SERIAL, "undeclared", "1") is None

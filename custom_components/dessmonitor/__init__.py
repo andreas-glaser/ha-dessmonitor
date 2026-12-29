@@ -322,7 +322,7 @@ def _create_api_client(hass: HomeAssistant, entry: ConfigEntry) -> DessMonitorAP
     """Create API client with storage-backed token handling."""
     username = entry.data["username"]
     company_key = entry.data.get("company_key", "bnrl_frRFjEz8Mkn")
-    _LOGGER.debug("Initializing API client for user: %s", username)
+    _LOGGER.debug("Initializing API client for user: %s", short_identity(username))
 
     api_profile = resolve_api_profile(entry.data)
 
@@ -745,7 +745,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                     "%s on %s read 0 where it last read %s; holding the last "
                     "figure rather than reporting a meter reset",
                     point.get("title"),
-                    serial,
+                    short_identity(serial),
                     held[0],
                 )
                 point["val"] = held[0]
@@ -840,13 +840,15 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             if sn in self._ctrl_fields_restored:
                 # Already said once, when the restored list was adopted.
                 _LOGGER.debug(
-                    "Control fields for device %s are still unavailable: %s", sn, err
+                    "Control fields for device %s are still unavailable: %s",
+                    short_identity(sn),
+                    err,
                 )
             elif failures + 1 >= MAX_CONTROL_FIELD_RETRIES:
                 _LOGGER.warning(
                     "Giving up on control fields for device %s after %d attempts; "
                     "it publishes no controls until the entry is reloaded: %s",
-                    sn,
+                    short_identity(sn),
                     failures + 1,
                     err,
                 )
@@ -856,7 +858,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 _LOGGER.log(
                     logging.WARNING if not failures else logging.DEBUG,
                     "Failed to fetch control fields for device %s: %s",
-                    sn,
+                    short_identity(sn),
                     err,
                 )
             return self._restore_control_fields(sn)
@@ -900,7 +902,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             "The platform will not say which controls device %s has, so its "
             "%d controls are being published from the last list it gave; a "
             "live list replaces it as soon as one arrives",
-            sn,
+            short_identity(sn),
             len(restored),
         )
         return True
@@ -976,7 +978,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                             "Control %s on device %s answered %s, which is not "
                             "one of its options",
                             field_id,
-                            sn,
+                            short_identity(sn),
                             value,
                         )
                         continue
@@ -1005,7 +1007,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                             "cloud telemetry still updates them, and reloading the "
                             "entry retries",
                             len(missing),
-                            sn,
+                            short_identity(sn),
                             self._ctrl_value_retries[sn],
                             "did not answer" if unanswered else "answered with none",
                         )
@@ -1105,7 +1107,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 _LOGGER.debug(
                     "Control %s on device %s changed to %s outside Home Assistant",
                     field_id,
-                    sn,
+                    short_identity(sn),
                     normalized,
                 )
                 values[field_id] = normalized
@@ -1227,13 +1229,17 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                     _LOGGER.debug(
                         "Failed to read control value %s for %s: %s",
                         field_id,
-                        sn,
+                        short_identity(sn),
                         err,
                     )
                     return field_id, None, True
                 return field_id, control_value(result.get("val")), False
 
-        _LOGGER.info("Fetching %d control values for device %s", len(field_ids), sn)
+        _LOGGER.info(
+            "Fetching %d control values for device %s",
+            len(field_ids),
+            short_identity(sn),
+        )
         tasks = [asyncio.create_task(_fetch_one(fid)) for fid in field_ids]
         try:
             done, pending = await asyncio.wait(
@@ -1250,7 +1256,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 "a later refresh retries them",
                 len(pending),
                 len(field_ids),
-                sn,
+                short_identity(sn),
                 CONTROL_VALUE_ROUND_TIMEOUT_SECONDS,
             )
 
@@ -1266,7 +1272,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             "Fetched %d/%d control values for device %s",
             len(values),
             len(field_ids),
-            sn,
+            short_identity(sn),
         )
         return values, unanswered
 
@@ -1353,7 +1359,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 "Processing collector %d/%d: %s",
                 index,
                 len(collectors),
-                collector_id,
+                short_identity(collector_id),
             )
 
             try:
@@ -1361,14 +1367,16 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                     collector
                 )
             except DessMonitorError as err:
-                _LOGGER.warning("Skipping collector %s: %s", collector_id, err)
-                errors.append(f"{collector_id}: {err}")
+                _LOGGER.warning(
+                    "Skipping collector %s: %s", short_identity(collector_id), err
+                )
+                errors.append(f"{short_identity(collector_id)}: {err}")
                 failed_serials.update(self._cached_serials_for_collector(collector_id))
                 continue
 
             data.update(collector_devices)
             for device_sn, message in failures.items():
-                errors.append(f"{device_sn}: {message}")
+                errors.append(f"{short_identity(device_sn)}: {message}")
                 failed_serials.add(device_sn)
 
         if not data and errors:
@@ -1421,7 +1429,11 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         collector_id = collector["pn"]
         devices_response = await self.api.get_collector_devices(collector_id)
         device_list = devices_response.get("dev", [])
-        _LOGGER.debug("Collector %s has %d devices", collector_id, len(device_list))
+        _LOGGER.debug(
+            "Collector %s has %d devices",
+            short_identity(collector_id),
+            len(device_list),
+        )
 
         device_data: dict[str, Any] = {}
         failures: dict[str, str] = {}
@@ -1432,7 +1444,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 "Processing device %d/%d: %s (devcode=%s, devaddr=%s)",
                 index,
                 len(device_list),
-                device_sn,
+                short_identity(device_sn),
                 device["devcode"],
                 device["devaddr"],
             )
@@ -1442,8 +1454,8 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
             except DessMonitorError as err:
                 _LOGGER.warning(
                     "Device %s (collector %s) did not answer: %s",
-                    device_sn,
-                    collector_id,
+                    short_identity(device_sn),
+                    short_identity(collector_id),
                     err,
                 )
                 failures[device_sn] = str(err)
@@ -1503,7 +1515,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
 
         _LOGGER.debug(
             "Stored data for device %s with %d data points",
-            device_sn,
+            short_identity(device_sn),
             len(last_data),
         )
         return last_data
@@ -1530,7 +1542,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
         except Exception as err:  # pylint: disable=broad-except
             _LOGGER.warning(
                 "Failed to fetch parameter data for device %s: %s",
-                device["sn"],
+                short_identity(device["sn"]),
                 err,
             )
             return []
@@ -1589,7 +1601,7 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 "Merged %d parameter sensors (%s) for device %s",
                 len(merged),
                 ", ".join(merged),
-                device_sn,
+                short_identity(device_sn),
             )
 
     async def _merge_summary_data(
@@ -1688,9 +1700,8 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
 
             if not unique_summary_points:
                 _LOGGER.debug(
-                    "Skipping summary merge for %s (%s) because all titles already exist",
-                    device_info.get("device", {}).get("alias", "Unknown"),
-                    device_sn,
+                    "Skipping summary merge for %s because all titles already exist",
+                    short_identity(device_sn),
                 )
                 continue
 
@@ -1702,14 +1713,12 @@ class DessMonitorDataUpdateCoordinator(DataUpdateCoordinator):
                 point.get("title") for point in unique_summary_points
             )
 
-            device_alias = device_info.get("device", {}).get("alias", "Unknown")
             summary_types = [point.get("title") for point in unique_summary_points]
             _LOGGER.debug(
-                "Merged %d summary sensors (%s) for %s (%s)",
+                "Merged %d summary sensors (%s) for %s",
                 len(unique_summary_points),
                 ", ".join(summary_types),
-                device_alias,
-                device_sn,
+                short_identity(device_sn),
             )
 
     async def _fetch_summary_payload(self) -> dict[str, Any] | None:
@@ -1769,6 +1778,10 @@ async def async_get_device_diagnostics(
     if control_error:
         diagnostics["battery_config_error"] = control_error
 
+    sp = await _device_sp_diagnostics(coordinator, device_sn, device_info)
+    if sp is not None:
+        diagnostics["sp_evidence"] = sp
+
     local_control = _local_control_diagnostics(
         coordinator,
         device_sn,
@@ -1812,7 +1825,7 @@ async def async_get_device_diagnostics(
 
     _LOGGER.debug(
         "Generated diagnostics for device %s with %d config items",
-        device_sn,
+        short_identity(device_sn),
         len(diagnostics["configuration"]),
     )
 
@@ -2182,7 +2195,9 @@ async def _build_device_support_report(
         )
     except Exception as err:  # pylint: disable=broad-except
         control_error = str(err)
-        _LOGGER.debug("Control details unavailable for device %s: %s", serial, err)
+        _LOGGER.debug(
+            "Control details unavailable for device %s: %s", short_identity(serial), err
+        )
 
     report = build_support_report(
         devcode=device_meta.get("devcode"),
@@ -2220,8 +2235,39 @@ async def _build_device_support_report(
         report["cloud_status"] = {"code": status, "text": vendor_status_text(status)}
     if control_error:
         report["control_error"] = control_error
+    sp = await _device_sp_diagnostics(coordinator, serial, payload)
+    if sp is not None:
+        report["sp_evidence"] = sp
     report["checksum"] = report_checksum(report)
     return report
+
+
+async def _device_sp_diagnostics(
+    coordinator: DessMonitorDataUpdateCoordinator,
+    serial: str,
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Probe only known cloud routes, including the cloud side of hybrid entries."""
+    if getattr(coordinator, "is_local", False) is True:
+        return None
+    pn = payload.get("collector", {}).get("pn")
+    device = payload.get("device", {})
+    devcode, devaddr = device.get("devcode"), device.get("devaddr")
+    if (
+        not isinstance(pn, str)
+        or not pn
+        or not all(
+            type(value) is int
+            or (isinstance(value, str) and value.isascii() and value.isdecimal())
+            for value in (devcode, devaddr)
+        )
+    ):
+        return None
+    try:
+        return await coordinator.api.get_sp_diagnostics(pn, devcode, devaddr, serial)
+    except Exception:  # pylint: disable=broad-except
+        # Supplementary evidence must not prevent downloading the main report.
+        return None
 
 
 def _build_base_diagnostics(
@@ -2487,22 +2533,30 @@ async def _fetch_control_details(
     control_error: str | None = None
     control_fields: dict[str, Any] = {}
     try:
-        _LOGGER.debug("Fetching control fields for device %s", device_sn)
+        _LOGGER.debug(
+            "Fetching control fields for device %s", short_identity(device_sn)
+        )
         control_fields = await coordinator.api.get_device_control_fields(**route)
     except Exception as err:  # pylint: disable=broad-except
         control_error = str(err)
         _LOGGER.warning(
-            "Failed to fetch control fields for device %s: %s", device_sn, err
+            "Failed to fetch control fields for device %s: %s",
+            short_identity(device_sn),
+            err,
         )
 
     device_parameters: dict[str, Any] = {}
     try:
-        _LOGGER.debug("Fetching parameters for device %s", device_sn)
+        _LOGGER.debug("Fetching parameters for device %s", short_identity(device_sn))
         device_parameters = await coordinator.api.get_device_parameters(**route)
     except Exception as err:  # pylint: disable=broad-except
         if control_error is None:
             control_error = str(err)
-        _LOGGER.warning("Failed to fetch parameters for device %s: %s", device_sn, err)
+        _LOGGER.warning(
+            "Failed to fetch parameters for device %s: %s",
+            short_identity(device_sn),
+            err,
+        )
 
     if not control_fields:
         # The list this entry is actually publishing its controls from. The
@@ -2517,7 +2571,8 @@ async def _fetch_control_details(
         cached = stored.get(device_sn) if isinstance(stored, dict) else None
         if isinstance(cached, dict) and cached:
             _LOGGER.debug(
-                "Reporting device %s's controls from the stored field list", device_sn
+                "Reporting device %s's controls from the stored field list",
+                short_identity(device_sn),
             )
             control_fields = cached
 
@@ -2531,7 +2586,7 @@ async def _fetch_control_details(
         "Added %d control fields and %d parameters to diagnostics for device %s",
         len(formatted_fields),
         len(device_parameters),
-        device_sn,
+        short_identity(device_sn),
     )
     # Blanked here because the caller puts these into several sections of the
     # download, and only the signed report did it for itself (#126).

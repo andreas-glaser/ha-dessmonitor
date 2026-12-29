@@ -9,12 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Support for devcode 2375 (Enertik IVM-3K-24, 24 V, used with WatchPower): output power in W and VA, output voltage and frequency, load, battery percentage, PV readings, operating mode, ratings and settings. The old `outpower` sensor, which always read 0 kW on this inverter, becomes unavailable and can be deleted. Thanks @alejandroarbo-cloud. (#128)
+- While the cloud refuses the usual readings request, a diagnostics download also asks the cloud's second endpoint (`querySPDeviceLastData`) once and records the time of its record and which reading names match. Sensors are unchanged. This shows whether that endpoint can serve as a fallback. Thanks @mmchokor and @DennisAppelman. (#110)
 - Diagnostics now show which cloud endpoint a reading came from and the timestamp of the original record, where known. Sensor attributes are unchanged. (#110)
 - Devcode 2452: Solar Supply Priority can be written over the local link. Requested by @DastardlyBaker. (#121)
 - Devcode 2449: Max AC Charging Current can be written over the local link, and shows the inverter's value when the cloud has none. Thanks @DennisAppelman. (#123)
 - PI30 inverters: Max Charging Current can be written over the local link, using the limits the inverter lists. Local-only entries with local control get it as a new control. On devcode 2428 hybrid entries the existing control uses it and shows the inverter's value when the cloud has none. Thanks @albertdb. (#123)
 - PI30 inverters: Max AC Charging Current offers limits above 99 A over the local link where the inverter lists them. (#123)
 - Diagnostics show the value before each local write, and the raw value of a setting that was not recognised. They also hold the inverter's full rating reply before and after the write. (#123)
+- Aninerel 4.2 kW (SMG): Output Priority and Charger Source Priority are available on local-only entries with local control, with the modes this inverter accepts. Other SMG models stay read-only on local-only entries until an owner has tested them. Thanks @TBRoach. (#127)
+- Diagnostics show the layout code, register map, model code and rated power an SMG inverter reports, so that tested models can be recognised. (#127)
 - Devcodes 2376 and 6514 (SMG inverters): Output Priority and Charger Source Priority can be written over the local link, and show the inverter's own value. Requested by @TBRoach. Thanks @TBRoach and @vyore1980 for matching every mode to its register value. (#120)
 - Devcode 2428: Charger Source Priority and Battery Re-Charge Voltage are available on hybrid entries. The cloud does not offer them, so they are read and written over the local link only. Requested by @albertdb. (#105)
 - Local mode remembers which protocol the inverter answered and asks that one first after a restart. On some collectors this saves about two minutes. Suggested by @DennisAppelman. (#125)
@@ -23,11 +27,13 @@ The control changes need local control enabled, and a hybrid entry except where 
 
 ### Fixed
 
+- Local mode: after a restart, a reload or a lost connection, some collectors dropped the connection up to eight times in a row before the first reading, which took 20 to 40 seconds. The integration sent three callback requests at once and the collector reconnected for each of them. It now sends one at a time. Reported by @TBRoach. (#98, #127)
 - Local mode could drop the connection before the first poll with some collector firmware, because the collector sends extra bytes after an empty reply. These bytes are now skipped, and diagnostics count them as `undeclared_bytes_skipped`. Reported by @andreausu. (#124)
 - A local write is checked a second time if the first check returns a damaged reply or times out. Before, it was sent again through the cloud. (#121)
 - Devcodes 2428 and 2334, hybrid with local control: a reading of exactly 2.0, 15.0 or 25.0, such as a heat sink temperature, could be replaced by the AC charging current limit.
 - Hybrid with local control: paired selects and numbers now show the inverter's value first. After a restart they could show an older cloud value for several minutes. Reported by @DennisAppelman. (#123)
 - `control_transport` shows the transport the next write would use. Until the first write after a restart it always said `cloud`. (#123)
+- Devcode 2376: the Charger Source Priority sensor showed Unknown while the inverter was set to charge from solar first. (#127)
 - Selects list each option once when the platform has several codes for it. (#123)
 - PI30 inverters: if the inverter refuses the usual command for Max Charging Current, the second documented one is tried. Reported by @albertdb. (#123)
 - When an inverter refuses a local write, the control keeps its value. It could go blank until the next settings refresh. Reported by @DennisAppelman. (#123)
@@ -35,6 +41,7 @@ The control changes need local control enabled, and a hybrid entry except where 
 
 ### Security
 
+- The integration's log lines no longer contain inverter serials, collector numbers or the account name. They show the same `sha256:` value as the diagnostics download. If you attached a log to a public issue, search it for your serial and edit the file if needed. (#127)
 - Removing the integration entry now also deletes its stored login token, cloud data and daily energy from Home Assistant's `.storage` folder. Files left by entries you removed before this version are not cleaned up.
 - Diagnostics downloads no longer contain the inverter's settings password where the cloud offers it as a control, as on devcode 2537. The account password was never included. A device download also printed the serial number on inverters that offer it as a control. If you attached a download to a public issue, check it for "password", "serial" and "SN" and edit the file if needed. Reported by @devneok. (#126)
 

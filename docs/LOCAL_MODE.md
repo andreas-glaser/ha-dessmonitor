@@ -451,7 +451,7 @@ nothing is offered.
 | Max charging current | `MCHGC`, or `MNCHGC` from 100 A and where `MCHGC` is refused | `MCHGC` |
 | Max AC charging current | `MUCHGC` | `MUCHGC` |
 
-SMG inverters have two settings, output priority (register `301`) and battery charging priority (register `331`). They are written on hybrid entries with devcodes 2376 and 6514, through the cloud's existing controls, because the cloud's option list says which modes the inverter has. A local-only entry reads them into the diagnostics download and offers no control. Layouts 3 and 4 are not covered. To add another devcode, change each mode once and attach a diagnostics download per mode.
+SMG inverters have two settings, output priority (register `301`) and battery charging priority (register `331`). They are written on hybrid entries with devcodes 2376 and 6514, through the cloud's existing controls, because the cloud's option list says which modes the inverter has. A local-only entry has no such list, so it offers the two controls only on a model an owner has tested, with the modes that model accepted. So far that is the Aninerel 4.2 kW (model code 31234, rated power 4200). On other models it reads the registers into the diagnostics download and offers no control. Layouts 3 and 4 are not covered. To add a devcode or a model, change each mode once and attach a diagnostics download per mode. `model_facts` in the download holds the model code and rated power that identify the model (#127).
 
 Two PI18 commands carry two settings at once: `MCHGV` writes the bulk and
 float voltages together, and `BUCD` the re-charge and re-discharge voltages.
@@ -680,6 +680,9 @@ then start it again; the configured integration reconnects automatically.
   Eybond firmware 3.6.6.6 collector in #76 that looked exactly like a 300 ms
   firmware timeout, and the collector held a continuous session once the other
   tool was stopped. Only one local client can own a collector at a time.
+  Versions before 3.3.0 could also cause a run of these themselves, for up to
+  40 seconds after a restart or a lost connection, by sending several callback
+  requests at once (#127).
 - **Cloud data is selected:** inspect the Data Source sensor and Home Assistant
   logs. Local failures do not delete cloud-only fields or recorder history.
 - **Telemetry keeps switching between local and cloud:** read the log lines
@@ -710,8 +713,11 @@ logger:
 ```
 
 Debug messages avoid authentication tokens and the inverter payloads
-themselves, but may include collector product numbers, device serials, private
-IP addresses, and live readings. Review logs and reports before sharing them.
+themselves. Serials and collector product numbers appear as the same `sha256:`
+value the diagnostics download shows, so the two can be matched. Private IP
+addresses, entity names and live readings are still included. Versions before
+3.3.0 also log serials and product numbers in full. Review logs and reports
+before sharing them.
 
 To see the frames as well - only when a maintainer asks, because these carry
 whatever the inverter answered - name their own logger beside the one above:
