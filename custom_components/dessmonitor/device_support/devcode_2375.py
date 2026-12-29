@@ -2,7 +2,7 @@
 
 Enertik IVM-3K-24, a 3 kW 24 V off-grid inverter used with the WatchPower app
 (#128). It sends the PI30 titles devcode 2449 does, for one array and one AC
-output.
+output. Evidence is ``docs/evidence/devcodes/analysis_2375.json``.
 
 ``Model`` carries the running state and this collector sends no ``Operating
 mode``, so it is mapped here, as on devcode 6400.
@@ -14,6 +14,9 @@ to Discharge Voltage controls do.
 
 from __future__ import annotations
 
+import re
+from typing import Any
+
 DEVICE_INFO = {
     "name": "Eybond Data Collector (devcode 2375)",
     "description": "Eybond data collector/gateway",
@@ -24,6 +27,7 @@ DEVICE_INFO = {
         "energy_tracking",
         "battery_management",
         "solar_tracking",
+        "parameter_control",
     ],
 }
 
@@ -87,6 +91,66 @@ VALUE_TRANSFORMATIONS: dict = {}
 
 PARAMETER_SENSOR_NAMES: set[str] = set()
 
+# The platform offers the 12, 24 and 48 V choices of these two settings in one
+# list, whatever the inverter behind the collector is. Only the group for the
+# reported battery rating is offered. FULL (0.0) belongs to every rating.
+_VOLTAGE_RANGES: dict[str, dict[int, tuple[float, float]]] = {
+    # Back to Grid Voltage
+    "bat_battery_charging_voltage": {
+        12: (11.0, 12.8),
+        24: (22.0, 25.5),
+        48: (44.0, 51.0),
+    },
+    # Back to Discharge Voltage
+    "bat_battery_dischargevoltage": {
+        12: (12.0, 14.5),
+        24: (24.0, 29.0),
+        48: (48.0, 58.0),
+    },
+}
+_FULL = "FULL"
+_RATING_RE = re.compile(r"([0-9]+)(?:\.0+)?")
+
+
+def _battery_rating(data: list[dict[str, Any]]) -> int | None:
+    """Return the battery voltage the inverter is rated for, if it says so."""
+    for point in data:
+        if point.get("title") == "Battery Rating Voltage":
+            match = _RATING_RE.fullmatch(str(point.get("val")).strip())
+            return int(match.group(1)) if match else None
+    return None
+
+
+def filter_control_options(
+    param_id: str, options: dict[str, str], data: list[dict[str, Any]]
+) -> dict[str, str]:
+    """Drop the voltage choices meant for another battery voltage."""
+    ranges = _VOLTAGE_RANGES.get(param_id)
+    if ranges is None:
+        return options
+    limits = ranges.get(_battery_rating(data) or 0)
+    if limits is None:
+        raise ValueError("missing or unsupported battery rating voltage")
+    low, high = limits
+    return {
+        key: label
+        for key, label in options.items()
+        if label == _FULL or low <= float(label) <= high
+    }
+
+
+# The template in the committed evidence is 32 fields: battery voltages and
+# currents, both priorities, equalization, the output voltage and frequency,
+# and the display, buzzer and restart switches. All but one are owner settings.
+CONTROLS_REVIEWED = True
+
+PROTECTED_CONTROLS: frozenset[str] = frozenset(
+    {
+        # Restore To The Default
+        "sys_set_default",
+    }
+)
+
 DEVCODE_CONFIG = {
     "device_info": DEVICE_INFO,
     "output_priority_mapping": OUTPUT_PRIORITY_MAPPING,
@@ -96,4 +160,7 @@ DEVCODE_CONFIG = {
     "value_transformations": VALUE_TRANSFORMATIONS,
     "parameter_sensor_names": PARAMETER_SENSOR_NAMES,
     "setting_readings": SETTING_READINGS,
+    "control_options_filter": filter_control_options,
+    "controls_reviewed": CONTROLS_REVIEWED,
+    "protected_controls": PROTECTED_CONTROLS,
 }
