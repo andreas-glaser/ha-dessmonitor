@@ -30,6 +30,7 @@ from homeassistant.util import dt as dt_util
 
 from . import DessMonitorDataUpdateCoordinator
 from .const import DOMAIN, SENSOR_TYPES, UNITS
+from .data_sources import is_live_local
 from .device_support import (
     apply_devcode_transformations,
     get_all_charger_priorities,
@@ -746,6 +747,13 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
                     attrs["operating_mode"] = data_point.get("val")
 
         self._apply_reading_provenance(device_info, attrs)
+        # A live local reading is a few seconds old, and its timestamp is new
+        # at every poll. As an attribute it made the recorder store every
+        # sensor every time, changed or not (#131). Cloud and held readings
+        # keep theirs, and Last Reading Received covers the device.
+        source = attrs.get("reading_source")
+        if source == "Local" or (source is None and is_live_local(device_data)):
+            attrs.pop("last_updated", None)
         return attrs if attrs else None
 
     def _apply_reading_provenance(

@@ -7,6 +7,14 @@ from collections.abc import Container
 from typing import Any
 
 
+def is_live_local(points: list[dict[str, Any]]) -> bool:
+    """Return whether the local link supplied this device's latest readings."""
+    return any(
+        point.get("title") == "Data Source" and point.get("val") == "Local"
+        for point in points
+    )
+
+
 def with_data_source(points: list[dict[str, Any]], source: str) -> list[dict[str, Any]]:
     """Replace the synthetic data-source point without mutating input."""
     result = [

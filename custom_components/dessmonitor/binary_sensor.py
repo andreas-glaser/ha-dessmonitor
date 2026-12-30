@@ -22,6 +22,7 @@ from . import (
     vendor_status_text,
 )
 from .const import BINARY_SENSOR_TYPES, DOMAIN
+from .data_sources import is_live_local
 from .sensor_titles import normalize_sensor_title
 from .utils import create_device_info
 
@@ -237,7 +238,10 @@ class DessMonitorStatusSensor(CoordinatorEntity, BinarySensorEntity):
             attrs["cloud_status_text"] = vendor_status_text(status)
         for data_point in device_data:
             if data_point.get("title") == "Timestamp":
-                attrs["last_seen"] = data_point.get("val")
+                # Left out on the local link, where it is new at every poll
+                # and makes the recorder store the state again (#131).
+                if not is_live_local(device_data):
+                    attrs["last_seen"] = data_point.get("val")
             elif data_point.get("title") == "Operating mode":
                 attrs["operating_mode"] = data_point.get("val")
 
