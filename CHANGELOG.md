@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0-rc.6] - 2026-12-30
+
+Changes since 3.3.0-rc.5. Both fixes have only been tested without a real inverter.
+
+Live local readings lose their `last_updated` attribute. If you use it in a template, read the second entry before you update.
+
+### Fixed
+
+- Hybrid: a sensor whose local and cloud names differ no longer turns unknown while the local link is down. It shows the cloud value, as it did before. On devcode 2449 this affected State of Charge, Output Voltage and Output Power. Reported and traced by @DennisAppelman. (#99)
+- Local mode no longer fills the recorder database with unchanged readings. Every sensor carried the time of its reading in the `last_updated` attribute, so Home Assistant stored all of them at every poll, about 360 MB a day in one report. Readings that come live over the local link no longer have this attribute, and the status sensor no longer has `last_seen` while the local link is live. Cloud and `Held Local` readings keep theirs. If a template uses it on a local reading, use the device's Last Reading Received sensor instead. Reported and measured by @andreausu. (#131)
+
 ## [3.3.0-rc.5] - 2026-12-29
 
 Changes since 3.3.0-rc.4. The connection fix has only been tested without a real collector.

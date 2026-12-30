@@ -30,6 +30,7 @@ from homeassistant.util import dt as dt_util
 
 from . import DessMonitorDataUpdateCoordinator
 from .const import DOMAIN, SENSOR_TYPES, UNITS
+from .data_sources import is_live_local
 from .device_support import (
     apply_devcode_transformations,
     get_all_charger_priorities,
@@ -39,6 +40,7 @@ from .device_support import (
 )
 from .device_support.device_registry import get_devcode_config
 from .sensor_titles import (
+    mapped_reading_title,
     normalize_sensor_title,
     resolve_sensor_key,
     sensor_display_name,
@@ -584,6 +586,22 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
                 found = True
                 yield data_point, devcode
 
+        # The cloud and the local link can name one reading differently, and an
+        # entity knows only the title it was created from. Without this, a
+        # sensor created from local readings went unknown whenever the link
+        # dropped (#99). A blank reading under the entity's own title still
+        # counts as found: two cloud titles can reach one sensor and differ.
+        if not found:
+            for data_point in device_data:
+                title = data_point.get("title")
+                if (
+                    isinstance(title, str)
+                    and resolve_sensor_key(mapped_reading_title(devcode, title), title)
+                    == self._sensor_type
+                ):
+                    found = True
+                    yield data_point, devcode
+
         if not found:
             _LOGGER.debug(
                 "No matching data point found for sensor %s (looking for: %s)",
@@ -729,6 +747,13 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
                     attrs["operating_mode"] = data_point.get("val")
 
         self._apply_reading_provenance(device_info, attrs)
+        # A live local reading is a few seconds old, and its timestamp is new
+        # at every poll. As an attribute it made the recorder store every
+        # sensor every time, changed or not (#131). Cloud and held readings
+        # keep theirs, and Last Reading Received covers the device.
+        source = attrs.get("reading_source")
+        if source == "Local" or (source is None and is_live_local(device_data)):
+            attrs.pop("last_updated", None)
         return attrs if attrs else None
 
     def _apply_reading_provenance(

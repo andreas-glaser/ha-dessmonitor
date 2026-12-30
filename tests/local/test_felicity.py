@@ -52,6 +52,19 @@ OPTIONS = {
 }
 
 
+def _measured_at(entity):
+    """Return when the published reading was measured.
+
+    The attribute carries it too, except for a live local reading (#131).
+    """
+    point, _ = entity._selected_reading(entity._get_device_payload())
+    stamp = point["sample_timestamp"]
+    attributes = entity.extra_state_attributes
+    expected = None if attributes["reading_source"] == "Local" else stamp
+    assert attributes.get("last_updated") == expected
+    return stamp
+
+
 async def test_discovery_and_repeated_poll_use_verified_frames(hass):
     async def send(request, code, address):
         if (code, address) == (258, 1) and request.hex(" ") in FRAMES:
@@ -115,7 +128,7 @@ async def test_discovery_and_repeated_poll_use_verified_frames(hass):
         sensor = entities[f"{device.serial}_{suffix}"]
         assert sensor.native_value == expected
         assert sensor.extra_state_attributes["reading_source"] == "Local"
-        assert sensor.extra_state_attributes["last_updated"] == timestamp
+        assert _measured_at(sensor) == timestamp
 
 
 @pytest.mark.parametrize("words", [[0x51, 0x408], [0x50, 0x204]])
@@ -429,7 +442,7 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
     coordinator.data = merge_cloud_and_local(cloud, local, local_available=True)
     assert list(coordinator.data) == ["CLOUD-SN"]
     assert grid.native_value == 0
-    assert grid.extra_state_attributes["last_updated"] == "local-stamp"
+    assert _measured_at(grid) == "local-stamp"
     assert soc.native_value == 73
     assert soc.extra_state_attributes == {
         "last_updated": "cloud-soc-stamp",
@@ -440,16 +453,16 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
     battery_flow = entities["CLOUD-SN_battery_flow"]
     line_flow = entities["CLOUD-SN_line_flow"]
     assert battery_status.native_value == "Battery disconnected"
-    assert battery_status.extra_state_attributes["last_updated"] == "local-stamp"
+    assert _measured_at(battery_status) == "local-stamp"
     assert battery_status.extra_state_attributes["reading_source"] == "Local"
     assert battery_flow.native_value == "Battery discharging"
-    assert battery_flow.extra_state_attributes["last_updated"] == "cloud-stamp"
+    assert _measured_at(battery_flow) == "cloud-stamp"
     assert line_flow.native_value == "No power flow"
     coordinator.data = merge_cloud_and_local(
         cloud, local, local_available=True, cloud_source="Cached Cloud"
     )
     assert battery_flow.extra_state_attributes["reading_source"] == "Cached Cloud"
-    assert battery_flow.extra_state_attributes["last_updated"] == "cloud-stamp"
+    assert _measured_at(battery_flow) == "cloud-stamp"
     assert line_flow.extra_state_attributes["reading_source"] == "Local"
     points = local["TEST-PN-1"]["data"]
     for title, value in (("BMS State of Charge", 0), ("Load Percent", 115)):
@@ -470,7 +483,7 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
     assert soc.state_class == "measurement"
     assert soc.native_unit_of_measurement == "%"
     assert soc.extra_state_attributes["reading_source"] == "Local"
-    assert soc.extra_state_attributes["last_updated"] == "optional-stamp"
+    assert _measured_at(soc) == "optional-stamp"
     assert entities["CLOUD-SN_load_percent"].native_value == 115
     points.pop()
     points.pop()
@@ -479,7 +492,7 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
     )
     assert soc.native_value == 73
     assert soc.extra_state_attributes["reading_source"] == "Cached Cloud"
-    assert soc.extra_state_attributes["last_updated"] == "cloud-soc-stamp"
+    assert _measured_at(soc) == "cloud-soc-stamp"
     points.append(
         point(
             "BMS State of Charge",
@@ -493,7 +506,7 @@ def test_hybrid_keeps_entity_and_per_reading_freshness(hass):
         cloud, local, local_available=True, cloud_source="Cached Cloud"
     )
     assert soc.native_value == 86
-    assert soc.extra_state_attributes["last_updated"] == "recovered-stamp"
+    assert _measured_at(soc) == "recovered-stamp"
     assert (
         sum(
             entity.unique_id == soc.unique_id
@@ -676,9 +689,7 @@ def test_2490_provenance_follows_selected_alias(hass, hybrid):
     voltage = entities["CLOUD_grid_voltage"]
     assert voltage.native_value == (0 if hybrid else 220)
     assert voltage.extra_state_attributes == (
-        {"reading_source": "Local", "last_updated": "latest-local"}
-        if hybrid
-        else {"last_updated": "snapshot"}
+        {"reading_source": "Local"} if hybrid else {"last_updated": "snapshot"}
     )
 
     cloud["CLOUD"]["data"].pop(2)
@@ -975,16 +986,16 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
                         poll_interval=5,
                     )
                 assert soc.native_value == initial_soc
-                assert soc.extra_state_attributes["last_updated"] == soc_stamp
+                assert _measured_at(soc) == soc_stamp
                 assert load.native_value == 9
                 assert load.extra_state_attributes["reading_source"] == "Local"
-                assert load.extra_state_attributes["last_updated"] == load_stamp
+                assert _measured_at(load) == load_stamp
             release.set()
             await refresh
         assert publications and all(
             value == initial_soc
             and attrs["reading_source"] == "Local"
-            and attrs["last_updated"] == soc_stamp
+            and "last_updated" not in attrs
             for value, attrs in publications
         )
         if session_failure:
@@ -1015,17 +1026,17 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
                 "Data Source",
             }
             assert load.native_value == 9
-            assert load.extra_state_attributes["last_updated"] == load_stamp
+            assert _measured_at(load) == load_stamp
             observed = (
                 soc.native_value,
                 soc.extra_state_attributes["reading_source"],
-                soc.extra_state_attributes["last_updated"],
+                _measured_at(soc),
             )
             now = received + timedelta(seconds=49, microseconds=966698)
             assert await local._poll_once(cycle=13)
             await optional(13, [65201, 1, 55])
             assert soc.native_value == 55
-            assert soc.extra_state_attributes["last_updated"] == now.isoformat()
+            assert _measured_at(soc) == now.isoformat()
             assert observed == (55, "Local", soc_stamp)
             assert freshness.native_value > last_received
             last_received = freshness.native_value
@@ -1056,12 +1067,12 @@ async def test_retained_soc_and_load_survive_interleaved_hybrid_updates(
         await publish_local()
         assert soc.native_value == initial_soc
         assert soc.extra_state_attributes["reading_source"] == "Local"
-        assert soc.extra_state_attributes["last_updated"] == soc_stamp
+        assert _measured_at(soc) == soc_stamp
         assert load.native_value == 9
         await optional(13, [65201, 1, 83])
         assert soc.native_value == 83
         assert soc.extra_state_attributes["reading_source"] == "Local"
-        assert soc.extra_state_attributes["last_updated"] == now.isoformat()
+        assert _measured_at(soc) == now.isoformat()
         now += timedelta(seconds=15)
         assert await local._poll_once(cycle=16)
         await publish_local()
@@ -1427,7 +1438,7 @@ def test_expanded_telemetry_aliases_follow_both_sources(
         for entity in (local_entities[identity], cloud_entities[identity]):
             assert entity.native_value == value
             assert entity.extra_state_attributes["reading_source"] == source
-            assert entity.extra_state_attributes["last_updated"] == stamp
+            assert _measured_at(entity) == stamp
 
 
 @pytest.mark.parametrize("interval", [2, 5, 10, 30, 60])
@@ -1546,7 +1557,7 @@ async def test_slow_core_cloud_outage_preserves_optional_history(
             for entity in (soc, load):
                 assert entity.native_value == 0
                 assert entity.extra_state_attributes["reading_source"] == "Local"
-                assert entity.extra_state_attributes["last_updated"] == original
+                assert _measured_at(entity) == original
 
         tick = 6 * interval
         publish()
@@ -1555,7 +1566,7 @@ async def test_slow_core_cloud_outage_preserves_optional_history(
         for entity in (soc, load):
             assert entity.native_value == 0
             assert entity.extra_state_attributes["reading_source"] == "Held Local"
-            assert entity.extra_state_attributes["last_updated"] == original
+            assert _measured_at(entity) == original
         before_disconnect = freshness.native_value
         local._polled_serials.clear()
         local.async_set_update_error(UpdateFailed("disconnected"))
@@ -1574,7 +1585,7 @@ async def test_slow_core_cloud_outage_preserves_optional_history(
             for entity in (soc, load):
                 assert entity.native_value == 0
                 assert entity.extra_state_attributes["reading_source"] == "Held Local"
-                assert entity.extra_state_attributes["last_updated"] == original
+                assert _measured_at(entity) == original
         cloud["CLOUD-SN"]["data"][1]["sample_timestamp"] = (
             epoch + timedelta(seconds=3 * interval)
         ).isoformat()
@@ -1595,9 +1606,7 @@ async def test_slow_core_cloud_outage_preserves_optional_history(
         assert "BMS State of Charge" not in device.metadata["optional_history"]
         assert load.extra_state_attributes["reading_source"] == "Local"
         assert load.native_value == 0
-        assert load.extra_state_attributes["last_updated"] == (
-            epoch + timedelta(seconds=tick)
-        ).isoformat()
+        assert _measured_at(load) == (epoch + timedelta(seconds=tick)).isoformat()
         tick = 8 * interval
         invalidate = False
         assert await driver.poll_optional(
