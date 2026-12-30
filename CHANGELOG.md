@@ -38,6 +38,8 @@ The control changes need local control enabled, and a hybrid entry except where 
 - PI30 inverters: if the inverter refuses the usual command for Max Charging Current, the second documented one is tried. Reported by @albertdb. (#123)
 - When an inverter refuses a local write, the control keeps its value. It could go blank until the next settings refresh. Reported by @DennisAppelman. (#123)
 - Hybrid: while neither the local link nor the cloud answers, a reading whose local and cloud names differ keeps its last value. On devcode 2449, State of Charge could step back to an old cloud value. Reported and traced by @DennisAppelman. (#99)
+- Hybrid: a sensor whose local and cloud names differ no longer turns unknown while the local link is down. It shows the cloud value, as it did before. On devcode 2449 this affected State of Charge, Output Voltage and Output Power. Reported and traced by @DennisAppelman. (#99)
+- Local mode no longer fills the recorder database with unchanged readings. Every sensor carried the time of its reading in the `last_updated` attribute, so Home Assistant stored all of them at every poll, about 360 MB a day in one report. Readings that come live over the local link no longer have this attribute, and the status sensor no longer has `last_seen` while the local link is live. Cloud and `Held Local` readings keep theirs. If a template uses it on a local reading, use the device's Last Reading Received sensor instead. Reported and measured by @andreausu. (#131)
 
 ### Security
 
