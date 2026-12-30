@@ -268,6 +268,8 @@ first.
   During a prolonged cloud outage, templates can use the entity's
   `reading_source` attribute (`Held Local`) and its `last_updated` measurement
   timestamp to apply an age limit appropriate for the automation.
+  Live `Local` readings have no `last_updated` attribute, because a value that
+  is new at every poll makes the recorder store every sensor every time.
   A valid cloud reading can take over only when its own offset-aware
   measurement timestamp is demonstrably newer. An aggregate snapshot time
   does not establish that order. Missing, invalid or older aliases leave the
