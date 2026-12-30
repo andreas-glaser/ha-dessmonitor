@@ -38,6 +38,7 @@ The control changes need local control enabled, and a hybrid entry except where 
 - PI30 inverters: if the inverter refuses the usual command for Max Charging Current, the second documented one is tried. Reported by @albertdb. (#123)
 - When an inverter refuses a local write, the control keeps its value. It could go blank until the next settings refresh. Reported by @DennisAppelman. (#123)
 - Hybrid: while neither the local link nor the cloud answers, a reading whose local and cloud names differ keeps its last value. On devcode 2449, State of Charge could step back to an old cloud value. Reported and traced by @DennisAppelman. (#99)
+- Hybrid: a sensor whose local and cloud names differ no longer turns unknown while the local link is down. It shows the cloud value, as it did before. On devcode 2449 this affected State of Charge, Output Voltage and Output Power. Reported and traced by @DennisAppelman. (#99)
 
 ### Security
 
