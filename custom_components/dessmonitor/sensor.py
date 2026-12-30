@@ -39,6 +39,7 @@ from .device_support import (
 )
 from .device_support.device_registry import get_devcode_config
 from .sensor_titles import (
+    mapped_reading_title,
     normalize_sensor_title,
     resolve_sensor_key,
     sensor_display_name,
@@ -583,6 +584,22 @@ class DessMonitorSensor(CoordinatorEntity, SensorEntity):
             ):
                 found = True
                 yield data_point, devcode
+
+        # The cloud and the local link can name one reading differently, and an
+        # entity knows only the title it was created from. Without this, a
+        # sensor created from local readings went unknown whenever the link
+        # dropped (#99). A blank reading under the entity's own title still
+        # counts as found: two cloud titles can reach one sensor and differ.
+        if not found:
+            for data_point in device_data:
+                title = data_point.get("title")
+                if (
+                    isinstance(title, str)
+                    and resolve_sensor_key(mapped_reading_title(devcode, title), title)
+                    == self._sensor_type
+                ):
+                    found = True
+                    yield data_point, devcode
 
         if not found:
             _LOGGER.debug(
